@@ -9,6 +9,8 @@ import { Player } from './player.ts';
 
 // port of: message
 export class Message extends GameObject {
+  static override readonly tile = 86;
+
   /** `#` is the cart's own newline marker. */
   static readonly TEXT = '-- celeste mountain --#this memorial to those# perished on the climb';
 

@@ -19,6 +19,8 @@ interface ChestParticle {
 
 // port of: big_chest
 export class BigChest extends GameObject {
+  static override readonly tile = 96;
+
   /** Drawn behind the main terrain layer, with platform. */
   override readonly drawsEarly: boolean = true;
 

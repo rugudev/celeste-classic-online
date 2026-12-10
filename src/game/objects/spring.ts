@@ -10,6 +10,8 @@ import { Smoke } from './smoke.ts';
 
 // port of: spring
 export class Spring extends GameObject {
+  static override readonly tile = 18;
+
   hideIn = 0;
   hideFor = 0;
   delay = 0;

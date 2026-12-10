@@ -9,6 +9,8 @@ import { Player } from './player.ts';
 
 // port of: flag
 export class Flag extends GameObject {
+  static override readonly tile = 118;
+
   score = 0;
   show = false;
   /** The cart's elseif means the panel is not drawn on the frame it opens. */

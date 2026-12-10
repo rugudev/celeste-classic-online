@@ -8,6 +8,9 @@ import { Fruit } from './fruit.ts';
 
 // port of: chest
 export class Chest extends GameObject {
+  static override readonly tile = 20;
+  static override readonly ifNotFruit = true;
+
   start = 0;
   timer = 0;
 

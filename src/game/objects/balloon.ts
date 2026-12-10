@@ -11,6 +11,8 @@ import { Smoke } from './smoke.ts';
 
 // port of: balloon
 export class Balloon extends GameObject {
+  static override readonly tile = 22;
+
   offset = 0;
   start = 0;
   timer = 0;

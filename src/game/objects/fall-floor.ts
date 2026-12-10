@@ -11,6 +11,8 @@ import { Smoke } from './smoke.ts';
 
 // port of: fall_floor
 export class FallFloor extends GameObject {
+  static override readonly tile = 23;
+
   state = 0;
   delay = 0;
 

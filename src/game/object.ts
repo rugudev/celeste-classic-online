@@ -24,15 +24,29 @@ export interface Hitbox {
   h: number;
 }
 
-export type ObjectCtor = new (world: World, x: number, y: number) => GameObject;
+/**
+ * A concrete object type. `tile` and `ifNotFruit` live on the class because
+ * the cart keeps them on the *type* table, not the instance - which is why a
+ * strawberry spawned by a chest still gets sprite 26.
+ */
+export interface ObjectCtor {
+  new (world: World, x: number, y: number): GameObject;
+  readonly tile: number;
+  readonly ifNotFruit: boolean;
+}
 
 export abstract class GameObject {
+  /** The map tile that spawns this type; 0 means it is only spawned in code. */
+  static readonly tile: number = 0;
+  /** Skip the spawn once this level's fruit has been collected. */
+  static readonly ifNotFruit: boolean = false;
+
   readonly world: World;
 
   // port of: the defaults init_object assigns, in the same order
   collideable = true;
   solids = true;
-  /** The cart seeds this from `type.tile`; types with no tile override `draw`. */
+  /** Seeded from the type's `tile` by init_object; 0 means "do not draw". */
   spr = 0;
   flip: Vec2Bool = { x: false, y: false };
   x: number;

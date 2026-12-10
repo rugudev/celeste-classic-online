@@ -12,6 +12,9 @@ import { Smoke } from './smoke.ts';
 
 // port of: fake_wall
 export class FakeWall extends GameObject {
+  static override readonly tile = 64;
+  static override readonly ifNotFruit = true;
+
   // port of: fake_wall.update
   override update(): void {
     const w = this.world;

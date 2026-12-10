@@ -54,19 +54,11 @@ export interface DeadParticle {
   spd: { x: number; y: number };
 }
 
-/** A map tile that spawns an object, mirroring the cart's `types` table. */
-export interface TypeEntry {
-  tile: number;
-  ctor: ObjectCtor;
-  /** Skip the spawn once this level's fruit has been collected. */
-  ifNotFruit?: boolean;
-}
-
 export interface WorldOptions {
   seed?: number;
   audio?: AudioSink;
   /** The tile spawn table. Defaults to the cart's, from objects/index.ts. */
-  types?: readonly TypeEntry[];
+  types?: readonly ObjectCtor[];
   /** Spawned by `load_room` on every non-title screen. */
   roomTitleType?: ObjectCtor | null;
   /** Spawned by `load_room` for tiles 11 and 12. */
@@ -77,7 +69,7 @@ export class World {
   readonly map: MapData;
   readonly rng: Rng;
   readonly audio: AudioSink;
-  private readonly types: readonly TypeEntry[];
+  private readonly types: readonly ObjectCtor[];
   private readonly roomTitleType: ObjectCtor | null;
   private readonly platformType: ObjectCtor | null;
 
@@ -247,8 +239,8 @@ export class World {
           this.spawnPlatform(tx * 8, ty * 8, 1);
         } else {
           // The cart's foreach does not break; no two types share a tile.
-          for (const entry of this.types) {
-            if (entry.tile === tile) this.initObject(entry.ctor, tx * 8, ty * 8, entry.ifNotFruit);
+          for (const ctor of this.types) {
+            if (ctor.tile === tile) this.initObject(ctor, tx * 8, ty * 8);
           }
         }
       }
@@ -273,9 +265,12 @@ export class World {
    * The object is appended to the list BEFORE `init` runs, so anything it
    * spawns lands after it and its own `collide` already excludes itself.
    */
-  initObject(ctor: ObjectCtor, x: number, y: number, ifNotFruit = false): GameObject | null {
-    if (ifNotFruit && this.gotFruit[1 + this.levelIndex()]) return null;
+  initObject(ctor: ObjectCtor, x: number, y: number): GameObject | null {
+    if (ctor.ifNotFruit && this.gotFruit[1 + this.levelIndex()]) return null;
     const obj = new ctor(this, x, y);
+    // The cart's `obj.spr = type.tile`. Several types depend on this beyond
+    // being drawn: spring and balloon branch on their own sprite number.
+    obj.spr = ctor.tile;
     this.objects.push(obj);
     obj.init();
     return obj;

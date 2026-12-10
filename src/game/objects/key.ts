@@ -9,6 +9,9 @@ import { Player } from './player.ts';
 
 // port of: key
 export class Key extends GameObject {
+  static override readonly tile = 8;
+  static override readonly ifNotFruit = true;
+
   // port of: key.update
   override update(): void {
     const w = this.world;

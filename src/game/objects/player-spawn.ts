@@ -19,6 +19,8 @@ import { Smoke } from './smoke.ts';
 
 // port of: player_spawn
 export class PlayerSpawn extends GameObject {
+  static override readonly tile = 1;
+
   target = { x: 0, y: 0 };
   state = 0;
   delay = 0;

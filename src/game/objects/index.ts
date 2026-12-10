@@ -6,8 +6,8 @@
  * See LICENSE-ASSETS (CC BY-NC-SA 4.0).
  */
 
+import type { ObjectCtor } from '../object.ts';
 import { typeRegistry } from '../type-registry.ts';
-import type { TypeEntry } from '../world.ts';
 
 import { Balloon } from './balloon.ts';
 import { BigChest } from './big-chest.ts';
@@ -57,22 +57,24 @@ typeRegistry.spring = Spring;
 /**
  * port of: the `types` table
  *
- * Order matches the cart's `add(types,...)` calls. `load_room` scans every
- * entry per tile without breaking, but no two types share a tile.
+ * Order matches the cart's `add(types,...)` calls. Each type carries its own
+ * tile number as a static, as the cart keeps it on the type table.
+ * `load_room` scans every entry per tile without breaking, but no two types
+ * share a tile.
  */
-export const TYPES: readonly TypeEntry[] = [
-  { tile: 1, ctor: PlayerSpawn },
-  { tile: 18, ctor: Spring },
-  { tile: 22, ctor: Balloon },
-  { tile: 23, ctor: FallFloor },
-  { tile: 26, ctor: Fruit, ifNotFruit: true },
-  { tile: 28, ctor: FlyFruit, ifNotFruit: true },
-  { tile: 64, ctor: FakeWall, ifNotFruit: true },
-  { tile: 8, ctor: Key, ifNotFruit: true },
-  { tile: 20, ctor: Chest, ifNotFruit: true },
-  { tile: 86, ctor: Message },
-  { tile: 96, ctor: BigChest },
-  { tile: 118, ctor: Flag },
+export const TYPES: readonly ObjectCtor[] = [
+  PlayerSpawn,
+  Spring,
+  Balloon,
+  FallFloor,
+  Fruit,
+  FlyFruit,
+  FakeWall,
+  Key,
+  Chest,
+  Message,
+  BigChest,
+  Flag,
 ];
 
 /** Everything `World` needs to run the real cart. */
