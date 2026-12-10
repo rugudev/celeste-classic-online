@@ -248,10 +248,17 @@ export class Gfx {
 
   // -- sprites ------------------------------------------------------------
 
-  /** Draws sprite `n` (a w x h block of 8x8 cells) at (x, y). */
+  /**
+   * Draws sprite `n` (a w x h block of 8x8 cells) at (x, y).
+   *
+   * The index is floored first, as PICO-8 does: carts animate by advancing a
+   * fractional `spr` (the cart's run cycle is `1 + spr_off % 4`, and smoke
+   * does `spr += 0.2`), and rely on the fraction being discarded here.
+   */
   spr(n: number, x: number, y: number, w = 1, h = 1, flipX = false, flipY = false): void {
-    const srcX = (n % SPRITES_PER_ROW) * 8;
-    const srcY = flr(n / SPRITES_PER_ROW) * 8;
+    const index = flr(n);
+    const srcX = (index % SPRITES_PER_ROW) * 8;
+    const srcY = flr(index / SPRITES_PER_ROW) * 8;
     const pw = w * 8;
     const ph = h * 8;
     const dx0 = flr(x);

@@ -1,0 +1,642 @@
+/**
+ * One running game. Everything the cart keeps in globals lives on an
+ * instance, so worlds can be created, reset and replayed independently -
+ * which is what Phase 3's ghosts and Phase 5's races need.
+ *
+ * Ported from Celeste Classic by Maddy Thorson and Noel Berry.
+ * See LICENSE-ASSETS (CC BY-NC-SA 4.0).
+ */
+
+import type { Gfx } from '../engine/gfx.ts';
+import { abs, flr, min, Rng, sin, cos } from '../engine/p8math.ts';
+import {
+  FLAG_ICE,
+  FLAG_SOLID,
+  K_DASH,
+  K_JUMP,
+  LAYER_BG,
+  LAYER_FG,
+  LAYER_MAIN,
+  LEVEL_COUNT,
+  ROOM_TILES,
+  SUMMIT_LEVEL,
+  TILE_PLATFORM_LEFT,
+  TILE_PLATFORM_RIGHT,
+  TILE_SPIKE_CEILING,
+  TILE_SPIKE_FLOOR,
+  TILE_SPIKE_LEFT_WALL,
+  TILE_SPIKE_RIGHT_WALL,
+  TITLE_LEVEL,
+} from './constants.ts';
+import type { GameObject, ObjectCtor } from './object.ts';
+import { NO_INPUT, NULL_AUDIO, type AudioSink, type InputSource, type MapData } from './types.ts';
+
+export interface Cloud {
+  x: number;
+  y: number;
+  spd: number;
+  w: number;
+}
+
+export interface Particle {
+  x: number;
+  y: number;
+  s: number;
+  spd: number;
+  off: number;
+  c: number;
+}
+
+export interface DeadParticle {
+  x: number;
+  y: number;
+  t: number;
+  spd: { x: number; y: number };
+}
+
+/** A map tile that spawns an object, mirroring the cart's `types` table. */
+export interface TypeEntry {
+  tile: number;
+  ctor: ObjectCtor;
+  /** Skip the spawn once this level's fruit has been collected. */
+  ifNotFruit?: boolean;
+}
+
+export interface WorldOptions {
+  seed?: number;
+  audio?: AudioSink;
+  /** The tile spawn table. Defaults to the cart's, from objects/index.ts. */
+  types?: readonly TypeEntry[];
+  /** Spawned by `load_room` on every non-title screen. */
+  roomTitleType?: ObjectCtor | null;
+  /** Spawned by `load_room` for tiles 11 and 12. */
+  platformType?: ObjectCtor | null;
+}
+
+export class World {
+  readonly map: MapData;
+  readonly rng: Rng;
+  readonly audio: AudioSink;
+  private readonly types: readonly TypeEntry[];
+  private readonly roomTitleType: ObjectCtor | null;
+  private readonly platformType: ObjectCtor | null;
+
+  // -- the cart's globals -------------------------------------------------
+  room = { x: 0, y: 0 };
+  objects: GameObject[] = [];
+  freeze = 0;
+  shake = 0;
+  willRestart = false;
+  delayRestart = 0;
+  /** 1-based, indexed `1 + levelIndex()`, as the cart does. */
+  gotFruit: boolean[] = [];
+  hasDashed = false;
+  hasKey = false;
+  sfxTimer = 0;
+  pausePlayer = false;
+  flashBg = false;
+  musicTimer = 0;
+  frames = 0;
+  seconds = 0;
+  minutes = 0;
+  deaths = 0;
+  maxDjump = 1;
+  startGame = false;
+  startGameFlash = 0;
+  /** The cart never resets this, not even in `title_screen`. */
+  newBg = false;
+  clouds: Cloud[] = [];
+  particles: Particle[] = [];
+  deadParticles: DeadParticle[] = [];
+
+  /** The camera offset the cart applies in `_update`; `draw` consumes it. */
+  shakeX = 0;
+  shakeY = 0;
+
+  /** Whether the cart's `_draw` would have returned early this frame. */
+  private drawFrozen = false;
+
+  /** Whatever is driving this tick. Object code reads it through `btn`. */
+  private input: InputSource = NO_INPUT;
+
+  constructor(map: MapData, options: WorldOptions = {}) {
+    this.map = map;
+    this.rng = new Rng(options.seed ?? 1);
+    this.audio = options.audio ?? NULL_AUDIO;
+    this.types = options.types ?? [];
+    this.roomTitleType = options.roomTitleType ?? null;
+    this.platformType = options.platformType ?? null;
+
+    // The cart builds clouds and particles at cartridge load, before _init.
+    this.initClouds();
+    this.initParticles();
+    this.titleScreen();
+  }
+
+  // -- input ---------------------------------------------------------------
+
+  // port of: btn
+  btn(button: number): boolean {
+    return this.input.btn(button);
+  }
+
+  // -- background ----------------------------------------------------------
+
+  private initClouds(): void {
+    // port of: the top-level clouds loop
+    for (let i = 0; i <= 16; i++) {
+      this.clouds.push({
+        x: this.rng.rnd(128),
+        y: this.rng.rnd(128),
+        spd: 1 + this.rng.rnd(4),
+        w: 32 + this.rng.rnd(32),
+      });
+    }
+  }
+
+  private initParticles(): void {
+    // port of: the top-level particles loop
+    for (let i = 0; i <= 24; i++) {
+      this.particles.push({
+        x: this.rng.rnd(128),
+        y: this.rng.rnd(128),
+        s: 0 + flr(this.rng.rnd(5) / 4),
+        spd: 0.25 + this.rng.rnd(5),
+        off: this.rng.rnd(1),
+        c: 6 + flr(0.5 + this.rng.rnd(1)),
+      });
+    }
+  }
+
+  // -- room / level --------------------------------------------------------
+
+  // port of: level_index
+  levelIndex(): number {
+    return (this.room.x % 8) + this.room.y * 8;
+  }
+
+  // port of: is_title
+  isTitle(): boolean {
+    return this.levelIndex() === TITLE_LEVEL;
+  }
+
+  // port of: title_screen
+  titleScreen(): void {
+    this.gotFruit = [];
+    for (let i = 0; i <= 29; i++) this.gotFruit[1 + i] = false;
+    this.frames = 0;
+    this.deaths = 0;
+    this.maxDjump = 1;
+    this.startGame = false;
+    this.startGameFlash = 0;
+    this.audio.music(40, 0, 7);
+    this.loadRoom(7, 3);
+  }
+
+  // port of: begin_game
+  beginGame(): void {
+    this.frames = 0;
+    this.seconds = 0;
+    this.minutes = 0;
+    this.musicTimer = 0;
+    this.startGame = false;
+    this.audio.music(0, 0, 7);
+    this.loadRoom(0, 0);
+  }
+
+  // port of: restart_room
+  restartRoom(): void {
+    this.willRestart = true;
+    this.delayRestart = 15;
+  }
+
+  // port of: next_room
+  nextRoom(): void {
+    const { x, y } = this.room;
+    if (x === 2 && y === 1) this.audio.music(30, 500, 7);
+    else if (x === 3 && y === 1) this.audio.music(20, 500, 7);
+    else if (x === 4 && y === 2) this.audio.music(30, 500, 7);
+    else if (x === 5 && y === 3) this.audio.music(30, 500, 7);
+
+    if (x === 7) this.loadRoom(0, y + 1);
+    else this.loadRoom(x + 1, y);
+  }
+
+  /**
+   * port of: load_room
+   *
+   * The spawn scan is column-major (tx outer, ty inner). That fixes the order
+   * of `objects`, and `collide` returns the first match by index, so the scan
+   * order is observable behaviour - do not "tidy" it into row-major.
+   */
+  loadRoom(x: number, y: number): void {
+    this.hasDashed = false;
+    this.hasKey = false;
+
+    for (const obj of [...this.objects]) this.destroyObject(obj);
+
+    this.room.x = x;
+    this.room.y = y;
+
+    for (let tx = 0; tx <= 15; tx++) {
+      for (let ty = 0; ty <= 15; ty++) {
+        const tile = this.mget(this.room.x * ROOM_TILES + tx, this.room.y * ROOM_TILES + ty);
+        if (tile === TILE_PLATFORM_LEFT) {
+          this.spawnPlatform(tx * 8, ty * 8, -1);
+        } else if (tile === TILE_PLATFORM_RIGHT) {
+          this.spawnPlatform(tx * 8, ty * 8, 1);
+        } else {
+          // The cart's foreach does not break; no two types share a tile.
+          for (const entry of this.types) {
+            if (entry.tile === tile) this.initObject(entry.ctor, tx * 8, ty * 8, entry.ifNotFruit);
+          }
+        }
+      }
+    }
+
+    if (!this.isTitle() && this.roomTitleType !== null) {
+      this.initObject(this.roomTitleType, 0, 0);
+    }
+  }
+
+  private spawnPlatform(x: number, y: number, dir: number): void {
+    if (this.platformType === null) return;
+    const obj = this.initObject(this.platformType, x, y);
+    if (obj) (obj as GameObject & { dir: number }).dir = dir;
+  }
+
+  // -- object lifecycle ----------------------------------------------------
+
+  /**
+   * port of: init_object
+   *
+   * The object is appended to the list BEFORE `init` runs, so anything it
+   * spawns lands after it and its own `collide` already excludes itself.
+   */
+  initObject(ctor: ObjectCtor, x: number, y: number, ifNotFruit = false): GameObject | null {
+    if (ifNotFruit && this.gotFruit[1 + this.levelIndex()]) return null;
+    const obj = new ctor(this, x, y);
+    this.objects.push(obj);
+    obj.init();
+    return obj;
+  }
+
+  // port of: destroy_object
+  destroyObject(obj: GameObject): void {
+    const i = this.objects.indexOf(obj);
+    if (i >= 0) this.objects.splice(i, 1);
+    obj.destroyed = true;
+  }
+
+  /** port of: kill_player */
+  killPlayer(obj: GameObject): void {
+    this.sfxTimer = 12;
+    this.audio.sfx(0);
+    this.deaths += 1;
+    this.shake = 10;
+    this.destroyObject(obj);
+    this.deadParticles = [];
+    for (let dir = 0; dir <= 7; dir++) {
+      const angle = dir / 8;
+      this.deadParticles.push({
+        x: obj.x + 4,
+        y: obj.y + 4,
+        t: 10,
+        spd: { x: sin(angle) * 3, y: cos(angle) * 3 },
+      });
+      // The cart really does call this inside the loop. Idempotent.
+      this.restartRoom();
+    }
+  }
+
+  /** port of: psfx - low priority sounds, muted for a while after a death. */
+  psfx(n: number): void {
+    if (this.sfxTimer <= 0) this.audio.sfx(n);
+  }
+
+  // -- map queries ---------------------------------------------------------
+
+  mget(x: number, y: number): number {
+    if (x < 0 || y < 0 || x >= this.map.width || y >= this.map.height) return 0;
+    return this.map.tiles[y * this.map.width + x];
+  }
+
+  fget(tile: number, flag: number): boolean {
+    return (this.map.flags[tile & 0xff] & (1 << flag)) !== 0;
+  }
+
+  // port of: tile_at
+  tileAt(x: number, y: number): number {
+    return this.mget(this.room.x * ROOM_TILES + x, this.room.y * ROOM_TILES + y);
+  }
+
+  /**
+   * port of: tile_flag_at
+   *
+   * The upper bounds are deliberately unfloored: PICO-8's numeric `for`
+   * truncates towards the limit, and `i <= limit` with a fractional limit
+   * behaves the same way here.
+   */
+  tileFlagAt(x: number, y: number, w: number, h: number, flag: number): boolean {
+    for (let i = Math.max(0, flr(x / 8)); i <= Math.min(15, (x + w - 1) / 8); i++) {
+      for (let j = Math.max(0, flr(y / 8)); j <= Math.min(15, (y + h - 1) / 8); j++) {
+        if (this.fget(this.tileAt(i, j), flag)) return true;
+      }
+    }
+    return false;
+  }
+
+  // port of: solid_at
+  solidAt(x: number, y: number, w: number, h: number): boolean {
+    return this.tileFlagAt(x, y, w, h, FLAG_SOLID);
+  }
+
+  // port of: ice_at
+  iceAt(x: number, y: number, w: number, h: number): boolean {
+    return this.tileFlagAt(x, y, w, h, FLAG_ICE);
+  }
+
+  /** port of: spikes_at - each spike tile only kills from its own side. */
+  spikesAt(x: number, y: number, w: number, h: number, xspd: number, yspd: number): boolean {
+    for (let i = Math.max(0, flr(x / 8)); i <= Math.min(15, (x + w - 1) / 8); i++) {
+      for (let j = Math.max(0, flr(y / 8)); j <= Math.min(15, (y + h - 1) / 8); j++) {
+        const tile = this.tileAt(i, j);
+        if (
+          tile === TILE_SPIKE_FLOOR &&
+          ((y + h - 1) % 8 >= 6 || y + h === j * 8 + 8) &&
+          yspd >= 0
+        ) {
+          return true;
+        }
+        if (tile === TILE_SPIKE_CEILING && y % 8 <= 2 && yspd <= 0) return true;
+        if (tile === TILE_SPIKE_LEFT_WALL && x % 8 <= 2 && xspd <= 0) return true;
+        if (
+          tile === TILE_SPIKE_RIGHT_WALL &&
+          ((x + w - 1) % 8 >= 6 || x + w === i * 8 + 8) &&
+          xspd >= 0
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // -- the frame -----------------------------------------------------------
+
+  /** port of: _update, followed by the mutating half of _draw */
+  update(input: InputSource): void {
+    this.input = input;
+
+    this.frames = (this.frames + 1) % 30;
+    if (this.frames === 0 && this.levelIndex() < SUMMIT_LEVEL) {
+      this.seconds = (this.seconds + 1) % 60;
+      if (this.seconds === 0) this.minutes += 1;
+    }
+
+    if (this.musicTimer > 0) {
+      this.musicTimer -= 1;
+      if (this.musicTimer <= 0) this.audio.music(10, 0, 7);
+    }
+
+    if (this.sfxTimer > 0) this.sfxTimer -= 1;
+
+    // Everything below is skipped while frozen.
+    if (this.freeze > 0) {
+      this.freeze -= 1;
+    } else {
+      this.step();
+    }
+
+    // `_draw` makes its own freeze check, after `_update` has run and
+    // possibly set it (a dash does, mid-frame). Capture that decision here so
+    // the draw-phase logic and the rendering agree on it - and note that the
+    // frame on which freeze reaches 0 IS drawn.
+    this.drawFrozen = this.freeze > 0;
+    if (!this.drawFrozen) this.updateLate();
+  }
+
+  /** port of: the body of _update below its freeze check */
+  private step(): void {
+    // Screenshake. The cart calls camera() here; we record the offset and
+    // let draw apply it, so that drawing stays free of side effects.
+    if (this.shake > 0) {
+      this.shake -= 1;
+      this.shakeX = 0;
+      this.shakeY = 0;
+      if (this.shake > 0) {
+        this.shakeX = -2 + this.rng.rnd(5);
+        this.shakeY = -2 + this.rng.rnd(5);
+      }
+    }
+
+    if (this.willRestart && this.delayRestart > 0) {
+      this.delayRestart -= 1;
+      if (this.delayRestart <= 0) {
+        this.willRestart = false;
+        this.loadRoom(this.room.x, this.room.y);
+      }
+    }
+
+    // Move then update, per object, in one pass - so a speed set this frame
+    // lands next frame, and later objects see earlier ones already moved.
+    for (const obj of [...this.objects]) {
+      if (obj.destroyed) continue;
+      obj.move(obj.spd.x, obj.spd.y);
+      obj.update();
+    }
+
+    // port of: the title start flow at the end of _update
+    if (this.isTitle()) {
+      if (!this.startGame && (this.btn(K_JUMP) || this.btn(K_DASH))) {
+        this.audio.music(-1);
+        this.startGameFlash = 50;
+        this.startGame = true;
+        this.audio.sfx(38);
+      }
+      if (this.startGame) {
+        this.startGameFlash -= 1;
+        if (this.startGameFlash <= -30) this.beginGame();
+      }
+    }
+  }
+
+  /**
+   * Everything the cart mutates inside `_draw`, in the cart's draw order.
+   *
+   * Kept as a separate phase rather than left in `draw` so that it runs
+   * exactly once per 30 Hz tick: our renderer runs at the display's refresh
+   * rate, and the ending sequence, the message typewriter and the hair chain
+   * must not advance at 120 Hz. `_draw` returns early while frozen, and so
+   * does this - its caller already returned above.
+   */
+  private updateLate(): void {
+    // Clouds: the cart skips these entirely on the title screen.
+    if (!this.isTitle()) {
+      for (const c of this.clouds) {
+        c.x += c.spd;
+        // The cart wraps after drawing, but a cloud past x=128 is fully off
+        // screen, so wrapping first is pixel-identical.
+        if (c.x > 128) {
+          c.x = -c.w;
+          c.y = this.rng.rnd(128 - 8);
+        }
+      }
+    }
+
+    // Objects, in the cart's two-pass draw order.
+    for (const obj of this.drawOrder()) {
+      if (obj.destroyed) continue;
+      obj.updateLate();
+    }
+
+    for (const p of this.particles) {
+      p.x += p.spd;
+      p.y += sin(p.off);
+      p.off += min(0.05, p.spd / 32);
+      if (p.x > 128 + 4) {
+        p.x = -4;
+        p.y = this.rng.rnd(128);
+      }
+    }
+
+    for (const p of [...this.deadParticles]) {
+      p.x += p.spd.x;
+      p.y += p.spd.y;
+      p.t -= 1;
+      // The cart deletes at t<=0 but still draws that frame at t=0. Deleting
+      // at t<0 instead reproduces the same ten drawn frames exactly.
+      if (p.t < 0) {
+        const i = this.deadParticles.indexOf(p);
+        if (i >= 0) this.deadParticles.splice(i, 1);
+      }
+    }
+  }
+
+  /**
+   * The cart draws platforms and the big chest in an early pass, behind the
+   * main terrain layer, then everything else in front of it.
+   */
+  private drawOrder(): GameObject[] {
+    const early: GameObject[] = [];
+    const late: GameObject[] = [];
+    for (const obj of this.objects) {
+      if (obj.drawsEarly) early.push(obj);
+      else late.push(obj);
+    }
+    return [...early, ...late];
+  }
+
+  /** port of: _draw - rendering only; all mutation happened in updateLate. */
+  draw(g: Gfx): void {
+    if (this.drawFrozen) return;
+
+    g.pal();
+
+    // port of: the start-game flash palette remap
+    if (this.startGame) {
+      let c = 10;
+      if (this.startGameFlash > 10) {
+        if (this.frames % 10 < 5) c = 7;
+      } else if (this.startGameFlash > 5) {
+        c = 2;
+      } else if (this.startGameFlash > 0) {
+        c = 1;
+      } else {
+        c = 0;
+      }
+      if (c < 10) {
+        g.pal(6, c);
+        g.pal(12, c);
+        g.pal(13, c);
+        g.pal(5, c);
+        g.pal(1, c);
+        g.pal(7, c);
+      }
+    }
+
+    // Background
+    let bgCol = 0;
+    if (this.flashBg) bgCol = this.frames / 5;
+    else if (this.newBg) bgCol = 2;
+    g.rectfill(0, 0, 128, 128, bgCol);
+
+    g.camera(this.shakeX, this.shakeY);
+
+    if (!this.isTitle()) {
+      for (const cloud of this.clouds) {
+        g.rectfill(
+          cloud.x,
+          cloud.y,
+          cloud.x + cloud.w,
+          cloud.y + 4 + (1 - cloud.w / 64) * 12,
+          this.newBg ? 14 : 1,
+        );
+      }
+    }
+
+    const mapX = this.room.x * ROOM_TILES;
+    const mapY = this.room.y * ROOM_TILES;
+
+    g.map(mapX, mapY, 0, 0, 16, 16, LAYER_BG);
+
+    for (const obj of this.objects) {
+      if (obj.drawsEarly) obj.draw(g);
+    }
+
+    const off = this.isTitle() ? -4 : 0;
+    g.map(mapX, mapY, off, 0, 16, 16, LAYER_MAIN);
+
+    for (const obj of this.objects) {
+      if (!obj.drawsEarly) obj.draw(g);
+    }
+
+    g.map(mapX, mapY, 0, 0, 16, 16, LAYER_FG);
+
+    for (const p of this.particles) {
+      g.rectfill(p.x, p.y, p.x + p.s, p.y + p.s, p.c);
+    }
+
+    for (const p of this.deadParticles) {
+      g.rectfill(p.x - p.t / 5, p.y - p.t / 5, p.x + p.t / 5, p.y + p.t / 5, 14 + (p.t % 2));
+    }
+
+    // Black bars outside the screen, so screenshake does not reveal anything.
+    g.rectfill(-5, -5, -1, 133, 0);
+    g.rectfill(-5, -5, 133, -1, 0);
+    g.rectfill(-5, 128, 133, 133, 0);
+    g.rectfill(128, -5, 133, 133, 0);
+
+    if (this.isTitle()) {
+      g.print('x+c', 58, 80, 5);
+      g.print('matt thorson', 42, 96, 5);
+      g.print('noel berry', 46, 102, 5);
+    }
+
+    if (this.levelIndex() === SUMMIT_LEVEL) {
+      const p = this.objects.find((o) => o.isPlayer);
+      if (p) {
+        const diff = min(24, 40 - abs(p.x + 4 - 64));
+        g.rectfill(0, 0, diff, 128, 0);
+        g.rectfill(128 - diff, 0, 128, 128, 0);
+      }
+    }
+  }
+
+  /** port of: draw_time */
+  drawTime(g: Gfx, x: number, y: number): void {
+    const s = this.seconds;
+    const m = this.minutes % 60;
+    const h = flr(this.minutes / 60);
+    g.rectfill(x, y, x + 32, y + 6, 0);
+    const pad = (n: number): string => (n < 10 ? `0${n}` : `${n}`);
+    g.print(`${pad(h)}:${pad(m)}:${pad(s)}`, x + 1, y + 1, 7);
+  }
+
+  /** How many fruit have been collected, for the summit score card. */
+  fruitCount(): number {
+    let score = 0;
+    for (let i = 1; i <= LEVEL_COUNT; i++) if (this.gotFruit[i]) score += 1;
+    return score;
+  }
+}

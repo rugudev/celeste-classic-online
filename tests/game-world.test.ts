@@ -1,0 +1,236 @@
+import { describe, it, expect } from 'vitest';
+import { Gfx } from '../src/engine/gfx.ts';
+import { Rng } from '../src/engine/p8math.ts';
+import { K_DASH, K_JUMP, SUMMIT_LEVEL, TITLE_LEVEL } from '../src/game/constants.ts';
+import { CART_TYPES, FakeWall, PlayerSpawn, RoomTitle } from '../src/game/objects/index.ts';
+import { World } from '../src/game/world.ts';
+import type { MapData } from '../src/game/types.ts';
+import { digest, loadCartMap, TestInput } from './helpers/cart.ts';
+
+const cartMap: MapData = loadCartMap();
+
+function newWorld(seed = 1): World {
+  return new World(cartMap, { ...CART_TYPES, seed });
+}
+
+/** Starts the game and runs past the title flash into level 0. */
+function startGame(w: World, input: TestInput): void {
+  input.set(K_JUMP);
+  for (let i = 0; i < 90; i++) w.update(input);
+  input.clear();
+}
+
+describe('boot', () => {
+  it('starts on the cart title screen, which has no objects', () => {
+    const w = newWorld();
+    expect(w.levelIndex()).toBe(TITLE_LEVEL);
+    expect(w.isTitle()).toBe(true);
+    expect(w.objects).toHaveLength(0);
+  });
+
+  it('enters level 0 after the start flash', () => {
+    const w = newWorld();
+    const input = new TestInput();
+    startGame(w, input);
+    expect(w.levelIndex()).toBe(0);
+    expect(w.startGame).toBe(false);
+  });
+
+  it('builds 17 clouds and 25 particles up front', () => {
+    const w = newWorld();
+    expect(w.clouds).toHaveLength(17);
+    expect(w.particles).toHaveLength(25);
+  });
+});
+
+describe('load_room', () => {
+  it('spawns from tiles in column-major order, then the room title', () => {
+    const w = newWorld();
+    w.loadRoom(0, 0);
+    // Level 0 holds a fake wall at tile (1,4) and the spawn at (1,12), so a
+    // column-major scan must produce them in that order.
+    expect(w.objects.map((o) => o.constructor)).toEqual([FakeWall, PlayerSpawn, RoomTitle]);
+  });
+
+  it('does not spawn a room title on the title screen', () => {
+    const w = newWorld();
+    w.loadRoom(7, 3);
+    expect(w.objects.some((o) => o.constructor === RoomTitle)).toBe(false);
+  });
+
+  it('clears the previous room first', () => {
+    const w = newWorld();
+    w.loadRoom(0, 0);
+    const before = w.objects.length;
+    w.loadRoom(0, 0);
+    expect(w.objects).toHaveLength(before);
+  });
+
+  it('resets the per-room flags', () => {
+    const w = newWorld();
+    w.hasDashed = true;
+    w.hasKey = true;
+    w.loadRoom(0, 0);
+    expect(w.hasDashed).toBe(false);
+    expect(w.hasKey).toBe(false);
+  });
+
+  it('skips fruit that has already been collected', () => {
+    const w = newWorld();
+    // Level 2 holds a fruit at tile (1,6).
+    w.loadRoom(2, 0);
+    const withFruit = w.objects.length;
+    w.gotFruit[1 + 2] = true;
+    w.loadRoom(2, 0);
+    expect(w.objects.length).toBe(withFruit - 1);
+  });
+});
+
+describe('next_room', () => {
+  it('advances along the row and wraps to the next row', () => {
+    const w = newWorld();
+    w.loadRoom(6, 0);
+    w.nextRoom();
+    expect([w.room.x, w.room.y]).toEqual([7, 0]);
+    w.nextRoom();
+    expect([w.room.x, w.room.y]).toEqual([0, 1]);
+  });
+});
+
+describe('every room runs without throwing', () => {
+  it('loads all 32 rooms and simulates each for 300 frames', () => {
+    const rng = new Rng(99);
+    const input = new TestInput();
+    for (let level = 0; level < 32; level++) {
+      const w = newWorld(level + 1);
+      w.loadRoom(level % 8, Math.floor(level / 8));
+      expect(() => {
+        for (let i = 0; i < 300; i++) {
+          if (i % 5 === 0) input.held = rng.rndInt(64);
+          w.update(input);
+        }
+      }, `level ${level}`).not.toThrow();
+    }
+  });
+});
+
+describe('determinism', () => {
+  /** Runs a world through a fixed pseudo-random input script. */
+  function run(seed: number, frames: number): string[] {
+    const w = new World(cartMap, { ...CART_TYPES, seed });
+    const rng = new Rng(4242);
+    const input = new TestInput();
+    const out: string[] = [];
+    for (let i = 0; i < frames; i++) {
+      if (i % 3 === 0) input.held = rng.rndInt(64);
+      w.update(input);
+      out.push(digest(w));
+    }
+    return out;
+  }
+
+  it('replays identically into a fresh world', () => {
+    const first = run(1, 600);
+    const second = run(1, 600);
+    expect(second).toEqual(first);
+  });
+
+  it('actually exercises the game rather than idling', () => {
+    const trace = run(1, 600);
+    expect(new Set(trace).size).toBeGreaterThan(500);
+    expect(trace[trace.length - 1]).not.toEqual(trace[0]);
+  });
+
+  it('diverges for a different world seed', () => {
+    expect(run(2, 300)).not.toEqual(run(1, 300));
+  });
+});
+
+describe('drawing never changes simulation state', () => {
+  function gfxFor(map: MapData): Gfx {
+    return new Gfx({
+      sprites: new Uint8Array(128 * 128),
+      flags: map.flags,
+      tiles: map.tiles,
+      mapWidth: map.width,
+      mapHeight: map.height,
+    });
+  }
+
+  it('leaves the digest untouched no matter how often it renders', () => {
+    const w = newWorld();
+    const g = gfxFor(cartMap);
+    const input = new TestInput();
+    startGame(w, input);
+
+    const rng = new Rng(7);
+    for (let i = 0; i < 300; i++) {
+      if (i % 3 === 0) input.held = rng.rndInt(64);
+      w.update(input);
+      const before = digest(w);
+      // A 120 Hz display would render four times per 30 Hz tick; none of
+      // them may advance the hair, the message typewriter or the ending.
+      for (let frame = 0; frame < 4; frame++) w.draw(g);
+      expect(digest(w)).toBe(before);
+    }
+  });
+
+  it('produces the same run whether or not anything is drawn', () => {
+    const input = new TestInput();
+    const rng = new Rng(11);
+    const script: number[] = [];
+    for (let i = 0; i < 300; i++) script.push(i % 3 === 0 ? rng.rndInt(64) : -1);
+
+    const play = (g: Gfx | null): string => {
+      const w = newWorld(5);
+      const inp = new TestInput();
+      for (const held of script) {
+        if (held >= 0) inp.held = held;
+        w.update(inp);
+        if (g) w.draw(g);
+      }
+      return digest(w);
+    };
+
+    expect(play(gfxFor(cartMap))).toBe(play(null));
+    expect(input.held).toBe(0);
+  });
+});
+
+describe('the summit', () => {
+  it('stops the clock and refuses to advance past level 30', () => {
+    const w = newWorld();
+    w.loadRoom(6, 3); // level 30
+    expect(w.levelIndex()).toBe(SUMMIT_LEVEL);
+    const input = new TestInput();
+    const before = { s: w.seconds, m: w.minutes };
+    for (let i = 0; i < 120; i++) w.update(input);
+    expect({ s: w.seconds, m: w.minutes }).toEqual(before);
+  });
+});
+
+describe('the title screen', () => {
+  it('starts on either jump or dash', () => {
+    for (const button of [K_JUMP, K_DASH]) {
+      const w = newWorld();
+      const input = new TestInput();
+      input.set(button);
+      w.update(input);
+      expect(w.startGame).toBe(true);
+      expect(w.startGameFlash).toBe(49);
+    }
+  });
+
+  it('takes 80 frames from the press to level 0', () => {
+    const w = newWorld();
+    const input = new TestInput();
+    input.set(K_JUMP);
+    let frames = 0;
+    while (w.isTitle() && frames < 200) {
+      w.update(input);
+      frames++;
+    }
+    expect(frames).toBe(80);
+    expect(w.levelIndex()).toBe(0);
+  });
+});

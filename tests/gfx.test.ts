@@ -196,6 +196,26 @@ describe('spr', () => {
     gfx.spr(1, 5, 5);
     expect(at(0, 0)).toBe(5);
   });
+
+  it('floors a fractional index, as PICO-8 does when carts animate', () => {
+    // The cart animates by advancing spr fractionally: the run cycle is
+    // `1 + spr_off % 4`, and smoke does `spr += 0.2`. Every fraction of
+    // sprite 1 must draw sprite 1, not read halfway into the next cell.
+    for (const n of [1, 1.25, 1.5, 1.75, 1.999]) {
+      gfx.cls(0);
+      gfx.spr(n, 0, 0);
+      expect(at(0, 0)).toBe(5);
+      expect(at(7, 0)).toBe(6);
+      expect(at(0, 7)).toBe(7);
+    }
+  });
+
+  it('keeps a fractional index on the second sheet row on that row', () => {
+    gfx.cls(0);
+    gfx.spr(2.9, 0, 0); // must draw sprite 2 (solid colour 3), not bleed
+    expect(at(0, 0)).toBe(3);
+    expect(at(7, 7)).toBe(3);
+  });
 });
 
 describe('map', () => {

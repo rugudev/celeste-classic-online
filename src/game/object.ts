@@ -1,0 +1,229 @@
+/**
+ * The base every cart object type extends: the fields `init_object` assigns
+ * and the seven methods it closes over.
+ *
+ * Ported from Celeste Classic by Maddy Thorson and Noel Berry.
+ * See LICENSE-ASSETS (CC BY-NC-SA 4.0).
+ */
+
+import type { Gfx } from '../engine/gfx.ts';
+import { abs, flr } from '../engine/p8math.ts';
+import { sign } from './helpers.ts';
+import { typeRegistry } from './type-registry.ts';
+import type { World } from './world.ts';
+
+export interface Vec {
+  x: number;
+  y: number;
+}
+
+export interface Hitbox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type ObjectCtor = new (world: World, x: number, y: number) => GameObject;
+
+export abstract class GameObject {
+  readonly world: World;
+
+  // port of: the defaults init_object assigns, in the same order
+  collideable = true;
+  solids = true;
+  /** The cart seeds this from `type.tile`; types with no tile override `draw`. */
+  spr = 0;
+  flip: Vec2Bool = { x: false, y: false };
+  x: number;
+  y: number;
+  hitbox: Hitbox = { x: 0, y: 0, w: 8, h: 8 };
+  spd: Vec = { x: 0, y: 0 };
+  rem: Vec = { x: 0, y: 0 };
+
+  /**
+   * Set by `destroy_object`. Lua's `foreach` tolerates deletion mid-iteration;
+   * JS array iteration does not, so loops snapshot the list and skip these.
+   */
+  destroyed = false;
+
+  /**
+   * The cart draws platforms and the big chest in an early pass, behind the
+   * main terrain layer (`o.type==platform or o.type==big_chest`). A marker
+   * avoids importing those two classes here just to compare types.
+   */
+  readonly drawsEarly: boolean = false;
+
+  /** Lets `_draw`'s summit letterboxing find the player without an import. */
+  readonly isPlayer: boolean = false;
+
+  constructor(world: World, x: number, y: number) {
+    this.world = world;
+    this.x = x;
+    this.y = y;
+  }
+
+  // Subclasses override what they need. The cart's types omit what they do
+  // not use, and `draw_object` falls back to the plain sprite draw.
+  init(): void {}
+  update(): void {}
+
+  /**
+   * The state changes the cart performs inside `_draw`.
+   *
+   * PICO-8 draws exactly once per 30 Hz frame, so the cart can mutate state
+   * there. We render once per animation frame, so anything that mutates moves
+   * here: it still runs after every `update` and is still skipped while
+   * frozen, but at a guaranteed 30 Hz. See the Phase 2 plan.
+   */
+  updateLate(): void {}
+
+  // port of: draw_object's fallback branch
+  draw(g: Gfx): void {
+    if (this.spr > 0) g.spr(this.spr, this.x, this.y, 1, 1, this.flip.x, this.flip.y);
+  }
+
+  /**
+   * port of: obj.is_solid
+   *
+   * A platform is one-way: solid only when moving down onto it and not
+   * already overlapping. fall_floor and fake_wall are solid to everything.
+   */
+  isSolid(ox: number, oy: number): boolean {
+    const { platform, fallFloor, fakeWall } = typeRegistry;
+    if (
+      oy > 0 &&
+      platform !== null &&
+      !this.check(platform, ox, 0) &&
+      this.check(platform, ox, oy)
+    ) {
+      return true;
+    }
+    return (
+      this.world.solidAt(
+        this.x + this.hitbox.x + ox,
+        this.y + this.hitbox.y + oy,
+        this.hitbox.w,
+        this.hitbox.h,
+      ) ||
+      (fallFloor !== null && this.check(fallFloor, ox, oy)) ||
+      (fakeWall !== null && this.check(fakeWall, ox, oy))
+    );
+  }
+
+  // port of: obj.is_ice
+  isIce(ox: number, oy: number): boolean {
+    return this.world.iceAt(
+      this.x + this.hitbox.x + ox,
+      this.y + this.hitbox.y + oy,
+      this.hitbox.w,
+      this.hitbox.h,
+    );
+  }
+
+  /**
+   * port of: obj.collide
+   *
+   * Returns the FIRST overlapping object of that exact type, by position in
+   * the object list — so spawn order is observable behaviour. All four edge
+   * comparisons are strict, so merely touching does not collide.
+   */
+  collide<T extends GameObject>(
+    type: new (...args: never[]) => T,
+    ox: number,
+    oy: number,
+  ): T | null {
+    for (const other of this.world.objects) {
+      if (other === this) continue;
+      // Exact type identity, as the cart's `other.type==type` is - not
+      // `instanceof`, which would also match a subclass.
+      if (other.constructor !== type) continue;
+      if (!other.collideable) continue;
+      if (
+        other.x + other.hitbox.x + other.hitbox.w > this.x + this.hitbox.x + ox &&
+        other.y + other.hitbox.y + other.hitbox.h > this.y + this.hitbox.y + oy &&
+        other.x + other.hitbox.x < this.x + this.hitbox.x + this.hitbox.w + ox &&
+        other.y + other.hitbox.y < this.y + this.hitbox.y + this.hitbox.h + oy
+      ) {
+        return other as T;
+      }
+    }
+    return null;
+  }
+
+  // port of: obj.check
+  check<T extends GameObject>(type: new (...args: never[]) => T, ox: number, oy: number): boolean {
+    return this.collide(type, ox, oy) !== null;
+  }
+
+  /**
+   * port of: obj.move
+   *
+   * Sub-pixel accumulation: fractional movement builds up in `rem` until it
+   * is worth a whole pixel. The rounding is `flr(rem + 0.5)`, which is
+   * round-half-up and so NOT symmetric about zero. X is fully resolved
+   * before Y.
+   */
+  move(ox: number, oy: number): void {
+    let amount: number;
+
+    this.rem.x += ox;
+    amount = flr(this.rem.x + 0.5);
+    this.rem.x -= amount;
+    this.moveX(amount, 0);
+
+    this.rem.y += oy;
+    amount = flr(this.rem.y + 0.5);
+    this.rem.y -= amount;
+    this.moveY(amount);
+  }
+
+  /**
+   * port of: obj.move_x
+   *
+   * The loop bound is inclusive, so with `start = 0` it attempts
+   * `abs(amount) + 1` steps - one more than the distance asked for. That
+   * off-by-one is in the original and is load-bearing, so it stays. Note too
+   * that `sign(0)` is 0, so a zero amount still runs one iteration and can
+   * zero `spd`/`rem` if something is already overlapping.
+   */
+  moveX(amount: number, start: number): void {
+    if (this.solids) {
+      const step = sign(amount);
+      for (let i = start; i <= abs(amount); i++) {
+        if (!this.isSolid(step, 0)) {
+          this.x += step;
+        } else {
+          this.spd.x = 0;
+          this.rem.x = 0;
+          break;
+        }
+      }
+    } else {
+      this.x += amount;
+    }
+  }
+
+  // port of: obj.move_y
+  moveY(amount: number): void {
+    if (this.solids) {
+      const step = sign(amount);
+      for (let i = 0; i <= abs(amount); i++) {
+        if (!this.isSolid(0, step)) {
+          this.y += step;
+        } else {
+          this.spd.y = 0;
+          this.rem.y = 0;
+          break;
+        }
+      }
+    } else {
+      this.y += amount;
+    }
+  }
+}
+
+interface Vec2Bool {
+  x: boolean;
+  y: boolean;
+}
