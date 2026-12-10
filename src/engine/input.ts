@@ -37,6 +37,15 @@ export const DEFAULT_BINDINGS: Readonly<Record<string, number>> = {
   KeyM: BTN_DASH,
 };
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const el = target as { tagName?: unknown; isContentEditable?: unknown };
+  if (el.isContentEditable === true) return true;
+  if (typeof el.tagName !== 'string') return false;
+  const tag = el.tagName.toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
 export class Input {
   private bindings: Record<string, number>;
   /** Raw key state, written by events at any time. */
@@ -57,10 +66,16 @@ export class Input {
     this.held.fill(0);
   }
 
+  /** Releases all held keys, e.g. when switching between overlay and gameplay. */
+  reset(): void {
+    this.held.fill(0);
+  }
+
   /** Starts listening. Returns a disposer. */
   attach(target: EventTarget = window): () => void {
     const onKeyDown = (e: Event): void => {
       const key = e as KeyboardEvent;
+      if (isEditableTarget(key.target)) return;
       const button = this.bindings[key.code];
       if (button === undefined) return;
       // Stop the arrow keys scrolling the page out from under the canvas.
@@ -70,6 +85,7 @@ export class Input {
     };
     const onKeyUp = (e: Event): void => {
       const key = e as KeyboardEvent;
+      if (isEditableTarget(key.target)) return;
       const button = this.bindings[key.code];
       if (button === undefined) return;
       key.preventDefault();

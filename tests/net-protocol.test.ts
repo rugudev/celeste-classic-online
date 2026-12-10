@@ -1,0 +1,109 @@
+import { describe, it, expect } from 'vitest';
+import {
+  isProtocolMessage,
+  MAX_NAME_LENGTH,
+  PROTOCOL_VERSION,
+  sanitiseName,
+  versionMismatchReason,
+} from '../src/net/protocol.ts';
+import { makeRoomCode, normaliseRoomCode } from '../src/net/transport.ts';
+import { roomCodeFromHash, transportModeFromSearch } from '../src/ui/overlay.ts';
+
+describe('isProtocolMessage', () => {
+  it('accepts every valid message variant', () => {
+    const valid = [
+      { t: 'hello', version: 1, name: 'madeline', colour: 2 },
+      { t: 'welcome', hostId: 'p1', players: [{ id: 'p1', name: 'host', colour: 0 }] },
+      { t: 'lobby', hostId: 'p1', players: [] },
+      { t: 'refused', reason: 'version mismatch', version: 1 },
+      { t: 'ping', id: 1, t0: 1234.5 },
+      { t: 'pong', id: 1, t0: 1234.5, t1: 1240.0 },
+      { t: 'bye' },
+    ];
+    for (const msg of valid) expect(isProtocolMessage(msg)).toBe(true);
+  });
+
+  it('rejects non-objects, unknown kinds, missing fields, and non-finite numbers', () => {
+    const hostile: unknown[] = [
+      null,
+      undefined,
+      'hello',
+      42,
+      [],
+      {},
+      { t: 'unknown' },
+      { t: 'hello', version: '1', name: 'a', colour: 0 },
+      { t: 'hello', version: Number.NaN, name: 'a', colour: 0 },
+      { t: 'hello', version: Infinity, name: 'a', colour: 0 },
+      { t: 'hello', version: 1, name: 123, colour: 0 },
+      { t: 'welcome', hostId: 'h', players: 'not-an-array' },
+      { t: 'welcome', hostId: 'h', players: [{ id: 'p1', name: 'a', colour: Number.NaN }] },
+      { t: 'lobby', hostId: 123, players: [] },
+      { t: 'refused', reason: 'no', version: '1' },
+      { t: 'ping', id: 1 },
+      { t: 'pong', id: 1, t0: 0, t1: -Infinity },
+    ];
+    for (const payload of hostile) expect(isProtocolMessage(payload)).toBe(false);
+  });
+});
+
+describe('versionMismatchReason', () => {
+  it('returns null when versions match', () => {
+    expect(versionMismatchReason(PROTOCOL_VERSION)).toBeNull();
+  });
+
+  it('explains older and newer protocol versions clearly', () => {
+    const older = versionMismatchReason(PROTOCOL_VERSION - 1);
+    expect(older).toContain('older');
+    expect(older).toContain(String(PROTOCOL_VERSION - 1));
+    expect(older).toContain(String(PROTOCOL_VERSION));
+
+    const newer = versionMismatchReason(PROTOCOL_VERSION + 1);
+    expect(newer).toContain('newer');
+    expect(newer).toContain(String(PROTOCOL_VERSION + 1));
+  });
+});
+
+describe('sanitiseName', () => {
+  it('trims whitespace, strips control characters, and caps length', () => {
+    expect(sanitiseName('  badeline \n\t ')).toBe('badeline');
+    expect(sanitiseName('a\u0000b\u001fc\u007fd')).toBe('abcd');
+    expect(sanitiseName('abcdefghijklmno')).toHaveLength(MAX_NAME_LENGTH);
+  });
+});
+
+describe('room codes', () => {
+  it('generates 5-character codes that round-trip through normaliseRoomCode', () => {
+    for (let i = 0; i < 20; i++) {
+      const code = makeRoomCode();
+      expect(code).toHaveLength(5);
+      expect(normaliseRoomCode(code)).toBe(code);
+    }
+  });
+
+  it('accepts lowercase, spaces and dashes, and rejects ambiguous characters or bad lengths', () => {
+    expect(normaliseRoomCode('ab-23 c')).toBe('AB23C');
+    expect(normaliseRoomCode('AB23')).toBeNull();
+    expect(normaliseRoomCode('AB23CD')).toBeNull();
+    // I, O, 0, 1 are deliberately excluded from the alphabet.
+    expect(normaliseRoomCode('ABCDI')).toBeNull();
+    expect(normaliseRoomCode('ABCDO')).toBeNull();
+    expect(normaliseRoomCode('ABCD0')).toBeNull();
+    expect(normaliseRoomCode('ABCD1')).toBeNull();
+  });
+
+  it('parses #room=CODE from a URL hash', () => {
+    expect(roomCodeFromHash('#room=ab23c')).toBe('AB23C');
+    expect(roomCodeFromHash('#foo=1&room=XY%20789&bar=2')).toBe('XY789');
+    expect(roomCodeFromHash('#room=INVALID1')).toBeNull();
+    expect(roomCodeFromHash('')).toBeNull();
+  });
+
+  it('reads transport mode from the URL query string', () => {
+    expect(transportModeFromSearch('')).toBe('trystero');
+    expect(transportModeFromSearch('?transport=trystero')).toBe('trystero');
+    expect(transportModeFromSearch('?transport=local')).toBe('broadcast');
+    expect(transportModeFromSearch('?transport=broadcast')).toBe('broadcast');
+    expect(transportModeFromSearch('?local')).toBe('broadcast');
+  });
+});

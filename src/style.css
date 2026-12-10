@@ -1,7 +1,14 @@
 :root {
   color-scheme: dark;
   --bg: #12131a;
-  --fg: #c2c3c7;
+  --panel: rgba(18, 19, 26, 0.92);
+  --surface: #1d2030;
+  --border: #3a3f58;
+  --fg: #fff1e8;
+  --muted: #83769c;
+  --accent: #ff004d;
+  --accent-hover: #ff336f;
+  --warn: #ffa300;
 }
 
 * {
@@ -28,6 +35,7 @@ body {
 }
 
 #stage {
+  position: relative;
   flex: 1;
   display: grid;
   place-items: center;
@@ -41,14 +49,253 @@ body {
   background: #000;
 }
 
-#hud {
-  padding: 8px 12px;
-  text-align: center;
-  color: #5f574f;
-  white-space: pre-wrap;
+.hidden {
+  display: none !important;
 }
 
-#hud b {
+/* -- overlay -------------------------------------------------------------- */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(10, 11, 16, 0.62);
+}
+
+.screen {
+  width: min(340px, 100%);
+  padding: 20px;
+  background: var(--panel);
+  border: 2px solid var(--border);
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.logo {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: center;
   color: var(--fg);
+}
+
+.hint {
+  margin: 0;
+  font-size: 12px;
+  text-align: center;
+  color: var(--muted);
+  min-height: 1.4em;
+}
+
+.big {
+  margin: 4px 0;
+  font-size: 13px;
+  text-align: center;
+  color: var(--fg);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.row.join {
+  gap: 8px;
+}
+
+.label {
+  width: 60px;
+  flex: none;
+  color: var(--muted);
+  text-transform: lowercase;
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font: inherit;
+}
+
+.field:focus {
+  outline: 1px solid var(--fg);
+  border-color: var(--fg);
+}
+
+.field.code {
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.swatch.chosen {
+  border-color: var(--fg);
+  box-shadow: 0 0 0 1px #000 inset;
+}
+
+.modes {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+}
+
+.mode {
+  flex: 1;
+  padding: 5px 8px;
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.mode.chosen {
+  color: var(--fg);
+  border-color: var(--fg);
+  background: #292e46;
+}
+
+button {
+  padding: 8px 12px;
+  font: inherit;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--fg);
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
   font-weight: 600;
+}
+
+button.primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+button.tiny {
+  padding: 2px 7px;
+  font-size: 11px;
+}
+
+/* -- footer / lobby bar --------------------------------------------------- */
+
+#hud {
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  border-top: 1px solid rgba(58, 63, 88, 0.45);
+}
+
+#hud:empty {
+  display: none;
+}
+
+.roomline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.roomline:empty {
+  display: none;
+}
+
+.roomline b {
+  color: var(--fg);
+  letter-spacing: 0.14em;
+}
+
+.roster {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 12px;
+}
+
+.roster:empty {
+  display: none;
+}
+
+.player {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 12px;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.pname {
+  color: var(--fg);
+}
+
+.tag {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ping {
+  color: var(--muted);
+  font-size: 11px;
+  min-width: 28px;
+  text-align: right;
+}
+
+.notice {
+  color: var(--warn);
+  font-size: 12px;
+  text-align: center;
+}
+
+.controls {
+  font-size: 11px;
+  color: #5f574f;
+  text-align: center;
 }

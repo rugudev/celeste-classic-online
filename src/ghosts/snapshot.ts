@@ -34,6 +34,23 @@ export interface Snapshot {
 /** Bytes per encoded snapshot. */
 export const SNAPSHOT_BYTES = 11;
 
+/** Snapshots per second on the wire. */
+export const SEND_HZ = 20;
+
+/** Simulation ticks per second, mirroring the engine's fixed step. */
+const TICK_HZ = 30;
+
+/**
+ * Whether a simulation tick is one we send on.
+ *
+ * Spreads 20 sends evenly over 30 ticks - 0, 2, 3, 5, 6, ... - rather than
+ * taking every other tick, which would be 15 Hz.
+ */
+export function isSendTick(frame: number, sendHz: number = SEND_HZ): boolean {
+  if (frame <= 0) return true;
+  return Math.floor((frame * sendHz) / TICK_HZ) !== Math.floor(((frame - 1) * sendHz) / TICK_HZ);
+}
+
 const FLAG_FLIP_X = 1 << 0;
 const FLAG_DASHING = 1 << 1;
 const FLAG_DEAD = 1 << 2;

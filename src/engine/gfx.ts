@@ -444,5 +444,13 @@ export function createDisplay(
 
   resize();
   window.addEventListener('resize', resize);
-  return { ctx, dispose: () => window.removeEventListener('resize', resize) };
+  const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+  observer?.observe(container);
+  return {
+    ctx,
+    dispose: () => {
+      window.removeEventListener('resize', resize);
+      observer?.disconnect();
+    },
+  };
 }

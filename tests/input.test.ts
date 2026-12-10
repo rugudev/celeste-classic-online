@@ -221,4 +221,45 @@ describe('attach', () => {
     input.update();
     expect(input.btn(BTN_LEFT)).toBe(false);
   });
+
+  it('ignores key events targeting text inputs so typing in the lobby UI works', () => {
+    const listeners = new Map<string, Set<EventListener>>();
+    const target = {
+      addEventListener(type: string, fn: EventListener): void {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)?.add(fn);
+      },
+      removeEventListener(type: string, fn: EventListener): void {
+        listeners.get(type)?.delete(fn);
+      },
+      dispatchEvent(): boolean {
+        return true;
+      },
+    } as unknown as EventTarget;
+
+    input.attach(target);
+    let prevented = false;
+    const event = {
+      code: 'KeyZ',
+      repeat: false,
+      target: { tagName: 'INPUT' },
+      preventDefault: () => {
+        prevented = true;
+      },
+    };
+    for (const fn of listeners.get('keydown') ?? []) fn(event as unknown as Event);
+    input.update();
+
+    expect(input.btn(BTN_JUMP)).toBe(false);
+    expect(prevented).toBe(false);
+  });
+
+  it('clears held buttons when reset() is called', () => {
+    input.setHeld(BTN_RIGHT, true);
+    input.update();
+    expect(input.btn(BTN_RIGHT)).toBe(true);
+    input.reset();
+    input.update();
+    expect(input.btn(BTN_RIGHT)).toBe(false);
+  });
 });

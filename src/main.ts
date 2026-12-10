@@ -1,28 +1,30 @@
 /**
- * Boot: loads the cart assets, builds a World, and runs it at a fixed 30 Hz
- * while rendering every animation frame.
+ * Boot and screen router.
  *
- * Phase 3 adds the ghost pipeline, driven locally: record your own run, then
- * race it. The recording is fed back through the same snapshot buffer a real
- * peer will use in Phase 4, optionally over a deliberately bad simulated
- * link, so smoothness can be judged before any networking exists.
+ * Loads the cart assets, runs the PICO-8 simulation loop at a fixed 30 Hz, and
+ * switches between the title overlay, connecting state, live multiplayer free
+ * play (Phase 4 lobby), and disconnect/error screens.
  */
 
-import { loadCartAssets } from './assets.ts';
+import { loadCartAssets, type CartAssets } from './assets.ts';
 import { Gfx, createDisplay } from './engine/gfx.ts';
 import { Input } from './engine/input.ts';
 import { startLoop } from './engine/loop.ts';
 import { CART_TYPES } from './game/objects/index.ts';
+import { NO_INPUT } from './game/types.ts';
 import { World } from './game/world.ts';
-import { SnapshotBuffer } from './ghosts/interp.ts';
+import { drawGhosts } from './ghosts/render.ts';
+import { BroadcastTransport } from './net/broadcast.ts';
+import { Session } from './net/session.ts';
+import { makeRoomCode, type Transport, type Unsubscribe } from './net/transport.ts';
+import { TrysteroTransport } from './net/trystero.ts';
 import {
-  createGhost,
-  drawGhosts,
-  ghostColour,
-  resetGhostHair,
-  updateGhostHair,
-} from './ghosts/render.ts';
-import { BAD_LINK, GhostRecorder, PERFECT_LINK, ReplaySender } from './ghosts/replay.ts';
+  Overlay,
+  roomCodeFromHash,
+  transportModeFromSearch,
+  type TransportMode,
+} from './ui/overlay.ts';
+import { loadSettings, saveSettings, suggestName } from './ui/settings.ts';
 
 function requireEl<T extends Element>(selector: string): T {
   const el = document.querySelector<T>(selector);
@@ -34,10 +36,30 @@ const canvas = requireEl<HTMLCanvasElement>('#screen');
 const hud = requireEl<HTMLElement>('#hud');
 const stage = requireEl<HTMLElement>('#stage');
 
-const LINKS = [
-  { name: 'perfect', link: PERFECT_LINK },
-  { name: 'bad (80ms +-60, 15% loss)', link: BAD_LINK },
-] as const;
+function makeWorld(assets: CartAssets): World {
+  return new World(
+    {
+      tiles: assets.tiles,
+      flags: assets.flags,
+      width: assets.mapWidth,
+      height: assets.mapHeight,
+    },
+    { ...CART_TYPES, seed: Math.floor(Math.random() * 0x7fffffff) },
+  );
+}
+
+function makeTransport(mode: TransportMode): Transport {
+  return mode === 'broadcast' ? new BroadcastTransport() : new TrysteroTransport();
+}
+
+function updateUrlHash(code: string | null): void {
+  try {
+    const base = `${location.pathname}${location.search}`;
+    history.replaceState(null, '', code ? `${base}#room=${code}` : base);
+  } catch {
+    // Some sandboxed contexts disallow replaceState; the hash is convenience only.
+  }
+}
 
 async function boot(): Promise<void> {
   const assets = await loadCartAssets();
@@ -47,49 +69,174 @@ async function boot(): Promise<void> {
   const input = new Input();
   input.attach(window);
 
-  const world = new World(
-    {
-      tiles: assets.tiles,
-      flags: assets.flags,
-      width: assets.mapWidth,
-      height: assets.mapHeight,
-    },
-    { ...CART_TYPES, seed: Math.floor(Math.random() * 0x7fffffff) },
-  );
-
-  const recorder = new GhostRecorder();
-  const buffer = new SnapshotBuffer();
-  const ghost = createGhost('replay', 'you', ghostColour(0));
-  let sender: ReplaySender | null = null;
-  let linkIndex = 0;
-  let showGhost = true;
+  let world = makeWorld(assets);
+  let session: Session | null = null;
+  let transport: Transport | null = null;
+  let sessionUnsubs: Unsubscribe[] = [];
+  let attemptId = 0;
+  let tickCount = 0;
+  let showGhosts = true;
   let showNames = true;
 
-  function startPlayback(): void {
-    const run = recorder.take();
-    if (run.length === 0) return;
-    sender = new ReplaySender(run, buffer, { link: LINKS[linkIndex].link });
-    sender.start(performance.now());
+  const settings = loadSettings();
+  if (!settings.name) {
+    settings.name = suggestName();
+    saveSettings(settings);
   }
 
+  function tearDownSession(): void {
+    attemptId++;
+    for (const off of sessionUnsubs) off();
+    sessionUnsubs = [];
+
+    const oldSession = session;
+    const oldTransport = transport;
+    session = null;
+    transport = null;
+
+    oldSession?.stop();
+    if (oldTransport) void oldTransport.leave();
+  }
+
+  async function enterRoom(
+    code: string,
+    rawName: string,
+    colour: number,
+    mode: TransportMode,
+    isHost: boolean,
+  ): Promise<void> {
+    tearDownSession();
+    const myAttempt = attemptId;
+
+    const name = rawName.trim() || suggestName();
+    saveSettings({ name, colour });
+    overlay.setIdentity(name, colour);
+
+    overlay.show('connecting', isHost ? `creating room ${code}...` : `joining room ${code}...`);
+
+    const nextTransport = makeTransport(mode);
+    transport = nextTransport;
+
+    try {
+      await nextTransport.join(code);
+    } catch (err: unknown) {
+      if (myAttempt !== attemptId) return;
+      tearDownSession();
+      const message = err instanceof Error ? err.message : String(err);
+      overlay.show('error', message);
+      return;
+    }
+
+    // User cancelled while we were still connecting.
+    if (myAttempt !== attemptId) {
+      void nextTransport.leave();
+      return;
+    }
+
+    const nextSession = new Session({
+      transport: nextTransport,
+      name,
+      colour,
+      isHost,
+    });
+    session = nextSession;
+
+    sessionUnsubs = [
+      nextSession.onRosterChange(() => {
+        if (session === nextSession) overlay.setRoster(nextSession.roster());
+      }),
+      nextSession.onRefused((reason) => {
+        if (session !== nextSession) return;
+        tearDownSession();
+        updateUrlHash(null);
+        world.titleScreen();
+        overlay.show('error', reason);
+      }),
+      nextSession.onHostLeft(() => {
+        if (session !== nextSession) return;
+        tearDownSession();
+        updateUrlHash(null);
+        world.titleScreen();
+        overlay.show('error', 'The host left the room.');
+      }),
+      nextTransport.onError((err) => {
+        if (transport !== nextTransport) return;
+        if (err.code === 'internal') {
+          console.warn('transport notice:', err);
+          return;
+        }
+        if (err.code === 'peer-connect-failed') {
+          overlay.setNotice(err.message);
+          return;
+        }
+        tearDownSession();
+        updateUrlHash(null);
+        world.titleScreen();
+        overlay.show('error', err.message);
+      }),
+    ];
+
+    world = makeWorld(assets);
+    world.beginGame();
+    tickCount = 0;
+    input.reset();
+
+    nextSession.start();
+    updateUrlHash(code);
+    overlay.show('playing');
+    overlay.setRoom(code, mode);
+    overlay.setRoster(nextSession.roster());
+  }
+
+  function leaveToTitle(): void {
+    tearDownSession();
+    updateUrlHash(null);
+    input.reset();
+    world.titleScreen();
+    overlay.show('title');
+  }
+
+  const overlay = new Overlay(stage, hud, {
+    onHost: (name, colour, mode) => {
+      void enterRoom(makeRoomCode(), name, colour, mode, true);
+    },
+    onJoin: (code, name, colour, mode) => {
+      void enterRoom(code, name, colour, mode, false);
+    },
+    onLeave: () => leaveToTitle(),
+    onIdentityChange: (name, colour) => {
+      saveSettings({ name, colour });
+      session?.setIdentity(name, colour);
+    },
+  });
+
+  overlay.setIdentity(settings.name, settings.colour);
+  overlay.setMode(transportModeFromSearch());
+
+  const initialCode = roomCodeFromHash();
+  if (initialCode) overlay.setCode(initialCode);
+
+  window.addEventListener('hashchange', () => {
+    if (overlay.current !== 'title') return;
+    const code = roomCodeFromHash();
+    if (code) overlay.setCode(code);
+  });
+
+  window.addEventListener('pagehide', () => {
+    tearDownSession();
+  });
+
   window.addEventListener('keydown', (e) => {
+    if (overlay.current !== 'playing') return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target as { tagName?: string; isContentEditable?: boolean } | null;
+    if (target?.isContentEditable) return;
+    const tag = target?.tagName?.toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
     const key = e.key.toLowerCase();
-    if (key === 'r') {
-      if (recorder.recording) {
-        recorder.stop();
-        startPlayback();
-      } else {
-        sender?.stop();
-        sender = null;
-        buffer.clear();
-        ghost.state = null;
-        recorder.start();
-      }
-    } else if (key === 'g') {
-      showGhost = !showGhost;
-    } else if (key === 'n') {
-      linkIndex = (linkIndex + 1) % LINKS.length;
-      if (sender) sender.link = { ...LINKS[linkIndex].link };
+    if (key === 'g') {
+      showGhosts = !showGhosts;
     } else if (key === 't') {
       showNames = !showNames;
     } else {
@@ -100,62 +247,31 @@ async function boot(): Promise<void> {
 
   startLoop({
     update: () => {
-      input.update();
-      world.update(input);
-      recorder.capture(world);
-      // Hair is an easing filter, so it advances per tick, never per frame.
-      updateGhostHair(ghost);
+      if (overlay.current === 'playing') {
+        input.update();
+        world.update(input);
+        session?.tick(world, tickCount);
+        tickCount++;
+      } else {
+        world.update(NO_INPUT);
+      }
     },
 
     render: () => {
       const now = performance.now();
-      sender?.update(now);
-
-      const previous = ghost.state;
-      ghost.state = showGhost ? buffer.sample(now) : null;
-      // A cut rather than a slide also means the hair must not trail across
-      // the screen behind it.
-      if (ghost.state && previous) {
-        const jumped =
-          previous.room !== ghost.state.room ||
-          Math.abs(previous.x - ghost.state.x) > 24 ||
-          Math.abs(previous.y - ghost.state.y) > 24;
-        if (jumped) resetGhostHair(ghost);
-      } else if (ghost.state && !previous) {
-        resetGhostHair(ghost);
-      }
+      session?.sample(now);
 
       world.draw(gfx);
-      if (showGhost) drawGhosts(gfx, [ghost], world.levelIndex(), { showName: showNames });
+      if (overlay.current === 'playing' && showGhosts && session) {
+        drawGhosts(gfx, session.visibleGhosts(), world.levelIndex(), { showName: showNames });
+      }
       gfx.present(ctx);
-
-      hud.innerHTML = describe();
     },
   });
-
-  function describe(): string {
-    const controls =
-      '<b>arrows</b> move · <b>Z/C</b> jump · <b>X/V</b> dash\n' +
-      '<b>R</b> record / race it · <b>G</b> ghost · <b>N</b> link · <b>T</b> name tags';
-
-    if (recorder.recording) {
-      return `${controls}\n<b>recording</b> ${(recorder.durationMs / 1000).toFixed(1)}s — press R to race it`;
-    }
-    if (!sender) {
-      return `${controls}\nno ghost yet — press R, play a bit, press R again`;
-    }
-    const { sent, dropped, late } = sender.stats;
-    const lossPct = sent > 0 ? ((dropped / sent) * 100).toFixed(0) : '0';
-    return (
-      `${controls}\n` +
-      `ghost ${showGhost ? 'on' : 'off'} · link ${LINKS[linkIndex].name}\n` +
-      `sent ${sent} · lost ${dropped} (${lossPct}%) · late ${late} · buffered ${buffer.size}`
-    );
-  }
 }
 
 boot().catch((err: unknown) => {
   const message = err instanceof Error ? err.message : String(err);
-  hud.innerHTML = `<b>failed to start</b>\n${message}`;
+  hud.textContent = `failed to start: ${message}`;
   console.error(err);
 });

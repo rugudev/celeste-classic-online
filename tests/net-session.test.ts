@@ -1,0 +1,351 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { BTN_RIGHT } from '../src/engine/input.ts';
+import { TICK_MS } from '../src/engine/loop.ts';
+import { CART_TYPES } from '../src/game/objects/index.ts';
+import { World } from '../src/game/world.ts';
+import { INTERP_DELAY_MS } from '../src/ghosts/interp.ts';
+import { BroadcastTransport } from '../src/net/broadcast.ts';
+import { connectedPair, MemoryNetwork, MemoryTransport } from '../src/net/memory.ts';
+import { PROTOCOL_VERSION } from '../src/net/protocol.ts';
+import { MAX_PLAYERS, PeerTimeline, Session } from '../src/net/session.ts';
+import { ALL, makeRoomCode, type Transport } from '../src/net/transport.ts';
+import { loadCartMap, TestInput } from './helpers/cart.ts';
+
+const cartMap = loadCartMap();
+
+function makeWorld(seed = 1): World {
+  const world = new World(cartMap, { ...CART_TYPES, seed });
+  world.beginGame();
+  return world;
+}
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
+};
+
+describe('Session', () => {
+  const cleanups: (() => Promise<void> | void)[] = [];
+
+  afterEach(async () => {
+    for (const fn of cleanups.splice(0).reverse()) await fn();
+  });
+
+  function track(session: Session, transport: Transport): void {
+    cleanups.push(async () => {
+      session.stop();
+      await transport.leave();
+    });
+  }
+
+  it('exchanges live snapshots between two sessions so each sees the other ghost move', async () => {
+    const [hostT, joinT] = await connectedPair();
+    let clock = 1000;
+    const now = (): number => clock;
+
+    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true, now });
+    const joiner = new Session({ transport: joinT, name: 'guest', colour: 2, isHost: false, now });
+    track(host, hostT);
+    track(joiner, joinT);
+
+    host.start();
+    joiner.start();
+
+    expect(host.roster().map((p) => p.name)).toEqual(['host', 'guest']);
+    expect(joiner.roster().map((p) => p.name)).toEqual(['guest', 'host']);
+    expect(joiner.host).toBe(hostT.selfId);
+
+    const hostWorld = makeWorld(1);
+    const joinWorld = makeWorld(2);
+    const hostInput = new TestInput();
+    const joinInput = new TestInput();
+
+    // Let both players finish spawning, then run right for a second.
+    const hostXs: number[] = [];
+    const joinXs: number[] = [];
+
+    for (let frame = 0; frame < 60; frame++) {
+      if (frame >= 20) {
+        hostInput.set(BTN_RIGHT);
+        joinInput.set(BTN_RIGHT);
+      }
+      hostWorld.update(hostInput);
+      joinWorld.update(joinInput);
+
+      host.tick(hostWorld, frame);
+      joiner.tick(joinWorld, frame);
+
+      // Sample far enough into the run that the play-out buffer has data.
+      host.sample(clock);
+      joiner.sample(clock);
+
+      const seenByHost = host.visibleGhosts()[0]?.state;
+      const seenByJoiner = joiner.visibleGhosts()[0]?.state;
+      if (seenByHost) hostXs.push(seenByHost.x);
+      if (seenByJoiner) joinXs.push(seenByJoiner.x);
+
+      clock += TICK_MS;
+    }
+
+    // Advance past playout delay to observe the end of the run.
+    clock += INTERP_DELAY_MS;
+    host.sample(clock);
+    joiner.sample(clock);
+    const finalAtHost = host.visibleGhosts()[0]?.state;
+    const finalAtJoiner = joiner.visibleGhosts()[0]?.state;
+    if (finalAtHost) hostXs.push(finalAtHost.x);
+    if (finalAtJoiner) joinXs.push(finalAtJoiner.x);
+
+    expect(hostXs.length).toBeGreaterThan(5);
+    expect(joinXs.length).toBeGreaterThan(5);
+    // Both ghosts should visibly move right in room 0.
+    expect(hostXs[hostXs.length - 1]).toBeGreaterThan(hostXs[0] + 5);
+    expect(joinXs[joinXs.length - 1]).toBeGreaterThan(joinXs[0] + 5);
+    expect(finalAtHost?.room).toBe(0);
+    expect(finalAtJoiner?.room).toBe(0);
+  });
+
+  it('works end-to-end over BroadcastTransport between two rooms', async () => {
+    const room = makeRoomCode();
+    const hostT = new BroadcastTransport({ heartbeatMs: 10_000, timeoutMs: 30_000 });
+    const joinT = new BroadcastTransport({ heartbeatMs: 10_000, timeoutMs: 30_000 });
+    await hostT.join(room);
+    await joinT.join(room);
+    await settle();
+
+    let clock = 5000;
+    const host = new Session({
+      transport: hostT,
+      name: 'tab1',
+      colour: 1,
+      isHost: true,
+      now: () => clock,
+    });
+    const joiner = new Session({
+      transport: joinT,
+      name: 'tab2',
+      colour: 3,
+      isHost: false,
+      now: () => clock,
+    });
+    track(host, hostT);
+    track(joiner, joinT);
+
+    host.start();
+    joiner.start();
+    await settle();
+
+    expect(host.roster().map((p) => p.name)).toEqual(['tab1', 'tab2']);
+    expect(joiner.roster().map((p) => p.name)).toEqual(['tab2', 'tab1']);
+
+    const w1 = makeWorld(10);
+    const w2 = makeWorld(20);
+    const inp = new TestInput();
+    for (let f = 0; f < 30; f++) {
+      w1.update(inp);
+      w2.update(inp);
+      host.tick(w1, f);
+      joiner.tick(w2, f);
+      clock += TICK_MS;
+    }
+    await settle();
+
+    clock += INTERP_DELAY_MS;
+    host.sample(clock);
+    joiner.sample(clock);
+
+    expect(host.visibleGhosts()[0]?.state).not.toBeNull();
+    expect(joiner.visibleGhosts()[0]?.state).not.toBeNull();
+  });
+
+  it('refuses a joiner running a mismatched protocol version and ignores its snapshots', async () => {
+    const [hostT, badT] = await connectedPair();
+    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
+    track(host, hostT);
+    cleanups.push(() => badT.leave());
+    host.start();
+
+    const received: { reason: string; version: number }[] = [];
+    badT.onMessage((msg) => {
+      if (msg.t === 'refused') received.push({ reason: msg.reason, version: msg.version });
+    });
+
+    badT.send(ALL, {
+      t: 'hello',
+      version: PROTOCOL_VERSION + 99,
+      name: 'future',
+      colour: 1,
+    });
+
+    expect(received).toHaveLength(1);
+    expect(received[0].reason).toContain('newer');
+    expect(received[0].version).toBe(PROTOCOL_VERSION);
+    expect(host.roster()).toHaveLength(1);
+    expect(host.visibleGhosts()).toHaveLength(0);
+
+    // Even if the refused peer sends snapshots anyway, they are dropped.
+    badT.sendSnapshot(ALL, new Uint8Array(11).buffer);
+    expect(host.visibleGhosts()).toHaveLength(0);
+  });
+
+  it('emits onRefused when the host rejects us', async () => {
+    const [hostT, joinT] = await connectedPair();
+    const joiner = new Session({ transport: joinT, name: 'guest', colour: 0, isHost: false });
+    track(joiner, joinT);
+    cleanups.push(() => hostT.leave());
+
+    const reasons: string[] = [];
+    joiner.onRefused((r) => reasons.push(r));
+    joiner.start();
+
+    hostT.send(joinT.selfId, {
+      t: 'refused',
+      reason: 'outdated client',
+      version: PROTOCOL_VERSION + 1,
+    });
+
+    expect(reasons).toEqual(['outdated client']);
+  });
+
+  it('refuses new players once the room reaches MAX_PLAYERS', async () => {
+    const network = new MemoryNetwork();
+    const room = makeRoomCode();
+    const hostT = new MemoryTransport(network, 'host');
+    await hostT.join(room);
+    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
+    track(host, hostT);
+    host.start();
+
+    // Fill the remaining MAX_PLAYERS - 1 slots.
+    for (let i = 1; i < MAX_PLAYERS; i++) {
+      const t = new MemoryTransport(network, `p${i}`);
+      await t.join(room);
+      const s = new Session({ transport: t, name: `p${i}`, colour: i % 6, isHost: false });
+      track(s, t);
+      s.start();
+    }
+    expect(host.roster()).toHaveLength(MAX_PLAYERS);
+
+    // One more player should be refused.
+    const extraT = new MemoryTransport(network, 'extra');
+    await extraT.join(room);
+    const extra = new Session({ transport: extraT, name: 'extra', colour: 0, isHost: false });
+    track(extra, extraT);
+    const reasons: string[] = [];
+    extra.onRefused((r) => reasons.push(r));
+    extra.start();
+
+    expect(reasons).toEqual(['That room is full.']);
+    expect(host.roster()).toHaveLength(MAX_PLAYERS);
+  });
+
+  it('drops malformed snapshot bytes without throwing', async () => {
+    const [hostT, joinT] = await connectedPair();
+    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
+    const joiner = new Session({ transport: joinT, name: 'guest', colour: 1, isHost: false });
+    track(host, hostT);
+    track(joiner, joinT);
+    host.start();
+    joiner.start();
+
+    expect(() => {
+      joinT.sendSnapshot(ALL, new Uint8Array([1, 2, 3]).buffer); // too short
+      joinT.sendSnapshot(ALL, new Uint8Array(0).buffer); // empty
+    }).not.toThrow();
+
+    host.sample(2000);
+    expect(host.visibleGhosts()[0]?.state).toBeNull();
+  });
+
+  it('notifies joiners when the host leaves and updates rosters when a peer leaves', async () => {
+    const network = new MemoryNetwork();
+    const room = makeRoomCode();
+    const hostT = new MemoryTransport(network, 'host');
+    const aT = new MemoryTransport(network, 'a');
+    const bT = new MemoryTransport(network, 'b');
+    await hostT.join(room);
+    await aT.join(room);
+    await bT.join(room);
+
+    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
+    const a = new Session({ transport: aT, name: 'alice', colour: 1, isHost: false });
+    const b = new Session({ transport: bT, name: 'bob', colour: 2, isHost: false });
+    track(host, hostT);
+    track(a, aT);
+    track(b, bT);
+
+    host.start();
+    a.start();
+    b.start();
+
+    expect(host.roster()).toHaveLength(3);
+    expect(a.roster()).toHaveLength(3);
+
+    // Peer b leaves cleanly: host and a both drop b.
+    b.stop();
+    await bT.leave();
+    expect(host.roster().map((p) => p.name)).toEqual(['host', 'alice']);
+    expect(a.roster().map((p) => p.name)).toEqual(['alice', 'host']);
+
+    // Host leaves: a receives onHostLeft.
+    let hostLeftCount = 0;
+    a.onHostLeft(() => hostLeftCount++);
+    host.stop();
+    await hostT.leave();
+
+    expect(hostLeftCount).toBe(1);
+    expect(a.host).toBeNull();
+  });
+
+  it('propagates identity changes and records ping measurements in the roster', async () => {
+    const [hostT, joinT] = await connectedPair();
+    let now = 1000;
+    const host = new Session({
+      transport: hostT,
+      name: 'host',
+      colour: 0,
+      isHost: true,
+      now: () => now,
+    });
+    const joiner = new Session({
+      transport: joinT,
+      name: 'old',
+      colour: 1,
+      isHost: false,
+      now: () => now,
+    });
+    track(host, hostT);
+    track(joiner, joinT);
+
+    host.start();
+    joiner.start();
+
+    // Synchronous MemoryTransport already completed the initial ping/pong on start().
+    const peerEntry = joiner.roster().find((p) => !p.isSelf);
+    expect(peerEntry?.ping).toBe(0);
+
+    // Rename & recolour propagate to the host and ghost.
+    joiner.setIdentity('newname', 4);
+    expect(host.roster().find((p) => !p.isSelf)?.name).toBe('newname');
+    expect(host.visibleGhosts()[0]?.name).toBe('newname');
+    now += 10;
+  });
+});
+
+describe('PeerTimeline', () => {
+  it('smooths arrival jitter using the sender frame counter and re-anchors on large jumps', () => {
+    const timeline = new PeerTimeline();
+    // First packet arrives with 40ms latency (base = 1040).
+    const t0 = timeline.timeFor(0, 1040);
+    // Next packet arrives faster (20ms latency -> re-anchors base to 1020).
+    const t2 = timeline.timeFor(2, 1020 + 2 * TICK_MS);
+    // Next packet is delayed by 120ms of jitter -> still lands cleanly on the 30 Hz grid.
+    const t4 = timeline.timeFor(4, 1020 + 4 * TICK_MS + 120);
+
+    expect(t0).toBe(1040);
+    expect(t4 - t2).toBeCloseTo(2 * TICK_MS, 5);
+
+    // A suspended-tab jump (> 500ms) re-anchors instead of falling far behind.
+    const t6 = timeline.timeFor(6, 5000);
+    expect(t6).toBe(5000);
+  });
+});
