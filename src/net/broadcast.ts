@@ -14,15 +14,7 @@
  * goodbye message alone would leave ghosts of departed players on screen.
  */
 
-import {
-  ALL,
-  Emitter,
-  TransportError,
-  type PeerId,
-  type Target,
-  type Transport,
-  type Unsubscribe,
-} from './transport.ts';
+import { ALL, BaseTransport, TransportError, type PeerId, type Target } from './transport.ts';
 import { isProtocolMessage, type ProtocolMessage } from './protocol.ts';
 
 const CHANNEL_PREFIX = 'celeste-online';
@@ -52,7 +44,7 @@ function randomId(): PeerId {
   return `bc-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export class BroadcastTransport implements Transport {
+export class BroadcastTransport extends BaseTransport {
   readonly selfId: PeerId;
 
   private channel: BroadcastChannel | null = null;
@@ -62,13 +54,8 @@ export class BroadcastTransport implements Transport {
   private readonly lastSeen = new Map<PeerId, number>();
   private timer: ReturnType<typeof setInterval> | null = null;
 
-  private readonly messages = new Emitter<[ProtocolMessage, PeerId]>();
-  private readonly snapshots = new Emitter<[Uint8Array, PeerId]>();
-  private readonly joins = new Emitter<[PeerId]>();
-  private readonly leaves = new Emitter<[PeerId]>();
-  private readonly errors = new Emitter<[TransportError]>();
-
   constructor(options: BroadcastOptions = {}) {
+    super();
     this.selfId = (options.makeId ?? randomId)();
     this.heartbeatMs = options.heartbeatMs ?? 1000;
     this.timeoutMs = options.timeoutMs ?? 4000;
@@ -93,7 +80,7 @@ export class BroadcastTransport implements Transport {
     }
 
     this.channel = new BroadcastChannel(`${CHANNEL_PREFIX}:${roomCode}`);
-    this.channel.onmessage = (event: MessageEvent) => this.receive(event.data as Envelope);
+    this.channel.onmessage = (event: MessageEvent) => this.receive(event.data);
     this.post({ k: 'hello', from: this.selfId });
 
     this.timer = setInterval(() => this.tick(), this.heartbeatMs);
@@ -108,6 +95,7 @@ export class BroadcastTransport implements Transport {
     this.post({ k: 'gone', from: this.selfId });
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
+    this.channel.onmessage = null;
     this.channel.close();
     this.channel = null;
     this.lastSeen.clear();
@@ -120,22 +108,6 @@ export class BroadcastTransport implements Transport {
 
   sendSnapshot(to: Target, data: ArrayBuffer): void {
     this.post({ k: 'snap', from: this.selfId, to, payload: new Uint8Array(data.slice(0)) });
-  }
-
-  onMessage(cb: (msg: ProtocolMessage, from: PeerId) => void): Unsubscribe {
-    return this.messages.on(cb);
-  }
-  onSnapshot(cb: (data: Uint8Array, from: PeerId) => void): Unsubscribe {
-    return this.snapshots.on(cb);
-  }
-  onPeerJoin(cb: (id: PeerId) => void): Unsubscribe {
-    return this.joins.on(cb);
-  }
-  onPeerLeave(cb: (id: PeerId) => void): Unsubscribe {
-    return this.leaves.on(cb);
-  }
-  onError(cb: (err: TransportError) => void): Unsubscribe {
-    return this.errors.on(cb);
   }
 
   /** Drops peers that have gone quiet, and reasserts our own presence. */
@@ -166,11 +138,12 @@ export class BroadcastTransport implements Transport {
     if (!known) this.joins.emit(id);
   }
 
-  private receive(envelope: Envelope): void {
+  private receive(raw: unknown): void {
     // BroadcastChannel never echoes to the sender, but a stray message from
     // an older build might still be malformed.
-    if (!envelope || typeof envelope !== 'object' || typeof envelope.from !== 'string') return;
-    if (envelope.from === this.selfId) return;
+    if (!raw || typeof raw !== 'object') return;
+    const envelope = raw as Partial<Envelope>;
+    if (typeof envelope.from !== 'string' || envelope.from === this.selfId) return;
 
     switch (envelope.k) {
       case 'hello':

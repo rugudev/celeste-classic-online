@@ -8,10 +8,10 @@
  */
 
 import { PICO8_PALETTE } from '../engine/palette.ts';
-import { GHOST_COLOURS } from '../ghosts/render.ts';
+import { ghostColour, GHOST_COLOURS, normaliseColourIndex } from '../ghosts/render.ts';
 import { MAX_NAME_LENGTH } from '../net/protocol.ts';
 import type { PeerView } from '../net/session.ts';
-import { normaliseRoomCode } from '../net/transport.ts';
+import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
 
 export type ScreenName = 'title' | 'connecting' | 'playing' | 'error';
 export type TransportMode = 'trystero' | 'broadcast';
@@ -24,7 +24,7 @@ export interface OverlayCallbacks {
 }
 
 function hex(colourIndex: number): string {
-  const rgb = PICO8_PALETTE[GHOST_COLOURS[colourIndex % GHOST_COLOURS.length]];
+  const rgb = PICO8_PALETTE[ghostColour(colourIndex)];
   return `#${rgb.toString(16).padStart(6, '0')}`;
 }
 
@@ -36,6 +36,13 @@ function el<K extends keyof HTMLElementTagNameMap>(
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function button(className: string, text: string, onClick: () => void): HTMLButtonElement {
+  const node = el('button', className, text);
+  node.type = 'button';
+  node.addEventListener('click', onClick);
   return node;
 }
 
@@ -105,14 +112,12 @@ export class Overlay {
     modeRow.append(el('span', 'label', 'network'), this.modes);
     this.buildModes();
 
-    const hostButton = el('button', 'primary', 'host a room');
-    hostButton.type = 'button';
-    hostButton.addEventListener('click', () => {
+    const hostButton = button('primary', 'host a room', () => {
       this.callbacks.onHost(this.name, this.colour, this.mode);
     });
 
     this.codeInput.type = 'text';
-    this.codeInput.maxLength = 5;
+    this.codeInput.maxLength = CODE_LENGTH;
     this.codeInput.placeholder = 'code';
     this.codeInput.setAttribute('aria-label', 'room code');
     this.codeInput.addEventListener('input', () => {
@@ -123,12 +128,11 @@ export class Overlay {
       if (e.key === 'Enter') this.tryJoin();
     });
 
-    const joinButton = el('button', '', 'join');
-    joinButton.type = 'button';
-    joinButton.addEventListener('click', () => this.tryJoin());
-
     const joinRow = el('div', 'row join');
-    joinRow.append(this.codeInput, joinButton);
+    joinRow.append(
+      this.codeInput,
+      button('', 'join', () => this.tryJoin()),
+    );
 
     this.titleView.append(
       heading,
@@ -148,15 +152,13 @@ export class Overlay {
       { id: 'broadcast', label: 'local tabs', title: 'Offline multi-tab via BroadcastChannel' },
     ];
     for (const entry of entries) {
-      const button = el('button', 'mode', entry.label);
-      button.type = 'button';
-      button.dataset.mode = entry.id;
-      button.title = entry.title;
-      button.addEventListener('click', () => {
+      const btn = button('mode', entry.label, () => {
         this.mode = entry.id;
         this.refreshModes();
       });
-      this.modes.append(button);
+      btn.dataset.mode = entry.id;
+      btn.title = entry.title;
+      this.modes.append(btn);
     }
     this.refreshModes();
   }
@@ -170,17 +172,15 @@ export class Overlay {
 
   private buildSwatches(): void {
     GHOST_COLOURS.forEach((_, index) => {
-      const button = el('button', 'swatch');
-      button.type = 'button';
-      button.style.background = hex(index);
-      button.title = `colour ${index + 1}`;
-      button.setAttribute('aria-label', `colour ${index + 1}`);
-      button.addEventListener('click', () => {
+      const btn = button('swatch', '', () => {
         this.colour = index;
         this.refreshSwatches();
         this.emitIdentity();
       });
-      this.swatches.append(button);
+      btn.style.background = hex(index);
+      btn.title = `colour ${index + 1}`;
+      btn.setAttribute('aria-label', `colour ${index + 1}`);
+      this.swatches.append(btn);
     });
     this.refreshSwatches();
   }
@@ -192,15 +192,18 @@ export class Overlay {
   }
 
   private buildConnecting(): void {
-    const cancel = el('button', '', 'cancel');
-    cancel.addEventListener('click', () => this.callbacks.onLeave());
-    this.connectingView.append(this.connectingText, cancel);
+    this.connectingView.append(
+      this.connectingText,
+      button('', 'cancel', () => this.callbacks.onLeave()),
+    );
   }
 
   private buildError(): void {
-    const back = el('button', 'primary', 'back');
-    back.addEventListener('click', () => this.callbacks.onLeave());
-    this.errorView.append(el('h2', 'logo', 'disconnected'), this.errorText, back);
+    this.errorView.append(
+      el('h2', 'logo', 'disconnected'),
+      this.errorText,
+      button('primary', 'back', () => this.callbacks.onLeave()),
+    );
   }
 
   private tryJoin(): void {
@@ -208,7 +211,7 @@ export class Overlay {
     if (!code) {
       // Say what is wrong rather than silently doing nothing. The alphabet
       // omits I, O, 0 and 1 precisely so they cannot be misread.
-      this.joinHint.textContent = 'Room codes are 5 letters or digits, with no I, O, 0 or 1.';
+      this.joinHint.textContent = `Room codes are ${CODE_LENGTH} letters or digits, with no I, O, 0 or 1.`;
       return;
     }
     this.joinHint.textContent = '';
@@ -227,7 +230,7 @@ export class Overlay {
 
   setIdentity(name: string, colour: number): void {
     this.nameInput.value = name;
-    this.colour = colour % GHOST_COLOURS.length;
+    this.colour = normaliseColourIndex(colour);
     this.refreshSwatches();
   }
 
@@ -272,28 +275,34 @@ export class Overlay {
     const query = mode === 'broadcast' ? '?transport=local' : '';
     const link = `${location.origin}${location.pathname}${query}#room=${code}`;
 
-    const label = el('span', '', 'room ');
-    const value = el('b', '', code);
-    const badge = el('span', 'tag', mode === 'broadcast' ? 'local' : 'p2p');
-    const copy = el('button', 'tiny', 'copy link');
-    copy.type = 'button';
-    copy.addEventListener('click', () => {
+    let copyTimer: ReturnType<typeof setTimeout> | null = null;
+    const copy = button('tiny', 'copy link', () => {
+      if (!navigator.clipboard?.writeText) {
+        copy.textContent = link;
+        return;
+      }
       void navigator.clipboard
-        ?.writeText(link)
+        .writeText(link)
         .then(() => {
           copy.textContent = 'copied';
-          setTimeout(() => (copy.textContent = 'copy link'), 1500);
+          if (copyTimer !== null) clearTimeout(copyTimer);
+          copyTimer = setTimeout(() => {
+            copy.textContent = 'copy link';
+            copyTimer = null;
+          }, 1500);
         })
         .catch(() => {
           copy.textContent = link;
         });
     });
 
-    const leave = el('button', 'tiny', 'leave');
-    leave.type = 'button';
-    leave.addEventListener('click', () => this.callbacks.onLeave());
-
-    this.roomLine.replaceChildren(label, value, badge, copy, leave);
+    this.roomLine.replaceChildren(
+      el('span', '', 'room '),
+      el('b', '', code),
+      el('span', 'tag', mode === 'broadcast' ? 'local' : 'p2p'),
+      copy,
+      button('tiny', 'leave', () => this.callbacks.onLeave()),
+    );
   }
 
   setRoster(players: readonly PeerView[]): void {
@@ -321,7 +330,12 @@ export class Overlay {
 /** Reads a `#room=CODE` share link, if there is one. */
 export function roomCodeFromHash(hash: string = location.hash): string | null {
   const match = /[#&]room=([^&]+)/i.exec(hash);
-  return match ? normaliseRoomCode(decodeURIComponent(match[1])) : null;
+  if (!match) return null;
+  try {
+    return normaliseRoomCode(decodeURIComponent(match[1]));
+  } catch {
+    return null;
+  }
 }
 
 /** Reads `?transport=local` / `?transport=broadcast` from the query string. */

@@ -19,10 +19,6 @@ export function flr(x: number): number {
   return Math.floor(x);
 }
 
-export function ceil(x: number): number {
-  return Math.ceil(x);
-}
-
 export function abs(x: number): number {
   return Math.abs(x);
 }
@@ -59,10 +55,6 @@ export function cos(a: number): number {
 export function atan2(dx: number, dy: number): number {
   const turns = Math.atan2(-dy, dx) / TAU;
   return turns < 0 ? turns + 1 : turns;
-}
-
-export function sqrt(x: number): number {
-  return Math.sqrt(x);
 }
 
 /**

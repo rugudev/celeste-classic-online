@@ -48,7 +48,7 @@ export abstract class GameObject {
   solids = true;
   /** Seeded from the type's `tile` by init_object; 0 means "do not draw". */
   spr = 0;
-  flip: Vec2Bool = { x: false, y: false };
+  flip = { x: false, y: false };
   x: number;
   y: number;
   hitbox: Hitbox = { x: 0, y: 0, w: 8, h: 8 };
@@ -235,9 +235,4 @@ export abstract class GameObject {
       this.y += amount;
     }
   }
-}
-
-interface Vec2Bool {
-  x: boolean;
-  y: boolean;
 }

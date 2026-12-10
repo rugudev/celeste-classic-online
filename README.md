@@ -4,8 +4,8 @@ A browser-based, serverless, peer-to-peer racing mode for **Celeste Classic**.
 One player hosts a room, friends join with a room code, and everyone races
 through the same rooms. Other players appear as non-colliding ghosts.
 
-See [PLAN.md](PLAN.md) for the roadmap. **Status: Phase 0** — project setup and
-asset extraction.
+See [PLAN.md](PLAN.md) for the roadmap. **Status: Phase 4** — transport and
+lobby (live P2P and local multi-tab ghosts).
 
 ## Running locally
 

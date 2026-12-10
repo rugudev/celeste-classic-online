@@ -69,6 +69,15 @@ describe('encoding', () => {
   it('rejects a buffer of the wrong size', () => {
     expect(() => decodeSnapshot(new ArrayBuffer(4))).toThrow(/11 bytes/);
   });
+
+  it('decodes directly from a sliced Uint8Array view without copying', () => {
+    const s = sample({ x: -1, y: 120, spr: 5 });
+    const raw = new Uint8Array(encodeSnapshot(s));
+    const pooled = new Uint8Array(32);
+    pooled.set(raw, 7);
+    const slice = pooled.subarray(7, 7 + SNAPSHOT_BYTES);
+    expect(decodeSnapshot(slice)).toEqual(s);
+  });
 });
 
 describe('capture', () => {

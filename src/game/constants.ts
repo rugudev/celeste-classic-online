@@ -14,10 +14,8 @@ export const K_DOWN = 3;
 export const K_JUMP = 4;
 export const K_DASH = 5;
 
-/** Rooms are 16x16 tiles; the map is 8x4 rooms. */
+/** Rooms are 16x16 tiles. */
 export const ROOM_TILES = 16;
-export const ROOMS_X = 8;
-export const ROOMS_Y = 4;
 
 /** Sprite flag bits the game logic reads. */
 export const FLAG_SOLID = 0;

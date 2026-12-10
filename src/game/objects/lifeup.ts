@@ -27,8 +27,8 @@ export class LifeUp extends GameObject {
     if (this.duration <= 0) this.world.destroyObject(this);
   }
 
+  // port of: the mutating half of lifeup.draw
   override updateLate(): void {
-    // The cart advances the flash inside draw.
     this.flash += 0.5;
   }
 

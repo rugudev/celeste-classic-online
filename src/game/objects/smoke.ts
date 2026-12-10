@@ -8,6 +8,7 @@ import { GameObject } from '../object.ts';
 
 // port of: smoke
 export class Smoke extends GameObject {
+  // port of: smoke.init
   override init(): void {
     const { rng } = this.world;
     this.spr = 29;
@@ -20,6 +21,7 @@ export class Smoke extends GameObject {
     this.solids = false;
   }
 
+  // port of: smoke.update
   override update(): void {
     this.spr += 0.2;
     if (this.spr >= 32) this.world.destroyObject(this);

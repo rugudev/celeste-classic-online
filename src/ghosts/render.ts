@@ -9,7 +9,7 @@
  */
 
 import { DITHER_HALF, type Gfx } from '../engine/gfx.ts';
-import { CHAR_W } from '../engine/font.ts';
+import { textWidth } from '../engine/font.ts';
 import { flr } from '../engine/p8math.ts';
 import { createHair, updateHair, type HairNode } from '../game/hair.ts';
 import type { GhostState } from './interp.ts';
@@ -37,9 +37,16 @@ export function createGhost(id: string, name: string, colour: number): Ghost {
   return { id, name, colour, hair: createHair({ x: 0, y: 0 }), state: null };
 }
 
+/** Wraps any colour index (even negative or fractional) into GHOST_COLOURS. */
+export function normaliseColourIndex(index: number): number {
+  const len = GHOST_COLOURS.length;
+  if (!Number.isFinite(index)) return 0;
+  return ((Math.floor(index) % len) + len) % len;
+}
+
 /** Picks a stable colour for a peer, by index into GHOST_COLOURS. */
 export function ghostColour(index: number): number {
-  return GHOST_COLOURS[index % GHOST_COLOURS.length];
+  return GHOST_COLOURS[normaliseColourIndex(index)];
 }
 
 /**
@@ -88,7 +95,7 @@ export function drawGhost(g: Gfx, ghost: Ghost, options: GhostDrawOptions = {}):
 
   if (showName && ghost.name.length > 0) {
     // Name tags stay solid: a dithered 3x5 glyph is unreadable.
-    const width = ghost.name.length * CHAR_W - 1;
+    const width = textWidth(ghost.name) - 1;
     g.print(ghost.name, flr(s.x) + 4 - flr(width / 2), flr(s.y) - 7, ghost.colour);
   }
 }

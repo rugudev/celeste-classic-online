@@ -50,7 +50,7 @@ export function startLoop(options: LoopOptions): Loop {
       return;
     }
 
-    accumulator += now - last;
+    accumulator += Math.max(0, now - last);
     last = now;
 
     let stepped = 0;

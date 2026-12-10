@@ -135,6 +135,13 @@ describe('unreliable delivery', () => {
     expect(b.size).toBeLessThan(100);
     expect(b.sample(300 * 50 + INTERP_DELAY_MS)).not.toBeNull();
   });
+
+  it('caps buffered history even when sample() is never called, as in a hidden tab', () => {
+    const b = new SnapshotBuffer();
+    for (let i = 0; i < 1000; i++) b.push(snap({ frame: i, x: i }), i * 50);
+    expect(b.size).toBeLessThanOrEqual(256);
+    expect(b.sample(999 * 50 + INTERP_DELAY_MS)?.x).toBe(999);
+  });
 });
 
 describe('smoothness through a simulated link', () => {
@@ -165,6 +172,13 @@ describe('smoothness through a simulated link', () => {
     return xs;
   }
 
+  /** Fraction of consecutive frame deltas that stay <= 2px. */
+  function smoothFraction(xs: number[]): number {
+    let smooth = 0;
+    for (let i = 1; i < xs.length; i++) if (Math.abs(xs[i] - xs[i - 1]) <= 2) smooth++;
+    return smooth / (xs.length - 1);
+  }
+
   /** The largest jump between consecutive rendered frames. */
   function maxStep(xs: number[]): number {
     let worst = 0;
@@ -184,10 +198,7 @@ describe('smoothness through a simulated link', () => {
     // the worst single catch-up is 4.4px.
     for (let seed = 1; seed <= 8; seed++) {
       const xs = playOut(ROUGH_LINK, seed);
-      const steps = xs.slice(1).map((x, i) => Math.abs(x - xs[i]));
-      expect(steps.filter((v) => v <= 2).length / steps.length, `seed ${seed}`).toBeGreaterThan(
-        0.99,
-      );
+      expect(smoothFraction(xs), `seed ${seed}`).toBeGreaterThan(0.99);
       expect(maxStep(xs), `seed ${seed}`).toBeLessThan(6);
     }
   });
@@ -204,10 +215,7 @@ describe('smoothness through a simulated link', () => {
     for (let seed = 1; seed <= 8; seed++) {
       const xs = playOut(BAD_LINK, seed);
       expect(xs.length, `seed ${seed}`).toBeGreaterThan(300);
-
-      const steps = xs.slice(1).map((x, i) => Math.abs(x - xs[i]));
-      const smooth = steps.filter((v) => v <= 2).length;
-      expect(smooth / steps.length, `seed ${seed} smooth fraction`).toBeGreaterThan(0.95);
+      expect(smoothFraction(xs), `seed ${seed} smooth fraction`).toBeGreaterThan(0.95);
       // Bounded: a catch-up, never a teleport across the room.
       expect(maxStep(xs), `seed ${seed}`).toBeLessThan(16);
     }
@@ -255,10 +263,7 @@ describe('smoothness through a simulated link', () => {
       // single catch-up 7.4px.
       for (let seed = 1; seed <= 8; seed++) {
         const xs = playOut(TRYSTERO_LINK, seed);
-        const steps = xs.slice(1).map((x, i) => Math.abs(x - xs[i]));
-        expect(steps.filter((v) => v <= 2).length / steps.length, `seed ${seed}`).toBeGreaterThan(
-          0.97,
-        );
+        expect(smoothFraction(xs), `seed ${seed}`).toBeGreaterThan(0.97);
         expect(maxStep(xs), `seed ${seed}`).toBeLessThan(10);
       }
     });
@@ -267,10 +272,7 @@ describe('smoothness through a simulated link', () => {
       // Measured over 40 seeds: 94.1% smooth at worst, 11.2px worst catch-up.
       for (let seed = 1; seed <= 8; seed++) {
         const xs = playOut(BAD_RELIABLE_LINK, seed);
-        const steps = xs.slice(1).map((x, i) => Math.abs(x - xs[i]));
-        expect(steps.filter((v) => v <= 2).length / steps.length, `seed ${seed}`).toBeGreaterThan(
-          0.92,
-        );
+        expect(smoothFraction(xs), `seed ${seed}`).toBeGreaterThan(0.92);
         expect(maxStep(xs), `seed ${seed}`).toBeLessThan(16);
       }
     });

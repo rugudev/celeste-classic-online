@@ -8,7 +8,7 @@
  */
 
 import type { Gfx } from '../engine/gfx.ts';
-import { abs, flr, min, Rng, sin, cos } from '../engine/p8math.ts';
+import { abs, cos, flr, max, min, Rng, sin } from '../engine/p8math.ts';
 import {
   FLAG_ICE,
   FLAG_SOLID,
@@ -107,6 +107,11 @@ export class World {
 
   /** Whether the cart's `_draw` would have returned early this frame. */
   private drawFrozen = false;
+
+  /** True when the current tick is a freeze frame and `draw` is a no-op. */
+  get isFrozen(): boolean {
+    return this.drawFrozen;
+  }
 
   /** Whatever is driving this tick. Object code reads it through `btn`. */
   private input: InputSource = NO_INPUT;
@@ -333,8 +338,8 @@ export class World {
    * behaves the same way here.
    */
   tileFlagAt(x: number, y: number, w: number, h: number, flag: number): boolean {
-    for (let i = Math.max(0, flr(x / 8)); i <= Math.min(15, (x + w - 1) / 8); i++) {
-      for (let j = Math.max(0, flr(y / 8)); j <= Math.min(15, (y + h - 1) / 8); j++) {
+    for (let i = max(0, flr(x / 8)); i <= min(15, (x + w - 1) / 8); i++) {
+      for (let j = max(0, flr(y / 8)); j <= min(15, (y + h - 1) / 8); j++) {
         if (this.fget(this.tileAt(i, j), flag)) return true;
       }
     }
@@ -353,8 +358,8 @@ export class World {
 
   /** port of: spikes_at - each spike tile only kills from its own side. */
   spikesAt(x: number, y: number, w: number, h: number, xspd: number, yspd: number): boolean {
-    for (let i = Math.max(0, flr(x / 8)); i <= Math.min(15, (x + w - 1) / 8); i++) {
-      for (let j = Math.max(0, flr(y / 8)); j <= Math.min(15, (y + h - 1) / 8); j++) {
+    for (let i = max(0, flr(x / 8)); i <= min(15, (x + w - 1) / 8); i++) {
+      for (let j = max(0, flr(y / 8)); j <= min(15, (y + h - 1) / 8); j++) {
         const tile = this.tileAt(i, j);
         if (
           tile === TILE_SPIKE_FLOOR &&
@@ -479,11 +484,10 @@ export class World {
       }
     }
 
-    // Objects, in the cart's two-pass draw order.
-    for (const obj of this.drawOrder()) {
-      if (obj.destroyed) continue;
-      obj.updateLate();
-    }
+    // Objects, in the cart's two-pass draw order (early: platform & big_chest).
+    const snapshot = [...this.objects];
+    for (const obj of snapshot) if (obj.drawsEarly && !obj.destroyed) obj.updateLate();
+    for (const obj of snapshot) if (!obj.drawsEarly && !obj.destroyed) obj.updateLate();
 
     for (const p of this.particles) {
       p.x += p.spd;
@@ -506,20 +510,6 @@ export class World {
         if (i >= 0) this.deadParticles.splice(i, 1);
       }
     }
-  }
-
-  /**
-   * The cart draws platforms and the big chest in an early pass, behind the
-   * main terrain layer, then everything else in front of it.
-   */
-  private drawOrder(): GameObject[] {
-    const early: GameObject[] = [];
-    const late: GameObject[] = [];
-    for (const obj of this.objects) {
-      if (obj.drawsEarly) early.push(obj);
-      else late.push(obj);
-    }
-    return [...early, ...late];
   }
 
   /** port of: _draw - rendering only; all mutation happened in updateLate. */

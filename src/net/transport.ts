@@ -93,19 +93,45 @@ export class Emitter<Args extends unknown[]> {
       }
     }
   }
+}
 
-  clear(): void {
-    this.listeners.clear();
+/** Shared listener plumbing for every `Transport` implementation. */
+export abstract class BaseTransport implements Transport {
+  abstract readonly selfId: PeerId;
+  abstract readonly peers: readonly PeerId[];
+  abstract readonly connected: boolean;
+
+  protected readonly messages = new Emitter<[ProtocolMessage, PeerId]>();
+  protected readonly snapshots = new Emitter<[Uint8Array, PeerId]>();
+  protected readonly joins = new Emitter<[PeerId]>();
+  protected readonly leaves = new Emitter<[PeerId]>();
+  protected readonly errors = new Emitter<[TransportError]>();
+
+  abstract join(roomCode: string): Promise<void>;
+  abstract leave(): Promise<void>;
+  abstract send(to: Target, msg: ProtocolMessage): void;
+  abstract sendSnapshot(to: Target, data: ArrayBuffer): void;
+
+  onMessage(cb: (msg: ProtocolMessage, from: PeerId) => void): Unsubscribe {
+    return this.messages.on(cb);
   }
-
-  get size(): number {
-    return this.listeners.size;
+  onSnapshot(cb: (data: Uint8Array, from: PeerId) => void): Unsubscribe {
+    return this.snapshots.on(cb);
+  }
+  onPeerJoin(cb: (id: PeerId) => void): Unsubscribe {
+    return this.joins.on(cb);
+  }
+  onPeerLeave(cb: (id: PeerId) => void): Unsubscribe {
+    return this.leaves.on(cb);
+  }
+  onError(cb: (err: TransportError) => void): Unsubscribe {
+    return this.errors.on(cb);
   }
 }
 
 /** Characters that cannot be confused with each other when read aloud. */
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const CODE_LENGTH = 5;
+export const CODE_LENGTH = 5;
 
 /** Generates a short, shareable room code. */
 export function makeRoomCode(random: () => number = Math.random): string {

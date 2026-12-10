@@ -211,4 +211,11 @@ describe('ghost colours', () => {
   it('never reuses the red the local player wears', () => {
     expect(GHOST_COLOURS).not.toContain(8);
   });
+
+  it('handles negative, fractional and non-finite indices safely', () => {
+    expect(ghostColour(-1)).toBe(GHOST_COLOURS[GHOST_COLOURS.length - 1]);
+    expect(ghostColour(1.9)).toBe(GHOST_COLOURS[1]);
+    expect(ghostColour(Number.NaN)).toBe(GHOST_COLOURS[0]);
+    expect(ghostColour(Infinity)).toBe(GHOST_COLOURS[0]);
+  });
 });

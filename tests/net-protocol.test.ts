@@ -96,6 +96,7 @@ describe('room codes', () => {
     expect(roomCodeFromHash('#room=ab23c')).toBe('AB23C');
     expect(roomCodeFromHash('#foo=1&room=XY%20789&bar=2')).toBe('XY789');
     expect(roomCodeFromHash('#room=INVALID1')).toBeNull();
+    expect(roomCodeFromHash('#room=%E0%A4%A')).toBeNull();
     expect(roomCodeFromHash('')).toBeNull();
   });
 

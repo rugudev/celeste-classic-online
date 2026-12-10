@@ -37,7 +37,7 @@ export const DEFAULT_BINDINGS: Readonly<Record<string, number>> = {
   KeyM: BTN_DASH,
 };
 
-function isEditableTarget(target: EventTarget | null): boolean {
+export function isEditableTarget(target: EventTarget | null): boolean {
   if (!target || typeof target !== 'object') return false;
   const el = target as { tagName?: unknown; isContentEditable?: unknown };
   if (el.isContentEditable === true) return true;
@@ -63,18 +63,22 @@ export class Input {
 
   setBindings(bindings: Record<string, number>): void {
     this.bindings = { ...bindings };
-    this.held.fill(0);
+    this.reset();
   }
 
   /** Releases all held keys, e.g. when switching between overlay and gameplay. */
   reset(): void {
     this.held.fill(0);
+    this.cur.fill(0);
+    this.holdFrames.fill(0);
+    this.pressed.fill(0);
   }
 
   /** Starts listening. Returns a disposer. */
   attach(target: EventTarget = window): () => void {
     const onKeyDown = (e: Event): void => {
       const key = e as KeyboardEvent;
+      if (key.ctrlKey || key.metaKey || key.altKey) return;
       if (isEditableTarget(key.target)) return;
       const button = this.bindings[key.code];
       if (button === undefined) return;

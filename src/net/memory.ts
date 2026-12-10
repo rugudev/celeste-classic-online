@@ -9,26 +9,17 @@
 
 import {
   ALL,
-  Emitter,
+  BaseTransport,
   TransportError,
   makeRoomCode,
   type PeerId,
   type Target,
-  type Transport,
-  type Unsubscribe,
 } from './transport.ts';
 import { isProtocolMessage, type ProtocolMessage } from './protocol.ts';
 
 /** The shared bus every MemoryTransport in a test connects through. */
 export class MemoryNetwork {
   private readonly rooms = new Map<string, Set<MemoryTransport>>();
-
-  /** Dropped messages, so tests can assert nothing was silently lost. */
-  readonly undelivered: { to: Target; from: PeerId }[] = [];
-
-  members(room: string): MemoryTransport[] {
-    return [...(this.rooms.get(room) ?? [])];
-  }
 
   join(room: string, member: MemoryTransport): PeerId[] {
     let set = this.rooms.get(room);
@@ -55,33 +46,25 @@ export class MemoryNetwork {
   deliver(room: string, from: PeerId, to: Target, deliverTo: (m: MemoryTransport) => void): void {
     const set = this.rooms.get(room);
     if (!set) return;
-    let delivered = false;
     for (const member of set) {
       if (member.selfId === from) continue;
       if (to !== ALL && member.selfId !== to) continue;
-      delivered = true;
       deliverTo(member);
     }
-    if (!delivered && to !== ALL) this.undelivered.push({ to, from });
   }
 }
 
 let counter = 0;
 
-export class MemoryTransport implements Transport {
+export class MemoryTransport extends BaseTransport {
   readonly selfId: PeerId;
 
   private readonly network: MemoryNetwork;
   private readonly knownPeers = new Set<PeerId>();
   private room: string | null = null;
 
-  private readonly messages = new Emitter<[ProtocolMessage, PeerId]>();
-  private readonly snapshots = new Emitter<[Uint8Array, PeerId]>();
-  private readonly joins = new Emitter<[PeerId]>();
-  private readonly leaves = new Emitter<[PeerId]>();
-  private readonly errors = new Emitter<[TransportError]>();
-
   constructor(network: MemoryNetwork, id?: PeerId) {
+    super();
     this.network = network;
     this.selfId = id ?? `mem-${++counter}`;
   }
@@ -128,22 +111,6 @@ export class MemoryTransport implements Transport {
     this.network.deliver(this.room, this.selfId, to, (m) =>
       m.receiveSnapshot(new Uint8Array(copy), this.selfId),
     );
-  }
-
-  onMessage(cb: (msg: ProtocolMessage, from: PeerId) => void): Unsubscribe {
-    return this.messages.on(cb);
-  }
-  onSnapshot(cb: (data: Uint8Array, from: PeerId) => void): Unsubscribe {
-    return this.snapshots.on(cb);
-  }
-  onPeerJoin(cb: (id: PeerId) => void): Unsubscribe {
-    return this.joins.on(cb);
-  }
-  onPeerLeave(cb: (id: PeerId) => void): Unsubscribe {
-    return this.leaves.on(cb);
-  }
-  onError(cb: (err: TransportError) => void): Unsubscribe {
-    return this.errors.on(cb);
   }
 
   // -- called by the network ------------------------------------------------

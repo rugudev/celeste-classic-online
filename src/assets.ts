@@ -7,10 +7,10 @@
  * indices are recovered exactly by reverse lookup.
  */
 
+import { SHEET_H, SHEET_W } from './engine/gfx.ts';
 import { PICO8_PALETTE } from './engine/palette.ts';
 
-export const SHEET_W = 128;
-export const SHEET_H = 128;
+export { SHEET_H, SHEET_W };
 
 export interface CartAssets {
   /** 128x128 palette indices, row-major. */
@@ -75,13 +75,19 @@ export async function loadSpriteSheet(url: string): Promise<Uint8Array> {
   return sprites;
 }
 
+async function fetchJson<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`failed to load ${url} (HTTP ${res.status})`);
+  return (await res.json()) as T;
+}
+
 export async function loadCartAssets(
   base = `${import.meta.env.BASE_URL}assets/`,
 ): Promise<CartAssets> {
   const [sprites, mapJson, flagsJson] = await Promise.all([
     loadSpriteSheet(`${base}sprites.png`),
-    fetch(`${base}map.json`).then((r) => r.json() as Promise<MapJson>),
-    fetch(`${base}flags.json`).then((r) => r.json() as Promise<number[]>),
+    fetchJson<MapJson>(`${base}map.json`),
+    fetchJson<number[]>(`${base}flags.json`),
   ]);
 
   return {

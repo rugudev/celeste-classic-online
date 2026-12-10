@@ -13,17 +13,15 @@
  * imports and `relayUrls` all existed once and no longer do.
  */
 
-import { joinRoom, type Room, type RoomError } from 'trystero';
+import { joinRoom, type MessageAction, type Room, type RoomError } from 'trystero';
 import { isProtocolMessage, type ProtocolMessage } from './protocol.ts';
 import {
   ALL,
-  Emitter,
+  BaseTransport,
   TransportError,
   type PeerId,
   type Target,
-  type Transport,
   type TransportErrorCode,
-  type Unsubscribe,
 } from './transport.ts';
 
 /**
@@ -75,25 +73,18 @@ export interface TrysteroOptions {
   rtcConfig?: RTCConfiguration;
 }
 
-export class TrysteroTransport implements Transport {
+export class TrysteroTransport extends BaseTransport {
   private room: Room | null = null;
   private id: PeerId = '';
   private readonly knownPeers = new Set<PeerId>();
   private readonly appId: string;
   private readonly rtcConfig: RTCConfiguration | undefined;
 
-  private sendMessage: ((data: unknown, options?: { target?: string }) => Promise<void>) | null =
-    null;
-  private sendBytes: ((data: ArrayBuffer, options?: { target?: string }) => Promise<void>) | null =
-    null;
-
-  private readonly messages = new Emitter<[ProtocolMessage, PeerId]>();
-  private readonly snapshots = new Emitter<[Uint8Array, PeerId]>();
-  private readonly joins = new Emitter<[PeerId]>();
-  private readonly leaves = new Emitter<[PeerId]>();
-  private readonly errors = new Emitter<[TransportError]>();
+  private sendMessage: MessageAction<ProtocolMessage>['send'] | null = null;
+  private sendBytes: MessageAction<ArrayBuffer>['send'] | null = null;
 
   constructor(options: TrysteroOptions = {}) {
+    super();
     this.appId = options.appId ?? APP_ID;
     this.rtcConfig = options.rtcConfig;
   }
@@ -137,6 +128,7 @@ export class TrysteroTransport implements Transport {
     this.room = room;
 
     room.onError((error) => {
+      if (this.room !== room) return;
       this.errors.emit(
         new TransportError(mapErrorCode(error.code), describe(error), { cause: error }),
       );
@@ -145,45 +137,47 @@ export class TrysteroTransport implements Transport {
     // Identify peers by peerId, not userId: two tabs of the same browser
     // profile share a userId, and our model is one player per tab.
     room.onPeerJoin(({ peerId }) => {
+      if (this.room !== room) return;
       if (this.knownPeers.has(peerId)) return;
       this.knownPeers.add(peerId);
       this.joins.emit(peerId);
     });
 
     room.onPeerLeave(({ peerId }) => {
+      if (this.room !== room) return;
       if (!this.knownPeers.delete(peerId)) return;
       this.leaves.emit(peerId);
     });
 
-    const messageAction = room.makeAction(ACTION_MESSAGE);
-    const snapshotAction = room.makeAction(ACTION_SNAPSHOT);
+    const messageAction = room.makeAction<ProtocolMessage>(ACTION_MESSAGE);
+    const snapshotAction = room.makeAction<ArrayBuffer>(ACTION_SNAPSHOT);
 
     messageAction.onMessage((data, { peerId }) => {
+      if (this.room !== room) return;
       // Untrusted: it crossed a network from a build we do not control.
       if (!isProtocolMessage(data)) return;
       this.messages.emit(data, peerId);
     });
 
     snapshotAction.onMessage((data, { peerId }) => {
+      if (this.room !== room) return;
       // Trystero hands binary back as a Uint8Array regardless of what was sent.
-      if (!(data instanceof Uint8Array)) return;
-      this.snapshots.emit(data, peerId);
+      const bytes: unknown = data;
+      if (!(bytes instanceof Uint8Array)) return;
+      this.snapshots.emit(bytes, peerId);
     });
 
-    this.sendMessage = messageAction.send as (
-      data: unknown,
-      options?: { target?: string },
-    ) => Promise<void>;
-    this.sendBytes = snapshotAction.send as (
-      data: ArrayBuffer,
-      options?: { target?: string },
-    ) => Promise<void>;
+    this.sendMessage = messageAction.send;
+    this.sendBytes = snapshotAction.send;
 
     try {
       await room.ready;
-      this.id = (await room.getSelf()).peerId;
+      if (this.room !== room) return;
+      const self = await room.getSelf();
+      if (this.room !== room) return;
+      this.id = self.peerId;
     } catch (cause) {
-      await this.leave();
+      if (this.room === room) await this.leave();
       throw new TransportError('join-failed', 'could not join that room', { cause });
     }
   }
@@ -192,6 +186,7 @@ export class TrysteroTransport implements Transport {
     const room = this.room;
     if (!room) return;
     this.room = null;
+    this.id = '';
     this.sendMessage = null;
     this.sendBytes = null;
     this.knownPeers.clear();
@@ -221,21 +216,5 @@ export class TrysteroTransport implements Transport {
     sending.catch((cause: unknown) => {
       this.errors.emit(new TransportError('internal', 'a message could not be sent', { cause }));
     });
-  }
-
-  onMessage(cb: (msg: ProtocolMessage, from: PeerId) => void): Unsubscribe {
-    return this.messages.on(cb);
-  }
-  onSnapshot(cb: (data: Uint8Array, from: PeerId) => void): Unsubscribe {
-    return this.snapshots.on(cb);
-  }
-  onPeerJoin(cb: (id: PeerId) => void): Unsubscribe {
-    return this.joins.on(cb);
-  }
-  onPeerLeave(cb: (id: PeerId) => void): Unsubscribe {
-    return this.leaves.on(cb);
-  }
-  onError(cb: (err: TransportError) => void): Unsubscribe {
-    return this.errors.on(cb);
   }
 }

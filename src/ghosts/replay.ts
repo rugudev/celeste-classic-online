@@ -11,11 +11,8 @@
 
 import { TICK_MS } from '../engine/loop.ts';
 import { Rng } from '../engine/p8math.ts';
-import type { World } from '../game/world.ts';
 import { INTERP_DELAY_MS, type SnapshotBuffer } from './interp.ts';
-import { captureSnapshot, isSendTick, SEND_HZ, type Snapshot } from './snapshot.ts';
-
-export { SEND_HZ };
+import { isSendTick, SEND_HZ, type Snapshot } from './snapshot.ts';
 
 export interface LinkConditions {
   /** One-way delay added to every packet. */
@@ -74,45 +71,6 @@ export const BAD_RELIABLE_LINK: LinkConditions = {
   reliable: true,
 };
 
-/** Captures the local player once per simulation tick. */
-export class GhostRecorder {
-  private frames: Snapshot[] = [];
-  private active = false;
-
-  get recording(): boolean {
-    return this.active;
-  }
-
-  get length(): number {
-    return this.frames.length;
-  }
-
-  /** Length of the recording in milliseconds of simulation. */
-  get durationMs(): number {
-    return this.frames.length * TICK_MS;
-  }
-
-  start(): void {
-    this.frames = [];
-    this.active = true;
-  }
-
-  stop(): void {
-    this.active = false;
-  }
-
-  /** Call once per simulation tick. Does nothing unless recording. */
-  capture(world: World): void {
-    if (!this.active) return;
-    this.frames.push(captureSnapshot(world, this.frames.length));
-  }
-
-  /** The recorded run. Not copied - the sender only reads it. */
-  take(): readonly Snapshot[] {
-    return this.frames;
-  }
-}
-
 export interface LinkStats {
   sent: number;
   dropped: number;
@@ -166,10 +124,6 @@ export class ReplaySender {
     this.sendHz = options.sendHz ?? SEND_HZ;
   }
 
-  get active(): boolean {
-    return this.running;
-  }
-
   start(now: number): void {
     this.startedAt = now;
     this.nextIndex = 0;
@@ -182,11 +136,6 @@ export class ReplaySender {
     this.stats.retransmitted = 0;
     this.stats.delivered = 0;
     this.stats.late = 0;
-  }
-
-  stop(): void {
-    this.running = false;
-    this.inFlight = [];
   }
 
   /** Call every rendered frame with the current wall clock. */

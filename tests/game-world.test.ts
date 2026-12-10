@@ -176,7 +176,6 @@ describe('drawing never changes simulation state', () => {
   });
 
   it('produces the same run whether or not anything is drawn', () => {
-    const input = new TestInput();
     const rng = new Rng(11);
     const script: number[] = [];
     for (let i = 0; i < 300; i++) script.push(i % 3 === 0 ? rng.rndInt(64) : -1);
@@ -193,7 +192,6 @@ describe('drawing never changes simulation state', () => {
     };
 
     expect(play(gfxFor(cartMap))).toBe(play(null));
-    expect(input.held).toBe(0);
   });
 });
 

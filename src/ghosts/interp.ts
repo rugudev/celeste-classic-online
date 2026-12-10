@@ -22,6 +22,9 @@ export const INTERP_DELAY_MS = 100;
 /** Snapshots older than this behind the play-out point are dropped. */
 const HISTORY_MS = 2000;
 
+/** Cap on buffered entries so a hidden tab (not calling `sample`) cannot grow unboundedly. */
+const MAX_BUFFERED_ENTRIES = 256;
+
 /**
  * A position jump larger than this is a teleport, not motion, so it is cut
  * rather than slid through.
@@ -87,12 +90,6 @@ export class SnapshotBuffer {
     return this.entries.length;
   }
 
-  /** The newest generation time held, or null when empty. */
-  get newest(): number | null {
-    const last = this.entries[this.entries.length - 1];
-    return last ? last.t : null;
-  }
-
   clear(): void {
     this.entries = [];
   }
@@ -106,7 +103,9 @@ export class SnapshotBuffer {
     const last = this.entries[this.entries.length - 1];
 
     if (!last || t > last.t) {
+      if (last && last.snap.frame === snap.frame) return;
       this.entries.push(entry);
+      if (this.entries.length > MAX_BUFFERED_ENTRIES) this.prune(t);
       return;
     }
 
@@ -120,6 +119,9 @@ export class SnapshotBuffer {
       i--;
     }
     this.entries.splice(i + 1, 0, entry);
+    if (this.entries.length > MAX_BUFFERED_ENTRIES) {
+      this.prune(this.entries[this.entries.length - 1].t);
+    }
   }
 
   /** Drops history well behind the play-out point, keeping a bracket pair. */

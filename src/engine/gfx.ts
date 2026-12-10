@@ -28,7 +28,8 @@ export const DITHER_HALF = 0x5a5a;
 
 export const SCREEN_W = 128;
 export const SCREEN_H = 128;
-const SHEET_W = 128;
+export const SHEET_W = 128;
+export const SHEET_H = 128;
 const SPRITES_PER_ROW = 16;
 
 /** The cart data `Gfx` draws from. */
@@ -213,38 +214,6 @@ export class Gfx {
     }
   }
 
-  /** Midpoint circle outline. */
-  circ(cx: number, cy: number, r: number, colour: number): void {
-    const ox = flr(cx);
-    const oy = flr(cy);
-    const radius = flr(r);
-    if (radius < 0) return;
-    let x = radius;
-    let y = 0;
-    let err = 1 - radius;
-    while (x >= y) {
-      for (const [px, py] of [
-        [x, y],
-        [y, x],
-        [-x, y],
-        [-y, x],
-        [x, -y],
-        [y, -x],
-        [-x, -y],
-        [-y, -x],
-      ]) {
-        this.plot(ox + px, oy + py, colour);
-      }
-      y++;
-      if (err < 0) {
-        err += 2 * y + 1;
-      } else {
-        x--;
-        err += 2 * (y - x) + 1;
-      }
-    }
-  }
-
   /** Bresenham line, inclusive of both endpoints. */
   line(x0: number, y0: number, x1: number, y1: number, colour: number): void {
     let x = flr(x0);
@@ -281,20 +250,23 @@ export class Gfx {
    * does `spr += 0.2`), and rely on the fraction being discarded here.
    */
   spr(n: number, x: number, y: number, w = 1, h = 1, flipX = false, flipY = false): void {
-    const index = flr(n);
-    const srcX = (index % SPRITES_PER_ROW) * 8;
-    const srcY = flr(index / SPRITES_PER_ROW) * 8;
+    const spriteIndex = flr(n);
+    if (spriteIndex < 0) return;
+    const srcX = (spriteIndex % SPRITES_PER_ROW) * 8;
+    const srcY = flr(spriteIndex / SPRITES_PER_ROW) * 8;
     const pw = w * 8;
     const ph = h * 8;
     const dx0 = flr(x);
     const dy0 = flr(y);
     for (let dy = 0; dy < ph; dy++) {
       const sy = srcY + (flipY ? ph - 1 - dy : dy);
+      if (sy < 0 || sy >= SHEET_H) continue;
       for (let dx = 0; dx < pw; dx++) {
         const sx = srcX + (flipX ? pw - 1 - dx : dx);
-        const index = this.assets.sprites[sy * SHEET_W + sx];
-        if (this.transparent[index]) continue;
-        this.plot(dx0 + dx, dy0 + dy, index);
+        if (sx < 0 || sx >= SHEET_W) continue;
+        const colour = this.assets.sprites[sy * SHEET_W + sx];
+        if (this.transparent[colour]) continue;
+        this.plot(dx0 + dx, dy0 + dy, colour);
       }
     }
   }
@@ -316,15 +288,19 @@ export class Gfx {
     flipY = false,
   ): void {
     if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
+    const sx0 = flr(sx);
+    const sy0 = flr(sy);
     const dx0 = flr(dx);
     const dy0 = flr(dy);
     for (let y = 0; y < dh; y++) {
-      const v = flr(((flipY ? dh - 1 - y : y) * sh) / dh);
+      const srcY = sy0 + flr(((flipY ? dh - 1 - y : y) * sh) / dh);
+      if (srcY < 0 || srcY >= SHEET_H) continue;
       for (let x = 0; x < dw; x++) {
-        const u = flr(((flipX ? dw - 1 - x : x) * sw) / dw);
-        const index = this.assets.sprites[(sy + v) * SHEET_W + sx + u];
-        if (this.transparent[index]) continue;
-        this.plot(dx0 + x, dy0 + y, index);
+        const srcX = sx0 + flr(((flipX ? dw - 1 - x : x) * sw) / dw);
+        if (srcX < 0 || srcX >= SHEET_W) continue;
+        const colour = this.assets.sprites[srcY * SHEET_W + srcX];
+        if (this.transparent[colour]) continue;
+        this.plot(dx0 + x, dy0 + y, colour);
       }
     }
   }

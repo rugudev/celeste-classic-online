@@ -137,8 +137,18 @@ describe('setHeld', () => {
 });
 
 describe('attach', () => {
+  interface KeyExtra {
+    target?: unknown;
+    ctrlKey?: boolean;
+    metaKey?: boolean;
+    altKey?: boolean;
+  }
+  type FakeTarget = EventTarget & {
+    fire: (type: string, code: string, extra?: KeyExtra) => { prevented: boolean };
+  };
+
   /** A minimal EventTarget stand-in, so these run without a DOM. */
-  function makeTarget(): EventTarget & { fire: (type: string, code: string) => void } {
+  function makeTarget(): FakeTarget {
     const listeners = new Map<string, Set<EventListener>>();
     const target = {
       addEventListener(type: string, fn: EventListener): void {
@@ -151,14 +161,15 @@ describe('attach', () => {
       dispatchEvent(): boolean {
         return true;
       },
-      fire(type: string, code: string): void {
-        const event = { code, repeat: false, preventDefault: () => {} };
-        // Cast: this stands in for a KeyboardEvent with only the fields the
-        // handler reads, which keeps these tests free of a DOM.
+      fire(type: string, code: string, extra: KeyExtra = {}): { prevented: boolean } {
+        let prevented = false;
+        const event = { code, repeat: false, ...extra, preventDefault: () => (prevented = true) };
+        // Cast: stands in for a KeyboardEvent with only the fields Input reads.
         for (const fn of listeners.get(type) ?? []) fn(event as unknown as Event);
+        return { prevented };
       },
     };
-    return target as unknown as EventTarget & { fire: (type: string, code: string) => void };
+    return target as unknown as FakeTarget;
   }
 
   it('maps the default bindings', () => {
@@ -223,42 +234,39 @@ describe('attach', () => {
   });
 
   it('ignores key events targeting text inputs so typing in the lobby UI works', () => {
-    const listeners = new Map<string, Set<EventListener>>();
-    const target = {
-      addEventListener(type: string, fn: EventListener): void {
-        if (!listeners.has(type)) listeners.set(type, new Set());
-        listeners.get(type)?.add(fn);
-      },
-      removeEventListener(type: string, fn: EventListener): void {
-        listeners.get(type)?.delete(fn);
-      },
-      dispatchEvent(): boolean {
-        return true;
-      },
-    } as unknown as EventTarget;
-
+    const target = makeTarget();
     input.attach(target);
-    let prevented = false;
-    const event = {
-      code: 'KeyZ',
-      repeat: false,
-      target: { tagName: 'INPUT' },
-      preventDefault: () => {
-        prevented = true;
-      },
-    };
-    for (const fn of listeners.get('keydown') ?? []) fn(event as unknown as Event);
+    const { prevented } = target.fire('keydown', 'KeyZ', { target: { tagName: 'INPUT' } });
     input.update();
 
     expect(input.btn(BTN_JUMP)).toBe(false);
     expect(prevented).toBe(false);
   });
 
-  it('clears held buttons when reset() is called', () => {
+  it('ignores modifier chords so browser shortcuts like copy/reload keep working', () => {
+    const target = makeTarget();
+    input.attach(target);
+    const ctrl = target.fire('keydown', 'KeyC', { ctrlKey: true });
+    const meta = target.fire('keydown', 'KeyZ', { metaKey: true });
+    input.update();
+
+    expect(input.btn(BTN_JUMP)).toBe(false);
+    expect(ctrl.prevented).toBe(false);
+    expect(meta.prevented).toBe(false);
+  });
+
+  it('clears held and sampled state immediately when reset() is called', () => {
     input.setHeld(BTN_RIGHT, true);
     input.update();
     expect(input.btn(BTN_RIGHT)).toBe(true);
+    expect(input.btnp(BTN_RIGHT)).toBe(true);
+    expect(input.heldFrames(BTN_RIGHT)).toBe(1);
+
     input.reset();
+    expect(input.btn(BTN_RIGHT)).toBe(false);
+    expect(input.btnp(BTN_RIGHT)).toBe(false);
+    expect(input.heldFrames(BTN_RIGHT)).toBe(0);
+
     input.update();
     expect(input.btn(BTN_RIGHT)).toBe(false);
   });

@@ -216,6 +216,13 @@ describe('spr', () => {
     expect(at(0, 0)).toBe(3);
     expect(at(7, 7)).toBe(3);
   });
+
+  it('skips pixels outside the spritesheet instead of drawing garbage', () => {
+    gfx.cls(4);
+    gfx.spr(-1, 0, 0);
+    gfx.spr(300, 0, 0);
+    expect(gfx.screen.every((v) => v === 4)).toBe(true);
+  });
 });
 
 describe('map', () => {
@@ -411,6 +418,12 @@ describe('sspr', () => {
   it('ignores a degenerate destination', () => {
     gfx.sspr(8, 0, 8, 8, 0, 0, 0, 0);
     expect(gfx.screen.every((v) => v === 0)).toBe(true);
+  });
+
+  it('skips source pixels outside the spritesheet', () => {
+    gfx.cls(4);
+    gfx.sspr(200, 200, 8, 8, 0, 0);
+    expect(gfx.screen.every((v) => v === 4)).toBe(true);
   });
 });
 

@@ -12,6 +12,7 @@ import { SnapshotBuffer } from '../ghosts/interp.ts';
 import {
   createGhost,
   ghostColour,
+  normaliseColourIndex,
   resetGhostHair,
   updateGhostHair,
   type Ghost,
@@ -104,6 +105,13 @@ export interface SessionOptions {
   now?: () => number;
 }
 
+interface PeerState {
+  ghost: Ghost;
+  buffer: SnapshotBuffer;
+  timeline: PeerTimeline;
+  lastRoom: number | null;
+}
+
 export class Session {
   readonly transport: Transport;
   readonly clock = new ClockSync();
@@ -114,10 +122,7 @@ export class Session {
 
   private hostId: PeerId | null = null;
   private readonly players = new Map<PeerId, PlayerInfo>();
-  private readonly ghosts = new Map<PeerId, Ghost>();
-  private readonly buffers = new Map<PeerId, SnapshotBuffer>();
-  private readonly timelines = new Map<PeerId, PeerTimeline>();
-  private readonly lastRoom = new Map<PeerId, number>();
+  private readonly peers = new Map<PeerId, PeerState>();
 
   private readonly rosterChanged = new Emitter<[]>();
   private readonly refused = new Emitter<[string]>();
@@ -134,7 +139,7 @@ export class Session {
     this.self = {
       id: options.transport.selfId,
       name: sanitiseName(options.name),
-      colour: options.colour,
+      colour: normaliseColourIndex(options.colour),
     };
   }
 
@@ -176,10 +181,7 @@ export class Session {
     this.pingTimer = null;
     this.hostId = null;
     this.players.clear();
-    this.ghosts.clear();
-    this.buffers.clear();
-    this.timelines.clear();
-    this.lastRoom.clear();
+    this.peers.clear();
     this.clock.clear();
   }
 
@@ -198,7 +200,7 @@ export class Session {
       this.transport.sendSnapshot(ALL, encodeSnapshot(snap));
     }
 
-    for (const ghost of this.ghosts.values()) updateGhostHair(ghost);
+    for (const peer of this.peers.values()) updateGhostHair(peer.ghost);
   }
 
   /**
@@ -206,27 +208,24 @@ export class Session {
    * into its ghost.
    */
   sample(now: number = this.now()): void {
-    for (const [id, ghost] of this.ghosts) {
-      const buffer = this.buffers.get(id);
-      if (!buffer) continue;
+    for (const { ghost, buffer } of this.peers.values()) {
       const previous = ghost.state;
       ghost.state = buffer.sample(now);
-      if (ghost.state && previous) {
-        const jumped =
-          previous.room !== ghost.state.room ||
-          Math.abs(previous.x - ghost.state.x) > 24 ||
-          Math.abs(previous.y - ghost.state.y) > 24;
-        // A cut (room change or respawn), not a slide - so hair must not trail.
-        if (jumped) resetGhostHair(ghost);
-      } else if (ghost.state && !previous) {
-        resetGhostHair(ghost);
-      }
+      if (!ghost.state) continue;
+      const jumped =
+        !previous ||
+        previous.room !== ghost.state.room ||
+        previous.dead !== ghost.state.dead ||
+        Math.abs(previous.x - ghost.state.x) > 24 ||
+        Math.abs(previous.y - ghost.state.y) > 24;
+      // A cut (first frame, room change or respawn), not a slide - so hair must not trail.
+      if (jumped) resetGhostHair(ghost);
     }
   }
 
   /** The ghosts to draw, in a stable order. */
   visibleGhosts(): Ghost[] {
-    return [...this.ghosts.values()];
+    return Array.from(this.peers.values(), (p) => p.ghost);
   }
 
   /** The lobby list, self first, then everyone else by join order. */
@@ -250,12 +249,13 @@ export class Session {
     return this.hostId;
   }
 
-  get selfInfo(): PlayerInfo {
-    return this.self;
-  }
-
   setIdentity(name: string, colour: number): void {
-    this.self = { ...this.self, name: sanitiseName(name), colour };
+    this.self = {
+      ...this.self,
+      name: sanitiseName(name),
+      colour: normaliseColourIndex(colour),
+    };
+    if (!this.running) return;
     this.players.set(this.self.id, this.self);
     if (this.isHost) this.broadcastLobby();
     else this.sayHello(ALL);
@@ -303,23 +303,26 @@ export class Session {
   }
 
   private handlePeerLeave(id: PeerId): void {
+    const wasKnown = this.players.has(id);
+    const wasHost = id === this.hostId;
     this.removePeer(id);
-    if (id === this.hostId) {
+    if (wasHost) {
       this.hostId = null;
       this.hostLeft.emit();
-    } else if (this.isHost) {
+    } else if (this.isHost && wasKnown) {
       this.broadcastLobby();
     }
-    this.rosterChanged.emit();
+    if (wasKnown || wasHost) this.rosterChanged.emit();
   }
 
   private removePeer(id: PeerId): void {
     this.players.delete(id);
-    this.ghosts.delete(id);
-    this.buffers.delete(id);
-    this.timelines.delete(id);
-    this.lastRoom.delete(id);
+    this.peers.delete(id);
     this.clock.forget(id);
+  }
+
+  private refuse(to: PeerId, reason: string): void {
+    this.transport.send(to, { t: 'refused', reason, version: PROTOCOL_VERSION });
   }
 
   private handle(msg: ProtocolMessage, from: PeerId): void {
@@ -328,27 +331,20 @@ export class Session {
         if (!this.isHost) return; // only the host arbitrates the roster
         const mismatch = versionMismatchReason(msg.version);
         if (mismatch) {
-          this.transport.send(from, {
-            t: 'refused',
-            reason: mismatch,
-            version: PROTOCOL_VERSION,
-          });
+          this.refuse(from, mismatch);
           return;
         }
         if (!this.players.has(from) && this.players.size >= MAX_PLAYERS) {
-          this.transport.send(from, {
-            t: 'refused',
-            reason: 'That room is full.',
-            version: PROTOCOL_VERSION,
-          });
+          this.refuse(from, 'That room is full.');
           return;
         }
-        this.players.set(from, {
+        const info: PlayerInfo = {
           id: from,
           name: sanitiseName(msg.name),
-          colour: msg.colour,
-        });
-        this.ensurePeer(from);
+          colour: normaliseColourIndex(msg.colour),
+        };
+        this.players.set(from, info);
+        this.ensurePeer(info);
         this.transport.send(from, {
           t: 'welcome',
           hostId: this.hostId ?? this.self.id,
@@ -369,6 +365,7 @@ export class Session {
       }
 
       case 'refused':
+        if (this.isHost) return;
         this.refused.emit(msg.reason);
         break;
 
@@ -392,8 +389,13 @@ export class Session {
     for (const player of players) {
       seen.add(player.id);
       if (player.id === this.self.id) continue;
-      this.players.set(player.id, { ...player, name: sanitiseName(player.name) });
-      this.ensurePeer(player.id);
+      const info: PlayerInfo = {
+        ...player,
+        name: sanitiseName(player.name),
+        colour: normaliseColourIndex(player.colour),
+      };
+      this.players.set(player.id, info);
+      this.ensurePeer(info);
     }
     // Keep ourselves even if the host's copy of the roster lags behind.
     this.players.set(this.self.id, this.self);
@@ -403,45 +405,38 @@ export class Session {
   }
 
   /** Makes sure a peer has a ghost, a buffer and a timeline. */
-  private ensurePeer(id: PeerId): void {
-    if (this.ghosts.has(id)) {
-      const player = this.players.get(id);
-      const ghost = this.ghosts.get(id);
-      if (player && ghost) {
-        ghost.name = player.name;
-        ghost.colour = ghostColour(player.colour);
-      }
+  private ensurePeer(player: PlayerInfo): void {
+    const existing = this.peers.get(player.id);
+    if (existing) {
+      existing.ghost.name = player.name;
+      existing.ghost.colour = ghostColour(player.colour);
       return;
     }
-    const player = this.players.get(id);
-    this.ghosts.set(id, createGhost(id, player?.name ?? '', ghostColour(player?.colour ?? 0)));
-    this.buffers.set(id, new SnapshotBuffer());
-    this.timelines.set(id, new PeerTimeline());
+    this.peers.set(player.id, {
+      ghost: createGhost(player.id, player.name, ghostColour(player.colour)),
+      buffer: new SnapshotBuffer(),
+      timeline: new PeerTimeline(),
+      lastRoom: null,
+    });
   }
 
   private handleSnapshot(data: Uint8Array, from: PeerId): void {
     // Only peers we have accepted get a ghost; this also drops traffic that
     // arrives before (or after) a handshake.
-    const buffer = this.buffers.get(from);
-    const timeline = this.timelines.get(from);
-    if (!buffer || !timeline) return;
+    const peer = this.peers.get(from);
+    if (!peer) return;
 
     let snap: Snapshot;
     try {
-      // The view is often a window onto a larger, pooled buffer, so copy the
-      // bytes out rather than handing the decoder the whole thing.
-      const bytes = new Uint8Array(data.byteLength);
-      bytes.set(data);
-      snap = decodeSnapshot(bytes.buffer);
+      snap = decodeSnapshot(data);
     } catch {
       return; // malformed: drop it, do not take down the game
     }
 
-    const previousRoom = this.lastRoom.get(from);
-    if (previousRoom !== undefined && previousRoom !== snap.room) timeline.reset();
-    this.lastRoom.set(from, snap.room);
+    if (peer.lastRoom !== null && peer.lastRoom !== snap.room) peer.timeline.reset();
+    peer.lastRoom = snap.room;
 
-    buffer.push(snap, timeline.timeFor(snap.frame, this.now()));
+    peer.buffer.push(snap, peer.timeline.timeFor(snap.frame, this.now()));
   }
 
   private pingEveryone(): void {

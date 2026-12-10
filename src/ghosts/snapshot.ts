@@ -10,6 +10,7 @@
  * each client regenerates it locally and gets the same look for free.
  */
 
+import { TICK_HZ } from '../engine/loop.ts';
 import { flr } from '../engine/p8math.ts';
 import type { Player } from '../game/objects/index.ts';
 import type { World } from '../game/world.ts';
@@ -36,9 +37,6 @@ export const SNAPSHOT_BYTES = 11;
 
 /** Snapshots per second on the wire. */
 export const SEND_HZ = 20;
-
-/** Simulation ticks per second, mirroring the engine's fixed step. */
-const TICK_HZ = 30;
 
 /**
  * Whether a simulation tick is one we send on.
@@ -100,11 +98,14 @@ export function encodeSnapshot(s: Snapshot): ArrayBuffer {
   return buffer;
 }
 
-export function decodeSnapshot(buffer: ArrayBuffer): Snapshot {
-  if (buffer.byteLength !== SNAPSHOT_BYTES) {
-    throw new Error(`snapshot should be ${SNAPSHOT_BYTES} bytes, got ${buffer.byteLength}`);
+export function decodeSnapshot(data: ArrayBuffer | Uint8Array): Snapshot {
+  const view =
+    data instanceof Uint8Array
+      ? new DataView(data.buffer, data.byteOffset, data.byteLength)
+      : new DataView(data);
+  if (view.byteLength !== SNAPSHOT_BYTES) {
+    throw new Error(`snapshot should be ${SNAPSHOT_BYTES} bytes, got ${view.byteLength}`);
   }
-  const view = new DataView(buffer);
   const flags = view.getUint8(10);
   return {
     frame: view.getUint32(0),

@@ -87,8 +87,6 @@ export type ProtocolMessage =
   | PongMessage
   | ByeMessage;
 
-export type MessageKind = ProtocolMessage['t'];
-
 // ---------------------------------------------------------------------------
 // Validation
 // ---------------------------------------------------------------------------

@@ -8,7 +8,7 @@
 
 import { loadCartAssets, type CartAssets } from './assets.ts';
 import { Gfx, createDisplay } from './engine/gfx.ts';
-import { Input } from './engine/input.ts';
+import { Input, isEditableTarget } from './engine/input.ts';
 import { startLoop } from './engine/loop.ts';
 import { CART_TYPES } from './game/objects/index.ts';
 import { NO_INPUT } from './game/types.ts';
@@ -98,6 +98,22 @@ async function boot(): Promise<void> {
     if (oldTransport) void oldTransport.leave();
   }
 
+  function failToError(message: string): void {
+    tearDownSession();
+    updateUrlHash(null);
+    input.reset();
+    world.titleScreen();
+    overlay.show('error', message);
+  }
+
+  function leaveToTitle(): void {
+    tearDownSession();
+    updateUrlHash(null);
+    input.reset();
+    world.titleScreen();
+    overlay.show('title');
+  }
+
   async function enterRoom(
     code: string,
     rawName: string,
@@ -146,18 +162,10 @@ async function boot(): Promise<void> {
         if (session === nextSession) overlay.setRoster(nextSession.roster());
       }),
       nextSession.onRefused((reason) => {
-        if (session !== nextSession) return;
-        tearDownSession();
-        updateUrlHash(null);
-        world.titleScreen();
-        overlay.show('error', reason);
+        if (session === nextSession) failToError(reason);
       }),
       nextSession.onHostLeft(() => {
-        if (session !== nextSession) return;
-        tearDownSession();
-        updateUrlHash(null);
-        world.titleScreen();
-        overlay.show('error', 'The host left the room.');
+        if (session === nextSession) failToError('The host left the room.');
       }),
       nextTransport.onError((err) => {
         if (transport !== nextTransport) return;
@@ -169,10 +177,7 @@ async function boot(): Promise<void> {
           overlay.setNotice(err.message);
           return;
         }
-        tearDownSession();
-        updateUrlHash(null);
-        world.titleScreen();
-        overlay.show('error', err.message);
+        failToError(err.message);
       }),
     ];
 
@@ -186,14 +191,6 @@ async function boot(): Promise<void> {
     overlay.show('playing');
     overlay.setRoom(code, mode);
     overlay.setRoster(nextSession.roster());
-  }
-
-  function leaveToTitle(): void {
-    tearDownSession();
-    updateUrlHash(null);
-    input.reset();
-    world.titleScreen();
-    overlay.show('title');
   }
 
   const overlay = new Overlay(stage, hud, {
@@ -229,10 +226,7 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', (e) => {
     if (overlay.current !== 'playing') return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const target = e.target as { tagName?: string; isContentEditable?: boolean } | null;
-    if (target?.isContentEditable) return;
-    const tag = target?.tagName?.toUpperCase();
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (isEditableTarget(e.target)) return;
 
     const key = e.key.toLowerCase();
     if (key === 'g') {
@@ -262,7 +256,7 @@ async function boot(): Promise<void> {
       session?.sample(now);
 
       world.draw(gfx);
-      if (overlay.current === 'playing' && showGhosts && session) {
+      if (overlay.current === 'playing' && !world.isFrozen && showGhosts && session) {
         drawGhosts(gfx, session.visibleGhosts(), world.levelIndex(), { showName: showNames });
       }
       gfx.present(ctx);

@@ -129,11 +129,6 @@ export function glyph(code: number): Uint8Array {
   return GLYPH_BITS.get(code) ?? FALLBACK_BITS;
 }
 
-/** Whether a character has a real glyph (as opposed to the fallback box). */
-export function hasGlyph(code: number): boolean {
-  return GLYPH_BITS.has(code);
-}
-
 /** The width in pixels that `print` would use for a single-line string. */
 export function textWidth(text: string): number {
   return text.length * CHAR_W;

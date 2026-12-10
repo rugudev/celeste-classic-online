@@ -80,6 +80,7 @@ export class PlayerSpawn extends GameObject {
     }
   }
 
+  // port of: the mutating half of player_spawn.draw
   override updateLate(): void {
     updateHair(this.hair, this, 1, this.world.btn(K_DOWN));
   }

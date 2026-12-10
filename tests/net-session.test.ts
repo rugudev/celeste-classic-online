@@ -298,20 +298,20 @@ describe('Session', () => {
 
   it('propagates identity changes and records ping measurements in the roster', async () => {
     const [hostT, joinT] = await connectedPair();
-    let now = 1000;
+    const now = (): number => 1000;
     const host = new Session({
       transport: hostT,
       name: 'host',
       colour: 0,
       isHost: true,
-      now: () => now,
+      now,
     });
     const joiner = new Session({
       transport: joinT,
       name: 'old',
       colour: 1,
       isHost: false,
-      now: () => now,
+      now,
     });
     track(host, hostT);
     track(joiner, joinT);
@@ -327,7 +327,45 @@ describe('Session', () => {
     joiner.setIdentity('newname', 4);
     expect(host.roster().find((p) => !p.isSelf)?.name).toBe('newname');
     expect(host.visibleGhosts()[0]?.name).toBe('newname');
-    now += 10;
+  });
+
+  it('normalises out-of-range peer colours and ignores refused messages sent to the host', async () => {
+    const [hostT, peerT] = await connectedPair();
+    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
+    track(host, hostT);
+    cleanups.push(() => peerT.leave());
+
+    const refusedReasons: string[] = [];
+    host.onRefused((r) => refusedReasons.push(r));
+    host.start();
+
+    peerT.send(ALL, { t: 'hello', version: PROTOCOL_VERSION, name: 'weird', colour: -3.5 });
+    peerT.send(hostT.selfId, { t: 'refused', reason: 'spoofed', version: PROTOCOL_VERSION });
+
+    expect(refusedReasons).toEqual([]);
+    const peer = host.roster().find((p) => !p.isSelf);
+    expect(peer?.colour).toBeGreaterThanOrEqual(0);
+    expect(Number.isInteger(peer?.colour)).toBe(true);
+    expect(host.visibleGhosts()[0]?.colour).toBeTypeOf('number');
+  });
+
+  it('does not emit duplicate roster updates when a peer says bye and then disconnects', async () => {
+    const [hostT, joinT] = await connectedPair();
+    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
+    const joiner = new Session({ transport: joinT, name: 'guest', colour: 1, isHost: false });
+    track(host, hostT);
+    track(joiner, joinT);
+    host.start();
+    joiner.start();
+
+    let updates = 0;
+    host.onRosterChange(() => updates++);
+
+    joiner.stop(); // sends 'bye'
+    await joinT.leave(); // fires transport onPeerLeave
+
+    expect(updates).toBe(1);
+    expect(host.roster()).toHaveLength(1);
   });
 });
 
