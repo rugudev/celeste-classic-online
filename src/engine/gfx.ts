@@ -20,6 +20,12 @@ import { flr } from './p8math.ts';
 import { PICO8_PALETTE_ABGR } from './palette.ts';
 import { CHAR_W, CHAR_H, GLYPH_W, GLYPH_H, glyph } from './font.ts';
 
+/**
+ * A 4x4 stencil that draws every other pixel, giving roughly half opacity on
+ * a palette surface with no alpha channel. Used for ghosts.
+ */
+export const DITHER_HALF = 0x5a5a;
+
 export const SCREEN_W = 128;
 export const SCREEN_H = 128;
 const SHEET_W = 128;
@@ -50,6 +56,8 @@ export class Gfx {
   private readonly transparent = new Uint8Array(16);
   private camX = 0;
   private camY = 0;
+  /** 4x4 screen-space stencil; a set bit skips that pixel. 0 draws all. */
+  private ditherMask = 0;
 
   private imageData: ImageData | null = null;
   private imagePixels: Uint32Array | null = null;
@@ -68,6 +76,20 @@ export class Gfx {
       this.transparent[i] = 0;
     }
     this.transparent[0] = 1;
+    this.ditherMask = 0;
+  }
+
+  /**
+   * Sets a 4x4 screen-space stencil applied to every pixel write: a set bit
+   * skips that pixel, so `DITHER_HALF` draws at roughly half opacity.
+   *
+   * This is our own extension, not PICO-8 behaviour - PICO-8's `fillp`
+   * applies to primitives but not to sprites. We need it on sprites too,
+   * because the surface holds palette indices and has no alpha to fade.
+   * Like `fillp`, it is cleared by a bare `pal()`.
+   */
+  dither(mask = 0): void {
+    this.ditherMask = mask & 0xffff;
   }
 
   /**
@@ -106,6 +128,9 @@ export class Gfx {
     const sx = x - this.camX;
     const sy = y - this.camY;
     if (sx < 0 || sx >= SCREEN_W || sy < 0 || sy >= SCREEN_H) return;
+    if (this.ditherMask !== 0 && ((this.ditherMask >> (((sy & 3) << 2) | (sx & 3))) & 1) !== 0) {
+      return;
+    }
     this.screen[sy * SCREEN_W + sx] = this.drawPal[colour & 0xf];
   }
 
