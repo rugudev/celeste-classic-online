@@ -1,0 +1,54 @@
+:root {
+  color-scheme: dark;
+  --bg: #12131a;
+  --fg: #c2c3c7;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    13px/1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  overflow: hidden;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+#stage {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+}
+
+#screen {
+  display: block;
+  /* Nearest-neighbour upscaling: PICO-8 pixels must stay square and hard-edged. */
+  image-rendering: pixelated;
+  background: #000;
+}
+
+#hud {
+  padding: 8px 12px;
+  text-align: center;
+  color: #5f574f;
+  white-space: pre-wrap;
+}
+
+#hud b {
+  color: var(--fg);
+  font-weight: 600;
+}
