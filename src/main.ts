@@ -7,6 +7,7 @@
  */
 
 import { loadCartAssets, type CartAssets } from './assets.ts';
+import { Pico8Audio } from './engine/audio.ts';
 import { Gfx, createDisplay } from './engine/gfx.ts';
 import { Input, isEditableTarget } from './engine/input.ts';
 import { startLoop } from './engine/loop.ts';
@@ -36,7 +37,7 @@ const canvas = requireEl<HTMLCanvasElement>('#screen');
 const hud = requireEl<HTMLElement>('#hud');
 const stage = requireEl<HTMLElement>('#stage');
 
-function makeWorld(assets: CartAssets): World {
+function makeWorld(assets: CartAssets, audio: Pico8Audio): World {
   return new World(
     {
       tiles: assets.tiles,
@@ -44,7 +45,7 @@ function makeWorld(assets: CartAssets): World {
       width: assets.mapWidth,
       height: assets.mapHeight,
     },
-    { ...CART_TYPES, seed: Math.floor(Math.random() * 0x7fffffff) },
+    { ...CART_TYPES, seed: Math.floor(Math.random() * 0x7fffffff), audio },
   );
 }
 
@@ -69,7 +70,17 @@ async function boot(): Promise<void> {
   const input = new Input();
   input.attach(window);
 
-  let world = makeWorld(assets);
+  const settings = loadSettings();
+  if (!settings.name) {
+    settings.name = suggestName();
+    saveSettings(settings);
+  }
+
+  const audio = new Pico8Audio(assets.audio, { muted: settings.muted });
+  // Browsers block audio until the page has been interacted with.
+  audio.attach(window);
+
+  let world = makeWorld(assets, audio);
   let session: Session | null = null;
   let transport: Transport | null = null;
   let sessionUnsubs: Unsubscribe[] = [];
@@ -77,12 +88,6 @@ async function boot(): Promise<void> {
   let tickCount = 0;
   let showGhosts = true;
   let showNames = true;
-
-  const settings = loadSettings();
-  if (!settings.name) {
-    settings.name = suggestName();
-    saveSettings(settings);
-  }
 
   function tearDownSession(): void {
     attemptId++;
@@ -125,7 +130,9 @@ async function boot(): Promise<void> {
     const myAttempt = attemptId;
 
     const name = rawName.trim() || suggestName();
-    saveSettings({ name, colour });
+    settings.name = name;
+    settings.colour = colour;
+    saveSettings(settings);
     overlay.setIdentity(name, colour);
 
     overlay.show('connecting', isHost ? `creating room ${code}...` : `joining room ${code}...`);
@@ -181,7 +188,7 @@ async function boot(): Promise<void> {
       }),
     ];
 
-    world = makeWorld(assets);
+    world = makeWorld(assets, audio);
     world.beginGame();
     tickCount = 0;
     input.reset();
@@ -202,13 +209,16 @@ async function boot(): Promise<void> {
     },
     onLeave: () => leaveToTitle(),
     onIdentityChange: (name, colour) => {
-      saveSettings({ name, colour });
+      settings.name = name;
+      settings.colour = colour;
+      saveSettings(settings);
       session?.setIdentity(name, colour);
     },
   });
 
   overlay.setIdentity(settings.name, settings.colour);
   overlay.setMode(transportModeFromSearch());
+  overlay.setMuted(audio.muted);
 
   const initialCode = roomCodeFromHash();
   if (initialCode) overlay.setCode(initialCode);
@@ -224,11 +234,22 @@ async function boot(): Promise<void> {
   });
 
   window.addEventListener('keydown', (e) => {
-    if (overlay.current !== 'playing') return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (isEditableTarget(e.target)) return;
 
     const key = e.key.toLowerCase();
+
+    if (key === 'm') {
+      audio.setMuted(!audio.muted);
+      settings.muted = audio.muted;
+      saveSettings(settings);
+      overlay.setMuted(audio.muted);
+      e.preventDefault();
+      return;
+    }
+
+    if (overlay.current !== 'playing') return;
+
     if (key === 'g') {
       showGhosts = !showGhosts;
     } else if (key === 't') {

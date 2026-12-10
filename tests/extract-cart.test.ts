@@ -6,12 +6,17 @@ import {
   parseGfx,
   parseGff,
   parseMap,
+  parseSfx,
+  parseMusic,
   gfxToRgba,
   encodePng,
   SHEET_W,
   SHEET_H,
   MAP_W,
   MAP_H,
+  SFX_COUNT,
+  NOTES_PER_SFX,
+  FIELDS_PER_NOTE,
 } from '../tools/extract-cart.ts';
 
 /** Builds a minimal synthetic cart with controllable gfx/map/gff sections. */
@@ -168,5 +173,82 @@ describe('encodePng', () => {
 
   it('rejects a buffer that does not match the dimensions', () => {
     expect(() => encodePng(2, 2, new Uint8Array(4))).toThrow(/expected 16 RGBA bytes/);
+  });
+});
+
+/** Builds one `__sfx__` line: a 4-byte header then 32 five-digit notes. */
+function sfxLine(
+  header: { speed: number; loopStart?: number; loopEnd?: number },
+  notes: Array<{ pitch: number; waveform: number; volume: number; effect: number }> = [],
+): string {
+  const byte = (v: number): string => v.toString(16).padStart(2, '0');
+  const head = '00' + byte(header.speed) + byte(header.loopStart ?? 0) + byte(header.loopEnd ?? 0);
+  const body = Array.from({ length: NOTES_PER_SFX }, (_, i) => {
+    const note = notes[i] ?? { pitch: 0, waveform: 0, volume: 0, effect: 0 };
+    return (
+      byte(note.pitch) +
+      note.waveform.toString(16) +
+      note.volume.toString(16) +
+      note.effect.toString(16)
+    );
+  }).join('');
+  return head + body;
+}
+
+describe('parseSfx', () => {
+  it('reads the header and the notes', () => {
+    const line = sfxLine({ speed: 18, loopStart: 4, loopEnd: 20 }, [
+      { pitch: 33, waveform: 2, volume: 7, effect: 5 },
+      { pitch: 63, waveform: 6, volume: 1, effect: 0 },
+    ]);
+    const [sfx] = parseSfx([line]);
+
+    expect(sfx.speed).toBe(18);
+    expect(sfx.loopStart).toBe(4);
+    expect(sfx.loopEnd).toBe(20);
+    expect(sfx.notes.slice(0, FIELDS_PER_NOTE)).toEqual([33, 2, 7, 5]);
+    expect(sfx.notes.slice(FIELDS_PER_NOTE, FIELDS_PER_NOTE * 2)).toEqual([63, 6, 1, 0]);
+    expect(sfx.notes).toHaveLength(NOTES_PER_SFX * FIELDS_PER_NOTE);
+  });
+
+  it('pads the bank out to 64 silent sfx', () => {
+    const bank = parseSfx([sfxLine({ speed: 1 })]);
+    expect(bank).toHaveLength(SFX_COUNT);
+    expect(bank[63].notes.every((v) => v === 0)).toBe(true);
+    // A padded slot must still be playable rather than dividing by zero.
+    expect(bank[63].speed).toBe(1);
+  });
+
+  it('rejects a row of the wrong length', () => {
+    expect(() => parseSfx(['0002'])).toThrow(/row 0/);
+  });
+
+  it('rejects more rows than there are sfx', () => {
+    const lines = Array.from({ length: SFX_COUNT + 1 }, () => sfxLine({ speed: 1 }));
+    expect(() => parseSfx(lines)).toThrow(/at most 64/);
+  });
+});
+
+describe('parseMusic', () => {
+  it('reads the flags and the four channels', () => {
+    const [pattern] = parseMusic(['01 0a141e28']);
+    expect(pattern.flags).toBe(1);
+    expect(pattern.channels).toEqual([0x0a, 0x14, 0x1e, 0x28]);
+  });
+
+  it('marks a channel unused when bit 0x40 is set', () => {
+    // PICO-8 keeps an sfx index behind the flag, so it has to be discarded.
+    const [pattern] = parseMusic(['00 41420c44']);
+    expect(pattern.channels).toEqual([-1, -1, 0x0c, -1]);
+  });
+
+  it('keeps the loop and stop flags', () => {
+    const song = parseMusic(['01 00010203', '02 00010203', '04 00010203']);
+    expect(song.map((p) => p.flags)).toEqual([1, 2, 4]);
+  });
+
+  it('rejects a malformed row', () => {
+    expect(() => parseMusic(['01 0a14'])).toThrow(/row 0/);
+    expect(() => parseMusic(['0a141e28'])).toThrow(/row 0/);
   });
 });

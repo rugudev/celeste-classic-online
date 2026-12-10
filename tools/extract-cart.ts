@@ -4,6 +4,7 @@
  *   reference/celeste.p8  ->  public/assets/sprites.png
  *                             public/assets/map.json
  *                             public/assets/flags.json
+ *                             public/assets/sfx.json
  *
  * This tool is our own code (MIT). Its *output* is derived from Celeste Classic
  * and is covered by CC BY-NC-SA 4.0 (see LICENSE-ASSETS).
@@ -161,6 +162,123 @@ export function gfxToRgba(px: Uint8Array): Uint8Array {
 }
 
 // ---------------------------------------------------------------------------
+// Audio: __sfx__ and __music__
+// ---------------------------------------------------------------------------
+
+export const SFX_COUNT = 64;
+export const NOTES_PER_SFX = 32;
+/** pitch, waveform, volume, effect. */
+export const FIELDS_PER_NOTE = 4;
+
+/** One sound effect: a 32-step pattern plus its playback speed and loop. */
+export interface SfxJson {
+  /** Ticks per note. A tick is 183/22050 s, so 1 is fastest and 255 slowest. */
+  speed: number;
+  loopStart: number;
+  loopEnd: number;
+  /**
+   * `NOTES_PER_SFX * FIELDS_PER_NOTE` values, flat: pitch (0-63), waveform
+   * (0-7, or 8-15 meaning "use sfx 0-7 as a custom instrument"), volume (0-7)
+   * and effect (0-7) for each step in turn.
+   */
+  notes: number[];
+}
+
+/** One row of the song table: four channels of sfx, plus the loop flags. */
+export interface MusicJson {
+  /** Bit 0 = loop start, bit 1 = loop end, bit 2 = stop. */
+  flags: number;
+  /** sfx index per channel, or -1 where the channel is unused. */
+  channels: number[];
+}
+
+export interface AudioJson {
+  sfx: SfxJson[];
+  music: MusicJson[];
+}
+
+/** `0x40` on a song channel byte means "this channel is silent here". */
+const CHANNEL_OFF = 0x40;
+
+/**
+ * `__sfx__` is one line per sfx: a 4-byte header (editor mode, speed, loop
+ * start, loop end) followed by 32 notes of 5 hex digits each - two for the
+ * pitch and one each for waveform, volume and effect.
+ *
+ * The first header byte is the *editor* mode in carts of this vintage (0 =
+ * pitch view, 1 = tracker view), which does not affect playback. Later PICO-8
+ * versions reused it for the noiz/buzz/detune/reverb filters, so it is kept in
+ * the output only as a comment; this cart predates them and the values it does
+ * carry (0 and 1) decode to "no filters" anyway.
+ *
+ * PICO-8 drops trailing all-zero lines, so a cart that leaves the high sfx
+ * slots empty writes fewer than 64 lines; the rest are silent.
+ */
+export function parseSfx(lines: string[]): SfxJson[] {
+  if (lines.length > SFX_COUNT) {
+    throw new Error(`__sfx__ should hold at most ${SFX_COUNT} sfx, found ${lines.length}`);
+  }
+  const expected = 8 + NOTES_PER_SFX * 5;
+  const out: SfxJson[] = [];
+
+  for (let i = 0; i < SFX_COUNT; i++) {
+    const line = lines[i];
+    if (line === undefined) {
+      out.push({ speed: 1, loopStart: 0, loopEnd: 0, notes: emptyNotes() });
+      continue;
+    }
+    if (line.length !== expected) {
+      throw new Error(`__sfx__ row ${i} should be ${expected} chars, found ${line.length}`);
+    }
+
+    const byteAt = (index: number): number =>
+      (hexDigit(line[index * 2]) << 4) | hexDigit(line[index * 2 + 1]);
+
+    const notes: number[] = [];
+    for (let n = 0; n < NOTES_PER_SFX; n++) {
+      const at = 8 + n * 5;
+      notes.push(
+        (hexDigit(line[at]) << 4) | hexDigit(line[at + 1]),
+        hexDigit(line[at + 2]),
+        hexDigit(line[at + 3]),
+        hexDigit(line[at + 4]),
+      );
+    }
+
+    out.push({ speed: byteAt(1), loopStart: byteAt(2), loopEnd: byteAt(3), notes });
+  }
+  return out;
+}
+
+function emptyNotes(): number[] {
+  return new Array<number>(NOTES_PER_SFX * FIELDS_PER_NOTE).fill(0);
+}
+
+/**
+ * `__music__` is one line per song row, as `<flags> <ch0><ch1><ch2><ch3>`:
+ * a flags byte, a space, then one byte per channel. A channel byte with
+ * `0x40` set is unused in that row (PICO-8 still stores an sfx index behind
+ * the flag, which is why it has to be masked off rather than trusted).
+ */
+export function parseMusic(lines: string[]): MusicJson[] {
+  return lines.map((line, i) => {
+    const match = /^([0-9a-f]{2}) ([0-9a-f]{8})$/.exec(line);
+    if (!match) {
+      throw new Error(
+        `__music__ row ${i} is not "<flags> <4 channel bytes>": ${JSON.stringify(line)}`,
+      );
+    }
+    const flags = (hexDigit(match[1][0]) << 4) | hexDigit(match[1][1]);
+    const channels: number[] = [];
+    for (let c = 0; c < 4; c++) {
+      const byte = ((hexDigit(match[2][c * 2]) << 4) | hexDigit(match[2][c * 2 + 1])) & 0x7f;
+      channels.push(byte & CHANNEL_OFF ? -1 : byte);
+    }
+    return { flags, channels };
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Minimal PNG writer (8-bit RGBA, no interlacing)
 // ---------------------------------------------------------------------------
 
@@ -227,6 +345,7 @@ export interface ExtractedCart {
   gfx: Uint8Array;
   flags: Uint8Array;
   tiles: Uint8Array;
+  audio: AudioJson;
 }
 
 export function extractCart(src: string): ExtractedCart {
@@ -234,7 +353,11 @@ export function extractCart(src: string): ExtractedCart {
   const gfx = parseGfx(requireSection(sections, 'gfx'));
   const flags = parseGff(requireSection(sections, 'gff'));
   const tiles = parseMap(requireSection(sections, 'map'), gfx);
-  return { gfx, flags, tiles };
+  const audio = {
+    sfx: parseSfx(requireSection(sections, 'sfx')),
+    music: parseMusic(requireSection(sections, 'music')),
+  };
+  return { gfx, flags, tiles, audio };
 }
 
 function main(): void {
@@ -255,7 +378,7 @@ function main(): void {
     process.exit(1);
   }
 
-  const { gfx, flags, tiles } = extractCart(src);
+  const { gfx, flags, tiles, audio } = extractCart(src);
 
   mkdirSync(outDir, { recursive: true });
   writeFileSync(resolve(outDir, 'sprites.png'), encodePng(SHEET_W, SHEET_H, gfxToRgba(gfx)));
@@ -264,12 +387,21 @@ function main(): void {
     JSON.stringify({ width: MAP_W, height: MAP_H, tiles: Array.from(tiles) }),
   );
   writeFileSync(resolve(outDir, 'flags.json'), JSON.stringify(Array.from(flags)));
+  writeFileSync(resolve(outDir, 'sfx.json'), JSON.stringify(audio));
 
   const usedTiles = new Set(tiles).size;
   const usedColours = new Set(gfx).size;
   console.log(`sprites.png  ${SHEET_W}x${SHEET_H}, ${usedColours} palette entries used`);
   console.log(`map.json     ${MAP_W}x${MAP_H} tiles, ${usedTiles} distinct`);
   console.log(`flags.json   256 sprite flag bytes`);
+
+  const usedSfx = audio.sfx.filter((s) =>
+    s.notes.some((_, i) => i % FIELDS_PER_NOTE === 2 && s.notes[i] > 0),
+  ).length;
+  const songs = audio.music.filter((m) => (m.flags & 1) !== 0).length;
+  console.log(
+    `sfx.json     ${usedSfx} sfx with sound, ${audio.music.length} song rows, ${songs} songs`,
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

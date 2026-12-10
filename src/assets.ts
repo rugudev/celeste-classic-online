@@ -9,6 +9,7 @@
 
 import { SHEET_H, SHEET_W } from './engine/gfx.ts';
 import { PICO8_PALETTE } from './engine/palette.ts';
+import type { CartAudio } from './engine/synth.ts';
 
 export { SHEET_H, SHEET_W };
 
@@ -21,6 +22,8 @@ export interface CartAssets {
   mapHeight: number;
   /** One flags byte per sprite, 256 entries. */
   flags: Uint8Array;
+  /** The cart's 64 sound effects and its song table. */
+  audio: CartAudio;
 }
 
 interface MapJson {
@@ -84,10 +87,11 @@ async function fetchJson<T>(url: string): Promise<T> {
 export async function loadCartAssets(
   base = `${import.meta.env.BASE_URL}assets/`,
 ): Promise<CartAssets> {
-  const [sprites, mapJson, flagsJson] = await Promise.all([
+  const [sprites, mapJson, flagsJson, audio] = await Promise.all([
     loadSpriteSheet(`${base}sprites.png`),
     fetchJson<MapJson>(`${base}map.json`),
     fetchJson<number[]>(`${base}flags.json`),
+    fetchJson<CartAudio>(`${base}sfx.json`),
   ]);
 
   return {
@@ -96,5 +100,6 @@ export async function loadCartAssets(
     mapWidth: mapJson.width,
     mapHeight: mapJson.height,
     flags: new Uint8Array(flagsJson),
+    audio,
   };
 }

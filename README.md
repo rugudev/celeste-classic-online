@@ -5,7 +5,7 @@ One player hosts a room, friends join with a room code, and everyone races
 through the same rooms. Other players appear as non-colliding ghosts.
 
 See [PLAN.md](PLAN.md) for the roadmap. **Status: Phase 4** — transport and
-lobby (live P2P and local multi-tab ghosts).
+lobby (live P2P and local multi-tab ghosts) — plus **Phase 7** audio.
 
 ## Running locally
 
@@ -23,6 +23,19 @@ Regenerating the assets needs the original cart, which is not redistributed here
 
 `reference/` is read-only source material and is git-ignored: it is never
 shipped and never imported at runtime.
+
+## Sound
+
+The cart's sound effects and music are played by a small PICO-8 synthesizer
+([`src/engine/synth.ts`](src/engine/synth.ts)) built on the Web Audio API —
+option A of the plan's Phase 7. No audio files are shipped: `npm run extract`
+pulls the cart's `__sfx__` and `__music__` tables into
+`public/assets/sfx.json`, and the synthesizer works out what the console would
+have put on its speaker, modelling all eight instruments, the note effects and
+the four-channel mixer.
+
+Browsers do not allow sound until the page has been interacted with, so the
+title music starts on your first key press or click. **M** mutes.
 
 ## Commands
 
@@ -42,7 +55,12 @@ unofficial, non-commercial fan project and is not affiliated with or endorsed
 by its authors.
 
 - Our own code (`src/engine`, `src/net`, `src/race`, `src/ghosts`, `src/ui`, `tools`): MIT.
-- Ported game code (`src/game`) and extracted assets (`public/assets`):
-  CC BY-NC-SA 4.0, derived from Celeste Classic.
+- Ported game code (`src/game`) and extracted assets (`public/assets`, which
+  covers the sprites, the map and the sound data): CC BY-NC-SA 4.0, derived
+  from Celeste Classic.
+
+The PICO-8 oscillator shapes and effect behaviour follow Sam Hocevar's
+reverse-engineering of the console in [ZEPTO-8](https://github.com/samhocevar/zepto8)
+(WTFPL); the implementation here is our own.
 
 Licence files are added in Phase 8.

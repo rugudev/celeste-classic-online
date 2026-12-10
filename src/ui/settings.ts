@@ -15,9 +15,10 @@ export interface Settings {
   name: string;
   /** Index into GHOST_COLOURS. */
   colour: number;
+  muted: boolean;
 }
 
-const DEFAULTS: Settings = { name: '', colour: 0 };
+const DEFAULTS: Settings = { name: '', colour: 0, muted: false };
 
 function read(): unknown {
   try {
@@ -31,13 +32,14 @@ function read(): unknown {
 export function loadSettings(): Settings {
   const stored = read();
   if (typeof stored !== 'object' || stored === null) return { ...DEFAULTS };
-  const { name, colour } = stored as Partial<Settings>;
+  const { name, colour, muted } = stored as Partial<Settings>;
   return {
     name: typeof name === 'string' ? sanitiseName(name) : DEFAULTS.name,
     colour:
       typeof colour === 'number' && colour >= 0 && colour < GHOST_COLOURS.length
         ? Math.floor(colour)
         : DEFAULTS.colour,
+    muted: typeof muted === 'boolean' ? muted : DEFAULTS.muted,
   };
 }
 

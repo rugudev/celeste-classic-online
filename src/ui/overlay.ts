@@ -39,6 +39,11 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+function controlsText(muted: boolean): string {
+  const sound = muted ? 'M sound on' : 'M mute';
+  return `arrows move · Z/C jump · X/V dash · G ghosts · T names · ${sound}`;
+}
+
 function button(className: string, text: string, onClick: () => void): HTMLButtonElement {
   const node = el('button', className, text);
   node.type = 'button';
@@ -63,11 +68,7 @@ export class Overlay {
   private readonly roster = el('div', 'roster');
   private readonly roomLine = el('div', 'roomline');
   private readonly noticeLine = el('div', 'notice');
-  private readonly controlsLine = el(
-    'div',
-    'controls',
-    'arrows move · Z/C jump · X/V dash · G ghosts · T names',
-  );
+  private readonly controlsLine = el('div', 'controls', controlsText(false));
 
   private colour = 0;
   private mode: TransportMode = 'trystero';
@@ -242,6 +243,11 @@ export class Overlay {
   setMode(mode: TransportMode): void {
     this.mode = mode;
     this.refreshModes();
+  }
+
+  /** Reflects the mute state in the footer's controls hint. */
+  setMuted(muted: boolean): void {
+    this.controlsLine.textContent = controlsText(muted);
   }
 
   /** Shows or clears a non-fatal notice in the footer while playing. */

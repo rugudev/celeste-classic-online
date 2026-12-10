@@ -219,7 +219,7 @@ to back with correct results and scores.
 - Connection quality indicator; reconnection with the same name within 10 s.
 - Practice mode: single-player, choose any room, with a personal-best ghost saved in `localStorage` (wrapped in try/catch).
 
-### Phase 7 — Audio (optional)
+### Phase 7 — Audio (optional) — **done, option A**
 
 Pick one:
 - **A.** Write a small PICO-8 sfx/music synthesizer with the Web Audio API
@@ -228,6 +228,15 @@ Pick one:
 - **B.** Use pre-rendered audio files of the original sounds and music (the
   ccleste port did this). Simpler, but those files are original assets
   (CC BY-NC-SA).
+
+**Option A was taken.** `tools/extract-cart.ts` now also writes
+`public/assets/sfx.json`; `src/engine/synth.ts` renders an sfx to PCM (all
+eight instruments, the eight note effects, loop points) and
+`src/engine/audio.ts` plays it: four channels with PICO-8's channel-picking
+rules, the song sequencer with its loop flags and fades, and an
+`AudioContext` that comes up on the first user gesture. The game's 34 sound
+call sites were already routed through `AudioSink` in Phase 2, so no game code
+changed. **M** mutes, and the choice is remembered.
 
 ### Phase 8 — Release
 
