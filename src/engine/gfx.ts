@@ -1,0 +1,416 @@
+/**
+ * A PICO-8-like drawing surface.
+ *
+ * Everything draws into a 128x128 buffer of *palette indices*, never RGBA.
+ * That is what makes `pal` cheap: a colour swap is a lookup change, so the
+ * cart's hair recolouring and flash effects cost nothing per pixel.
+ * `present()` is the only part that touches the DOM, so the rest is unit
+ * testable in plain Node.
+ *
+ * Conventions kept from PICO-8:
+ *   - `pal` affects *everything* drawn afterwards, including rectfill/circfill.
+ *   - `palt` is keyed on the colour read out of the sprite, before `pal` maps it,
+ *     and only applies to sprite drawing (spr/sspr/map).
+ *   - `map` always skips tile 0; with a layer mask it also skips tiles whose
+ *     flags do not intersect the mask.
+ *   - `camera(cx, cy)` offsets later drawing by -cx, -cy.
+ */
+
+import { flr } from './p8math.ts';
+import { PICO8_PALETTE_ABGR } from './palette.ts';
+import { CHAR_W, CHAR_H, GLYPH_W, GLYPH_H, glyph } from './font.ts';
+
+export const SCREEN_W = 128;
+export const SCREEN_H = 128;
+const SHEET_W = 128;
+const SPRITES_PER_ROW = 16;
+
+/** The cart data `Gfx` draws from. */
+export interface GfxAssets {
+  /** 128x128 palette indices, row-major. */
+  sprites: Uint8Array;
+  /** One flags byte per sprite, 256 entries. */
+  flags: Uint8Array;
+  /** Tile indices, row-major. */
+  tiles: Uint8Array;
+  mapWidth: number;
+  mapHeight: number;
+}
+
+export class Gfx {
+  /** The screen, as palette indices. */
+  readonly screen = new Uint8Array(SCREEN_W * SCREEN_H);
+
+  private readonly assets: GfxAssets;
+  /** Draw palette: applied to every pixel as it is written. */
+  private readonly drawPal = new Uint8Array(16);
+  /** Display palette: applied once per frame in `present`. */
+  private readonly dispPal = new Uint8Array(16);
+  /** Per-colour sprite transparency; colour 0 is transparent by default. */
+  private readonly transparent = new Uint8Array(16);
+  private camX = 0;
+  private camY = 0;
+
+  private imageData: ImageData | null = null;
+  private imagePixels: Uint32Array | null = null;
+
+  constructor(assets: GfxAssets) {
+    this.assets = assets;
+    this.resetPalette();
+  }
+
+  // -- palette ------------------------------------------------------------
+
+  private resetPalette(): void {
+    for (let i = 0; i < 16; i++) {
+      this.drawPal[i] = i;
+      this.dispPal[i] = i;
+      this.transparent[i] = 0;
+    }
+    this.transparent[0] = 1;
+  }
+
+  /**
+   * `pal()` resets the draw palette, the display palette and transparency.
+   * `pal(c0, c1)` remaps colour c0 to c1 when drawing; pass p=1 to remap at
+   * display time instead.
+   */
+  pal(c0?: number, c1?: number, p = 0): void {
+    if (c0 === undefined || c1 === undefined) {
+      this.resetPalette();
+      return;
+    }
+    const target = p === 1 ? this.dispPal : this.drawPal;
+    target[c0 & 0xf] = c1 & 0xf;
+  }
+
+  /** `palt()` restores the default (only colour 0 transparent). */
+  palt(c?: number, t?: boolean): void {
+    if (c === undefined) {
+      for (let i = 0; i < 16; i++) this.transparent[i] = 0;
+      this.transparent[0] = 1;
+      return;
+    }
+    this.transparent[c & 0xf] = t ? 1 : 0;
+  }
+
+  camera(x = 0, y = 0): void {
+    this.camX = flr(x);
+    this.camY = flr(y);
+  }
+
+  // -- primitives ---------------------------------------------------------
+
+  /** Writes one screen pixel, applying the camera, clipping and `pal`. */
+  private plot(x: number, y: number, colour: number): void {
+    const sx = x - this.camX;
+    const sy = y - this.camY;
+    if (sx < 0 || sx >= SCREEN_W || sy < 0 || sy >= SCREEN_H) return;
+    this.screen[sy * SCREEN_W + sx] = this.drawPal[colour & 0xf];
+  }
+
+  /** A direct memory fill, so - as in PICO-8 - it ignores the draw palette. */
+  cls(colour = 0): void {
+    this.screen.fill(colour & 0xf);
+    this.camX = 0;
+    this.camY = 0;
+  }
+
+  pset(x: number, y: number, colour: number): void {
+    this.plot(flr(x), flr(y), colour);
+  }
+
+  /** Reads back a screen pixel. Camera-relative, like `pset`. */
+  pget(x: number, y: number): number {
+    const sx = flr(x) - this.camX;
+    const sy = flr(y) - this.camY;
+    if (sx < 0 || sx >= SCREEN_W || sy < 0 || sy >= SCREEN_H) return 0;
+    return this.screen[sy * SCREEN_W + sx];
+  }
+
+  /** Horizontal span, inclusive of both ends. */
+  private hline(x0: number, x1: number, y: number, colour: number): void {
+    const from = x0 < x1 ? x0 : x1;
+    const to = x0 < x1 ? x1 : x0;
+    for (let x = from; x <= to; x++) this.plot(x, y, colour);
+  }
+
+  rectfill(x0: number, y0: number, x1: number, y1: number, colour: number): void {
+    const left = flr(x0 < x1 ? x0 : x1);
+    const right = flr(x0 < x1 ? x1 : x0);
+    const top = flr(y0 < y1 ? y0 : y1);
+    const bottom = flr(y0 < y1 ? y1 : y0);
+    for (let y = top; y <= bottom; y++) this.hline(left, right, y, colour);
+  }
+
+  rect(x0: number, y0: number, x1: number, y1: number, colour: number): void {
+    const left = flr(x0 < x1 ? x0 : x1);
+    const right = flr(x0 < x1 ? x1 : x0);
+    const top = flr(y0 < y1 ? y0 : y1);
+    const bottom = flr(y0 < y1 ? y1 : y0);
+    this.hline(left, right, top, colour);
+    this.hline(left, right, bottom, colour);
+    for (let y = top + 1; y < bottom; y++) {
+      this.plot(left, y, colour);
+      this.plot(right, y, colour);
+    }
+  }
+
+  /**
+   * Midpoint circle fill. This reproduces PICO-8's shapes at the radii the
+   * cart actually uses: r=1 is a 5-pixel plus, r=2 a 21-pixel blob - which is
+   * what the player's trailing hair is made of.
+   */
+  circfill(cx: number, cy: number, r: number, colour: number): void {
+    const ox = flr(cx);
+    const oy = flr(cy);
+    const radius = flr(r);
+    if (radius < 0) return;
+    if (radius === 0) {
+      this.plot(ox, oy, colour);
+      return;
+    }
+    let x = radius;
+    let y = 0;
+    let err = 1 - radius;
+    while (x >= y) {
+      this.hline(ox - x, ox + x, oy + y, colour);
+      this.hline(ox - x, ox + x, oy - y, colour);
+      this.hline(ox - y, ox + y, oy + x, colour);
+      this.hline(ox - y, ox + y, oy - x, colour);
+      y++;
+      if (err < 0) {
+        err += 2 * y + 1;
+      } else {
+        x--;
+        err += 2 * (y - x) + 1;
+      }
+    }
+  }
+
+  /** Midpoint circle outline. */
+  circ(cx: number, cy: number, r: number, colour: number): void {
+    const ox = flr(cx);
+    const oy = flr(cy);
+    const radius = flr(r);
+    if (radius < 0) return;
+    let x = radius;
+    let y = 0;
+    let err = 1 - radius;
+    while (x >= y) {
+      for (const [px, py] of [
+        [x, y],
+        [y, x],
+        [-x, y],
+        [-y, x],
+        [x, -y],
+        [y, -x],
+        [-x, -y],
+        [-y, -x],
+      ]) {
+        this.plot(ox + px, oy + py, colour);
+      }
+      y++;
+      if (err < 0) {
+        err += 2 * y + 1;
+      } else {
+        x--;
+        err += 2 * (y - x) + 1;
+      }
+    }
+  }
+
+  /** Bresenham line, inclusive of both endpoints. */
+  line(x0: number, y0: number, x1: number, y1: number, colour: number): void {
+    let x = flr(x0);
+    let y = flr(y0);
+    const ex = flr(x1);
+    const ey = flr(y1);
+    const dx = Math.abs(ex - x);
+    const dy = -Math.abs(ey - y);
+    const stepX = x < ex ? 1 : -1;
+    const stepY = y < ey ? 1 : -1;
+    let err = dx + dy;
+    for (;;) {
+      this.plot(x, y, colour);
+      if (x === ex && y === ey) break;
+      const e2 = 2 * err;
+      if (e2 >= dy) {
+        err += dy;
+        x += stepX;
+      }
+      if (e2 <= dx) {
+        err += dx;
+        y += stepY;
+      }
+    }
+  }
+
+  // -- sprites ------------------------------------------------------------
+
+  /** Draws sprite `n` (a w x h block of 8x8 cells) at (x, y). */
+  spr(n: number, x: number, y: number, w = 1, h = 1, flipX = false, flipY = false): void {
+    const srcX = (n % SPRITES_PER_ROW) * 8;
+    const srcY = flr(n / SPRITES_PER_ROW) * 8;
+    const pw = w * 8;
+    const ph = h * 8;
+    const dx0 = flr(x);
+    const dy0 = flr(y);
+    for (let dy = 0; dy < ph; dy++) {
+      const sy = srcY + (flipY ? ph - 1 - dy : dy);
+      for (let dx = 0; dx < pw; dx++) {
+        const sx = srcX + (flipX ? pw - 1 - dx : dx);
+        const index = this.assets.sprites[sy * SHEET_W + sx];
+        if (this.transparent[index]) continue;
+        this.plot(dx0 + dx, dy0 + dy, index);
+      }
+    }
+  }
+
+  /**
+   * Draws an arbitrary rectangle of the spritesheet, scaled to fit the
+   * destination. The cart never calls this, but PICO-8 carts generally do.
+   */
+  sspr(
+    sx: number,
+    sy: number,
+    sw: number,
+    sh: number,
+    dx: number,
+    dy: number,
+    dw = sw,
+    dh = sh,
+    flipX = false,
+    flipY = false,
+  ): void {
+    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
+    const dx0 = flr(dx);
+    const dy0 = flr(dy);
+    for (let y = 0; y < dh; y++) {
+      const v = flr(((flipY ? dh - 1 - y : y) * sh) / dh);
+      for (let x = 0; x < dw; x++) {
+        const u = flr(((flipX ? dw - 1 - x : x) * sw) / dw);
+        const index = this.assets.sprites[(sy + v) * SHEET_W + sx + u];
+        if (this.transparent[index]) continue;
+        this.plot(dx0 + x, dy0 + y, index);
+      }
+    }
+  }
+
+  /** Sprite flags. With `f`, returns that single bit. */
+  fget(n: number, f?: number): number | boolean {
+    const bits = this.assets.flags[n & 0xff] ?? 0;
+    return f === undefined ? bits : (bits & (1 << f)) !== 0;
+  }
+
+  mget(x: number, y: number): number {
+    const { tiles, mapWidth, mapHeight } = this.assets;
+    if (x < 0 || y < 0 || x >= mapWidth || y >= mapHeight) return 0;
+    return tiles[y * mapWidth + x];
+  }
+
+  mset(x: number, y: number, tile: number): void {
+    const { tiles, mapWidth, mapHeight } = this.assets;
+    if (x < 0 || y < 0 || x >= mapWidth || y >= mapHeight) return;
+    tiles[y * mapWidth + x] = tile & 0xff;
+  }
+
+  /**
+   * Draws a `celw` x `celh` block of map cells. Tile 0 is always skipped;
+   * a non-zero `layer` additionally skips tiles whose flags miss the mask.
+   */
+  map(
+    celx: number,
+    cely: number,
+    sx: number,
+    sy: number,
+    celw: number,
+    celh: number,
+    layer = 0,
+  ): void {
+    for (let j = 0; j < celh; j++) {
+      for (let i = 0; i < celw; i++) {
+        const tile = this.mget(celx + i, cely + j);
+        if (tile === 0) continue;
+        if (layer !== 0 && (this.assets.flags[tile] & layer) === 0) continue;
+        this.spr(tile, sx + i * 8, sy + j * 8);
+      }
+    }
+  }
+
+  // -- text ---------------------------------------------------------------
+
+  /** Draws `text` at (x, y). Advances 4px per character and 6px per line. */
+  print(text: string, x: number, y: number, colour = 6): void {
+    const startX = flr(x);
+    let cx = startX;
+    let cy = flr(y);
+    for (let i = 0; i < text.length; i++) {
+      const code = text.charCodeAt(i);
+      if (code === 10) {
+        cx = startX;
+        cy += CHAR_H;
+        continue;
+      }
+      const rows = glyph(code);
+      for (let gy = 0; gy < GLYPH_H; gy++) {
+        const mask = rows[gy];
+        if (mask === 0) continue;
+        for (let gx = 0; gx < GLYPH_W; gx++) {
+          if (mask & (1 << gx)) this.plot(cx + gx, cy + gy, colour);
+        }
+      }
+      cx += CHAR_W;
+    }
+  }
+
+  // -- presentation -------------------------------------------------------
+
+  /** Expands the index buffer through the display palette and blits it. */
+  present(ctx: CanvasRenderingContext2D): void {
+    if (!this.imageData) {
+      this.imageData = ctx.createImageData(SCREEN_W, SCREEN_H);
+      this.imagePixels = new Uint32Array(this.imageData.data.buffer);
+    }
+    const pixels = this.imagePixels;
+    if (!pixels) return;
+    for (let i = 0; i < this.screen.length; i++) {
+      pixels[i] = PICO8_PALETTE_ABGR[this.dispPal[this.screen[i]]];
+    }
+    ctx.putImageData(this.imageData, 0, 0);
+  }
+}
+
+/**
+ * Sizes a canvas so the 128x128 screen is scaled by the largest whole number
+ * that fits its container, with no smoothing. Returns a disposer.
+ */
+export function createDisplay(
+  canvas: HTMLCanvasElement,
+  container: HTMLElement,
+): { ctx: CanvasRenderingContext2D; dispose: () => void } {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('could not get a 2D context for the screen');
+  ctx.imageSmoothingEnabled = false;
+  canvas.width = SCREEN_W;
+  canvas.height = SCREEN_H;
+
+  const resize = (): void => {
+    const pad = 16;
+    const scale = Math.max(
+      1,
+      flr(
+        Math.min(
+          (container.clientWidth - pad) / SCREEN_W,
+          (container.clientHeight - pad) / SCREEN_H,
+        ),
+      ),
+    );
+    canvas.style.width = `${SCREEN_W * scale}px`;
+    canvas.style.height = `${SCREEN_H * scale}px`;
+  };
+
+  resize();
+  window.addEventListener('resize', resize);
+  return { ctx, dispose: () => window.removeEventListener('resize', resize) };
+}

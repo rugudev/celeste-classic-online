@@ -1,17 +1,25 @@
 /**
- * Phase 0 scaffolding: proves the extracted assets are correct by drawing the
- * spritesheet and the game's rooms. Phase 1 replaces this with the real
- * PICO-8 runtime (src/engine) and Phase 2 with the ported game.
+ * Phase 1 boot: wires the engine to the browser and drives the test scene.
+ *
+ * Simulation state lives here and is advanced only in `update`, once per
+ * 30 Hz tick. Drawing lives in src/scenes/phase1.ts and only reads state.
+ * Phase 2 replaces the scene with the ported game.
  */
 
-import { loadCartAssets, PICO8_PALETTE, SHEET_W, type CartAssets } from './assets.ts';
-
-const SCREEN = 128;
-const ROOM_TILES = 16; // rooms are 16x16 tiles, as in load_room()
-const ROOMS_X = 8;
-const ROOMS_Y = 4;
-
-type View = 'room' | 'sheet';
+import { loadCartAssets } from './assets.ts';
+import { Gfx, createDisplay, SCREEN_W } from './engine/gfx.ts';
+import {
+  Input,
+  BTN_LEFT,
+  BTN_RIGHT,
+  BTN_UP,
+  BTN_DOWN,
+  BTN_JUMP,
+  BTN_DASH,
+} from './engine/input.ts';
+import { startLoop, TICK_HZ } from './engine/loop.ts';
+import { mid, Rng } from './engine/p8math.ts';
+import { PAGES, drawScene, type Page, type SceneState } from './scenes/phase1.ts';
 
 function requireEl<T extends Element>(selector: string): T {
   const el = document.querySelector<T>(selector);
@@ -23,123 +31,121 @@ const canvas = requireEl<HTMLCanvasElement>('#screen');
 const hud = requireEl<HTMLElement>('#hud');
 const stage = requireEl<HTMLElement>('#stage');
 
-function require2d(target: HTMLCanvasElement): CanvasRenderingContext2D {
-  const c = target.getContext('2d');
-  if (!c) throw new Error('could not get a 2D context for the screen');
-  c.imageSmoothingEnabled = false;
-  return c;
-}
-
-const ctx = require2d(canvas);
-
-const frame = ctx.createImageData(SCREEN, SCREEN);
-/** RGBA view of the frame, written as whole 32-bit pixels. */
-const framePixels = new Uint32Array(frame.data.buffer);
-
-/** Palette as little-endian 0xAABBGGRR, ready to drop into framePixels. */
-const palette32 = new Uint32Array(
-  PICO8_PALETTE.map(
-    (c) => (0xff << 24) | ((c & 0xff) << 16) | (((c >> 8) & 0xff) << 8) | ((c >> 16) & 0xff),
-  ),
-);
-
-let view: View = 'room';
-let room = 0;
-
-function clear(colour = 0): void {
-  framePixels.fill(palette32[colour]);
-}
-
-/** Draws sprite `n` from the sheet at screen (sx, sy); index 0 is transparent. */
-function drawSprite(assets: CartAssets, n: number, sx: number, sy: number): void {
-  const srcX = (n % 16) * 8;
-  const srcY = Math.floor(n / 16) * 8;
-  for (let y = 0; y < 8; y++) {
-    const dy = sy + y;
-    if (dy < 0 || dy >= SCREEN) continue;
-    for (let x = 0; x < 8; x++) {
-      const dx = sx + x;
-      if (dx < 0 || dx >= SCREEN) continue;
-      const index = assets.sprites[(srcY + y) * SHEET_W + srcX + x];
-      if (index === 0) continue; // PICO-8's default palt(0, true)
-      framePixels[dy * SCREEN + dx] = palette32[index];
-    }
-  }
-}
-
-/** Draws one 16x16-tile room, the way the cart's draw loop walks the map. */
-function drawRoom(assets: CartAssets, index: number): void {
-  const roomX = index % ROOMS_X;
-  const roomY = Math.floor(index / ROOMS_X);
-  for (let ty = 0; ty < ROOM_TILES; ty++) {
-    for (let tx = 0; tx < ROOM_TILES; tx++) {
-      const mx = roomX * ROOM_TILES + tx;
-      const my = roomY * ROOM_TILES + ty;
-      const tile = assets.tiles[my * assets.mapWidth + mx];
-      if (tile === 0) continue; // tile 0 is empty, map() skips it
-      drawSprite(assets, tile, tx * 8, ty * 8);
-    }
-  }
-}
-
-/** Draws the whole 128x128 spritesheet, filling the screen exactly. */
-function drawSheet(assets: CartAssets): void {
-  for (let i = 0; i < framePixels.length; i++) {
-    framePixels[i] = palette32[assets.sprites[i]];
-  }
-}
-
-function render(assets: CartAssets): void {
-  clear(0);
-  if (view === 'sheet') drawSheet(assets);
-  else drawRoom(assets, room);
-  ctx.putImageData(frame, 0, 0);
-
-  const label =
-    view === 'sheet'
-      ? 'spritesheet (128x128)'
-      : `room ${room}  (load_room(${room % ROOMS_X}, ${Math.floor(room / ROOMS_X)}))`;
-  hud.innerHTML =
-    `<b>${label}</b>\n` + 'left/right or click: change room   ·   S: spritesheet / room';
-}
-
-/** Scales the canvas by the largest whole number that still fits the stage. */
-function resize(): void {
-  const pad = 16;
-  const scale = Math.max(
-    1,
-    Math.floor(Math.min((stage.clientWidth - pad) / SCREEN, (stage.clientHeight - pad) / SCREEN)),
-  );
-  canvas.style.width = `${SCREEN * scale}px`;
-  canvas.style.height = `${SCREEN * scale}px`;
-}
+const BUTTONS: ReadonlyArray<readonly [number, string]> = [
+  [BTN_LEFT, 'left'],
+  [BTN_RIGHT, 'right'],
+  [BTN_UP, 'up'],
+  [BTN_DOWN, 'down'],
+  [BTN_JUMP, 'jump'],
+  [BTN_DASH, 'dash'],
+];
 
 async function boot(): Promise<void> {
   const assets = await loadCartAssets();
+  const gfx = new Gfx(assets);
+  const { ctx } = createDisplay(canvas, stage);
+  const input = new Input();
+  input.attach(window);
+  const rng = new Rng(1);
 
-  const step = (delta: number): void => {
-    room = (room + delta + ROOMS_X * ROOMS_Y) % (ROOMS_X * ROOMS_Y);
-    view = 'room';
-    render(assets);
-  };
+  let page: Page = 'map';
+  let frames = 0;
+  let shake = 0;
+  let shakeX = 0;
+  let shakeY = 0;
+  const log: string[] = [];
+
+  // Hair chain for the palette page: five blobs that trail the sprite.
+  const hair = Array.from({ length: 5 }, (_, i) => ({
+    x: 64,
+    y: 64,
+    size: Math.max(1, Math.min(2, 3 - i)),
+  }));
+  let heroX = 60;
+  let heroY = 60;
+  let heroFlip = false;
+  let djump = 1;
 
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowRight') step(1);
-    else if (e.key === 'ArrowLeft') step(-1);
-    else if (e.key.toLowerCase() === 's') {
-      view = view === 'sheet' ? 'room' : 'sheet';
-      render(assets);
-    } else return;
-    e.preventDefault();
+    const n = Number.parseInt(e.key, 10);
+    if (Number.isInteger(n) && n >= 1 && n <= PAGES.length) {
+      page = PAGES[n - 1];
+      log.length = 0;
+      e.preventDefault();
+    }
   });
-  canvas.addEventListener('click', () => step(1));
 
-  const onResize = (): void => {
-    resize();
-    render(assets);
-  };
-  window.addEventListener('resize', onResize);
-  onResize();
+  function update(): void {
+    input.update();
+    frames++;
+
+    for (const [button, name] of BUTTONS) {
+      if (input.btnp(button)) {
+        log.push(`${frames} ${name} @${input.heldFrames(button)}`);
+      }
+    }
+    while (log.length > 8) log.shift();
+
+    const dx = (input.btn(BTN_RIGHT) ? 1 : 0) - (input.btn(BTN_LEFT) ? 1 : 0);
+    const dy = (input.btn(BTN_DOWN) ? 1 : 0) - (input.btn(BTN_UP) ? 1 : 0);
+    if (dx !== 0) heroFlip = dx < 0;
+    heroX = mid(0, heroX + dx * 2, SCREEN_W - 8);
+    heroY = mid(10, heroY + dy * 2, SCREEN_W - 20);
+    if (input.btnp(BTN_JUMP)) djump = (djump + 1) % 3;
+    if (input.btnp(BTN_DASH)) shake = 8;
+
+    // port of: draw_hair - each blob eases towards the one in front of it.
+    let lastX = heroX + 4 - (heroFlip ? -1 : 1) * 2;
+    let lastY = heroY + (input.btn(BTN_DOWN) ? 4 : 3);
+    for (const h of hair) {
+      h.x += (lastX - h.x) / 1.5;
+      h.y += (lastY + 0.5 - h.y) / 1.5;
+      lastX = h.x;
+      lastY = h.y;
+    }
+
+    // The cart shakes the screen by nudging the camera; same idea here.
+    if (shake > 0) {
+      shake--;
+      shakeX = -2 + rng.rnd(5);
+      shakeY = -2 + rng.rnd(5);
+    } else {
+      shakeX = 0;
+      shakeY = 0;
+    }
+  }
+
+  function render(): void {
+    const state: SceneState = {
+      page,
+      frames,
+      shakeX,
+      shakeY,
+      hair,
+      heroX,
+      heroY,
+      heroFlip,
+      djump,
+      bits: input.btnBits(),
+      log,
+      buttons: BUTTONS.map(([button, name]) => ({
+        name,
+        down: input.btn(button),
+        heldFrames: input.heldFrames(button),
+        pressed: input.btnp(button),
+      })),
+    };
+
+    drawScene(gfx, state);
+    gfx.present(ctx);
+
+    hud.innerHTML =
+      `<b>${PAGES.indexOf(page) + 1}. ${page}</b>   ` +
+      PAGES.map((p, i) => (p === page ? `[${i + 1}]` : `${i + 1}`)).join(' ') +
+      `\narrows + Z/C jump + X/V dash · ${TICK_HZ} Hz · tick ${frames}`;
+  }
+
+  startLoop({ update, render });
 }
 
 boot().catch((err: unknown) => {
