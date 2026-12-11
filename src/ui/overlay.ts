@@ -8,19 +8,34 @@
  */
 
 import { PICO8_PALETTE } from '../engine/palette.ts';
-import { ghostColour, GHOST_COLOURS, normaliseColourIndex } from '../ghosts/render.ts';
+import { ghostColour } from '../ghosts/render.ts';
 import { MAX_NAME_LENGTH } from '../net/protocol.ts';
 import type { PeerView } from '../net/session.ts';
 import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
+import { bestRun, formatAltitude, formatDuration, formatWhen, type RunRecord } from './runs.ts';
 
-export type ScreenName = 'title' | 'connecting' | 'playing' | 'error';
+export type ScreenName = 'title' | 'connecting' | 'solo' | 'playing' | 'error';
+
+/**
+ * How far into the "play with friends" choice the title screen is. Asking for
+ * a name or a room code before someone has said they want to play together is
+ * noise, and the code is pure noise for hosting - a host is given one.
+ */
+type TitleStep = 'choose' | 'host' | 'join';
+
+/** The screens where the game itself is running and taking input. */
+function isInGame(screen: ScreenName): boolean {
+  return screen === 'solo' || screen === 'playing';
+}
 export type TransportMode = 'trystero' | 'broadcast';
 
 export interface OverlayCallbacks {
-  onHost(name: string, colour: number, mode: TransportMode): void;
-  onJoin(code: string, name: string, colour: number, mode: TransportMode): void;
+  onSolo(): void;
+  onHost(name: string): void;
+  onJoin(code: string, name: string): void;
   onLeave(): void;
-  onIdentityChange(name: string, colour: number): void;
+  onNameChange(name: string): void;
+  onClearRuns(): void;
 }
 
 function hex(colourIndex: number): string {
@@ -39,10 +54,8 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-function controlsText(muted: boolean): string {
-  const sound = muted ? 'M sound on' : 'M mute';
-  return `arrows move · Z/C jump · X/V dash · G ghosts · T names · ${sound}`;
-}
+/** How many recent runs the title screen lists. */
+const RUNS_SHOWN = 5;
 
 function button(className: string, text: string, onClick: () => void): HTMLButtonElement {
   const node = el('button', className, text);
@@ -59,20 +72,24 @@ export class Overlay {
 
   private readonly nameInput = el('input', 'field');
   private readonly codeInput = el('input', 'field code');
-  private readonly swatches = el('div', 'swatches');
-  private readonly modes = el('div', 'modes');
   private readonly joinHint = el('p', 'hint');
+  private readonly chooseRow = el('div', 'row actions');
+  private readonly nameRow = el('label', 'row');
+  private readonly codeRow = el('label', 'row');
+  private readonly actionsRow = el('div', 'row actions');
+  private readonly confirmButton = button('primary', 'join room', () => this.confirmTogether());
+  private readonly runsView = el('div', 'runs');
   private readonly connectingText = el('p', 'big');
   private readonly errorText = el('p', 'big');
 
   private readonly roster = el('div', 'roster');
   private readonly roomLine = el('div', 'roomline');
   private readonly noticeLine = el('div', 'notice');
-  private readonly controlsLine = el('div', 'controls', controlsText(false));
+  private readonly controlsLine = el('div', 'controls');
 
-  private colour = 0;
-  private mode: TransportMode = 'trystero';
   private screen: ScreenName = 'title';
+  private titleStep: TitleStep = 'choose';
+  private muted = false;
 
   constructor(
     private readonly host: HTMLElement,
@@ -92,104 +109,89 @@ export class Overlay {
 
   // -- construction --------------------------------------------------------
 
+  /**
+   * Playing alone needs nothing but the button, so it sits at the top on its
+   * own. Below the rule, nothing is asked for until someone has chosen to host
+   * or to join - and then only what that choice actually needs.
+   */
   private buildTitle(): void {
     const heading = el('h1', 'logo', 'celeste online');
-    const sub = el('p', 'hint', 'race your friends through the mountain');
+    const sub = el('p', 'hint', 'climb the mountain, alone or together');
+
+    const soloButton = button('primary', 'play solo', () => {
+      this.callbacks.onSolo();
+    });
+
+    const rule = el('div', 'rule', 'play with friends');
+
+    this.chooseRow.append(
+      button('', 'host a room', () => this.setTitleStep('host')),
+      button('', 'join a room', () => this.setTitleStep('join')),
+    );
 
     this.nameInput.type = 'text';
     this.nameInput.maxLength = MAX_NAME_LENGTH;
     this.nameInput.placeholder = 'your name';
     this.nameInput.setAttribute('aria-label', 'your name');
-    this.nameInput.addEventListener('input', () => this.emitIdentity());
-
-    const nameRow = el('label', 'row');
-    nameRow.append(el('span', 'label', 'name'), this.nameInput);
-
-    const colourRow = el('div', 'row');
-    colourRow.append(el('span', 'label', 'colour'), this.swatches);
-    this.buildSwatches();
-
-    const modeRow = el('div', 'row');
-    modeRow.append(el('span', 'label', 'network'), this.modes);
-    this.buildModes();
-
-    const hostButton = button('primary', 'host a room', () => {
-      this.callbacks.onHost(this.name, this.colour, this.mode);
+    this.nameInput.addEventListener('input', () => this.callbacks.onNameChange(this.name));
+    this.nameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') this.confirmTogether();
     });
+    this.nameRow.append(el('span', 'label', 'name'), this.nameInput);
 
     this.codeInput.type = 'text';
     this.codeInput.maxLength = CODE_LENGTH;
-    this.codeInput.placeholder = 'code';
+    this.codeInput.placeholder = 'room code';
     this.codeInput.setAttribute('aria-label', 'room code');
     this.codeInput.addEventListener('input', () => {
       this.codeInput.value = this.codeInput.value.toUpperCase();
       this.joinHint.textContent = '';
     });
     this.codeInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') this.tryJoin();
+      if (e.key === 'Enter') this.confirmTogether();
     });
+    this.codeRow.append(el('span', 'label', 'code'), this.codeInput);
 
-    const joinRow = el('div', 'row join');
-    joinRow.append(
-      this.codeInput,
-      button('', 'join', () => this.tryJoin()),
+    this.actionsRow.append(
+      this.confirmButton,
+      button('', 'back', () => this.setTitleStep('choose')),
     );
 
     this.titleView.append(
       heading,
       sub,
-      nameRow,
-      colourRow,
-      modeRow,
-      hostButton,
-      joinRow,
+      soloButton,
+      rule,
+      this.chooseRow,
+      this.codeRow,
+      this.nameRow,
+      this.actionsRow,
       this.joinHint,
+      this.runsView,
     );
+
+    this.setTitleStep('choose');
   }
 
-  private buildModes(): void {
-    const entries: { id: TransportMode; label: string; title: string }[] = [
-      { id: 'trystero', label: 'online (p2p)', title: 'WebRTC via public Nostr relays' },
-      { id: 'broadcast', label: 'local tabs', title: 'Offline multi-tab via BroadcastChannel' },
-    ];
-    for (const entry of entries) {
-      const btn = button('mode', entry.label, () => {
-        this.mode = entry.id;
-        this.refreshModes();
-      });
-      btn.dataset.mode = entry.id;
-      btn.title = entry.title;
-      this.modes.append(btn);
-    }
-    this.refreshModes();
+  /** Shows only the fields the chosen way of playing together needs. */
+  private setTitleStep(step: TitleStep): void {
+    this.titleStep = step;
+    const choosing = step === 'choose';
+
+    this.chooseRow.classList.toggle('hidden', !choosing);
+    this.codeRow.classList.toggle('hidden', step !== 'join');
+    this.nameRow.classList.toggle('hidden', choosing);
+    this.actionsRow.classList.toggle('hidden', choosing);
+    this.confirmButton.textContent = step === 'host' ? 'create room' : 'join room';
+    this.joinHint.textContent = '';
+
+    if (step === 'join') this.codeInput.focus();
+    else if (step === 'host') this.nameInput.focus();
   }
 
-  private refreshModes(): void {
-    for (const child of this.modes.children) {
-      const btn = child as HTMLButtonElement;
-      btn.classList.toggle('chosen', btn.dataset.mode === this.mode);
-    }
-  }
-
-  private buildSwatches(): void {
-    GHOST_COLOURS.forEach((_, index) => {
-      const btn = button('swatch', '', () => {
-        this.colour = index;
-        this.refreshSwatches();
-        this.emitIdentity();
-      });
-      btn.style.background = hex(index);
-      btn.title = `colour ${index + 1}`;
-      btn.setAttribute('aria-label', `colour ${index + 1}`);
-      this.swatches.append(btn);
-    });
-    this.refreshSwatches();
-  }
-
-  private refreshSwatches(): void {
-    [...this.swatches.children].forEach((child, index) => {
-      child.classList.toggle('chosen', index === this.colour);
-    });
+  private confirmTogether(): void {
+    if (this.titleStep === 'host') this.callbacks.onHost(this.name);
+    else if (this.titleStep === 'join') this.tryJoin();
   }
 
   private buildConnecting(): void {
@@ -216,11 +218,7 @@ export class Overlay {
       return;
     }
     this.joinHint.textContent = '';
-    this.callbacks.onJoin(code, this.name, this.colour, this.mode);
-  }
-
-  private emitIdentity(): void {
-    this.callbacks.onIdentityChange(this.name, this.colour);
+    this.callbacks.onJoin(code, this.name);
   }
 
   // -- state ---------------------------------------------------------------
@@ -229,25 +227,70 @@ export class Overlay {
     return this.nameInput.value.trim();
   }
 
-  setIdentity(name: string, colour: number): void {
+  setName(name: string): void {
     this.nameInput.value = name;
-    this.colour = normaliseColourIndex(colour);
-    this.refreshSwatches();
   }
 
-  /** Prefills the code from a shared link, so joining is one click. */
+  /**
+   * Prefills the code from a shared link and opens the join step, so arriving
+   * by link is one click. Without the step change the code would sit in a
+   * field that is still hidden behind "join a room".
+   */
   setCode(code: string): void {
     this.codeInput.value = code;
+    if (this.screen === 'title') this.setTitleStep('join');
   }
 
-  setMode(mode: TransportMode): void {
-    this.mode = mode;
-    this.refreshModes();
+  /**
+   * Draws the solo run history. Only the most recent few are listed - the
+   * point is to see progress at a glance, not to scroll a log.
+   */
+  setRuns(runs: readonly RunRecord[]): void {
+    this.runsView.replaceChildren();
+    this.runsView.classList.toggle('hidden', runs.length === 0);
+    if (runs.length === 0) return;
+
+    const head = el('div', 'runs-head');
+    head.append(
+      el('span', '', `your runs (${runs.length})`),
+      button('tiny', 'clear', () => this.callbacks.onClearRuns()),
+    );
+    this.runsView.append(head);
+
+    const addRow = (run: RunRecord, className: string, when: string): void => {
+      const row = el('div', className);
+      row.append(
+        el('span', 'run-alt', formatAltitude(run.level, run.completed)),
+        el('span', 'run-time', formatDuration(run.seconds)),
+        el('span', 'run-stat', `${run.deaths}✝`),
+        el('span', 'run-stat', `${run.berries}✦`),
+        el('span', 'run-when', when),
+      );
+      this.runsView.append(row);
+    };
+
+    const best = bestRun(runs);
+    if (best) addRow(best, 'run best', 'best');
+    for (const run of runs.slice(0, RUNS_SHOWN)) {
+      addRow(run, 'run', formatWhen(run.startedAt));
+    }
+    if (runs.length > RUNS_SHOWN) {
+      this.runsView.append(el('div', 'runs-more', `+${runs.length - RUNS_SHOWN} older`));
+    }
   }
 
   /** Reflects the mute state in the footer's controls hint. */
   setMuted(muted: boolean): void {
-    this.controlsLine.textContent = controlsText(muted);
+    this.muted = muted;
+    this.refreshControls();
+  }
+
+  /** The ghost keys only do something when there are other players. */
+  private refreshControls(): void {
+    const keys = ['arrows move', 'Z/C jump', 'X/V dash'];
+    if (this.screen === 'playing') keys.push('G ghosts', 'T names');
+    keys.push(this.muted ? 'M sound on' : 'M mute');
+    this.controlsLine.textContent = keys.join(' · ');
   }
 
   /** Shows or clears a non-fatal notice in the footer while playing. */
@@ -258,14 +301,18 @@ export class Overlay {
 
   show(screen: ScreenName, detail = ''): void {
     this.screen = screen;
-    this.panel.classList.toggle('hidden', screen === 'playing');
+    const inGame = isInGame(screen);
+
+    this.panel.classList.toggle('hidden', inGame);
     this.titleView.classList.toggle('hidden', screen !== 'title');
     this.connectingView.classList.toggle('hidden', screen !== 'connecting');
     this.errorView.classList.toggle('hidden', screen !== 'error');
-    this.controlsLine.classList.toggle('hidden', screen !== 'playing');
+    this.controlsLine.classList.toggle('hidden', !inGame);
+    this.refreshControls();
+    if (screen === 'title') this.setTitleStep('choose');
     if (screen === 'connecting') this.connectingText.textContent = detail || 'connecting...';
     if (screen === 'error') this.errorText.textContent = detail;
-    if (screen !== 'playing') {
+    if (!inGame) {
       this.roomLine.replaceChildren();
       this.roster.replaceChildren();
       this.setNotice('');
@@ -274,6 +321,19 @@ export class Overlay {
 
   get current(): ScreenName {
     return this.screen;
+  }
+
+  /** Whether the game is running and should be taking input. */
+  get inGame(): boolean {
+    return isInGame(this.screen);
+  }
+
+  /** The footer bar for a single-player run. */
+  setSolo(): void {
+    this.roomLine.replaceChildren(
+      el('span', 'tag', 'solo'),
+      button('tiny', 'leave', () => this.callbacks.onLeave()),
+    );
   }
 
   /** The room code line, with a share link people can copy. */
@@ -344,8 +404,19 @@ export function roomCodeFromHash(hash: string = location.hash): string | null {
   }
 }
 
-/** Reads `?transport=local` / `?transport=broadcast` from the query string. */
-export function transportModeFromSearch(search: string = location.search): TransportMode {
+/**
+ * Reads `?transport=local` / `?transport=broadcast` from the query string.
+ *
+ * The BroadcastChannel transport only exists so that several tabs on one
+ * machine can see each other while developing; there is no reason to play that
+ * way. So it is not offered in the UI, and `allowLocal` keeps it out of
+ * production builds entirely.
+ */
+export function transportModeFromSearch(
+  search: string = location.search,
+  allowLocal: boolean = import.meta.env.DEV,
+): TransportMode {
+  if (!allowLocal) return 'trystero';
   const params = new URLSearchParams(search);
   const raw = params.get('transport')?.toLowerCase();
   if (raw === 'local' || raw === 'broadcast' || params.has('local')) return 'broadcast';

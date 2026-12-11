@@ -5,7 +5,23 @@ One player hosts a room, friends join with a room code, and everyone races
 through the same rooms. Other players appear as non-colliding ghosts.
 
 See [PLAN.md](PLAN.md) for the roadmap. **Status: Phase 4** — transport and
-lobby (live P2P and local multi-tab ghosts) — plus **Phase 7** audio.
+lobby (live P2P ghosts) — plus **Phase 7** audio, single-player, and a local
+run history.
+
+## Playing
+
+**Play solo** runs the mountain on its own — no network, no room code. A
+climb gauge beside the screen shows how high you are against the summit, with
+a marker for your best ever, and finished or abandoned runs are kept in
+`localStorage` so you can see your progress on the title screen: height,
+time, deaths and berries. Nothing leaves your machine, and **clear** forgets
+it all.
+
+**Host a room** / **join** is the peer-to-peer racing mode, where everyone
+else shows up as a non-colliding ghost.
+
+Controls: arrows move, Z/C jump, X/V dash, M mutes. While racing, G hides the
+ghosts and T hides their name tags.
 
 ## Running locally
 
@@ -23,6 +39,16 @@ Regenerating the assets needs the original cart, which is not redistributed here
 
 `reference/` is read-only source material and is git-ignored: it is never
 shipped and never imported at runtime.
+
+### Testing multiplayer on one machine
+
+`npm run dev` and open `http://localhost:5173/?transport=local` in two tabs.
+That swaps the WebRTC transport for a `BroadcastChannel` one so the tabs can
+see each other with no network at all. It exists purely for development and is
+not offered in the UI: the query string is only honoured when
+`import.meta.env.DEV` is set, so in a production build the switch is hard-closed
+and a crafted link cannot reach it. (The transport itself is still bundled; it
+is unreachable, not tree-shaken.)
 
 ## Sound
 

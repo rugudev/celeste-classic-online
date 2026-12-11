@@ -13,7 +13,11 @@ const KEY = 'celeste-online.settings';
 
 export interface Settings {
   name: string;
-  /** Index into GHOST_COLOURS. */
+  /**
+   * Index into GHOST_COLOURS. Assigned rather than chosen: a player never sees
+   * their own ghost, so picking a colour is a decision with no feedback. It is
+   * remembered so that you look the same to your friends each time.
+   */
   colour: number;
   muted: boolean;
 }
@@ -38,7 +42,7 @@ export function loadSettings(): Settings {
     colour:
       typeof colour === 'number' && colour >= 0 && colour < GHOST_COLOURS.length
         ? Math.floor(colour)
-        : DEFAULTS.colour,
+        : suggestColour(),
     muted: typeof muted === 'boolean' ? muted : DEFAULTS.muted,
   };
 }
@@ -49,6 +53,14 @@ export function saveSettings(settings: Settings): void {
   } catch {
     // Not worth telling anyone about: they just get asked again next time.
   }
+}
+
+/**
+ * A colour for a new player. Random so that two friends starting fresh are
+ * unlikely to turn up as the same ghost; the host does not coordinate these.
+ */
+export function suggestColour(): number {
+  return Math.floor(Math.random() * GHOST_COLOURS.length);
 }
 
 /** A friendly default so nobody has to think of a name to start playing. */

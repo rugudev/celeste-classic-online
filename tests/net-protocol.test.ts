@@ -101,10 +101,18 @@ describe('room codes', () => {
   });
 
   it('reads transport mode from the URL query string', () => {
-    expect(transportModeFromSearch('')).toBe('trystero');
-    expect(transportModeFromSearch('?transport=trystero')).toBe('trystero');
-    expect(transportModeFromSearch('?transport=local')).toBe('broadcast');
-    expect(transportModeFromSearch('?transport=broadcast')).toBe('broadcast');
-    expect(transportModeFromSearch('?local')).toBe('broadcast');
+    expect(transportModeFromSearch('', true)).toBe('trystero');
+    expect(transportModeFromSearch('?transport=trystero', true)).toBe('trystero');
+    expect(transportModeFromSearch('?transport=local', true)).toBe('broadcast');
+    expect(transportModeFromSearch('?transport=broadcast', true)).toBe('broadcast');
+    expect(transportModeFromSearch('?local', true)).toBe('broadcast');
+  });
+
+  it('refuses the local transport when it is not allowed', () => {
+    // Production builds pass allowLocal=false, so a crafted link cannot put a
+    // player on the dev-only BroadcastChannel transport.
+    expect(transportModeFromSearch('?transport=local', false)).toBe('trystero');
+    expect(transportModeFromSearch('?transport=broadcast', false)).toBe('trystero');
+    expect(transportModeFromSearch('?local', false)).toBe('trystero');
   });
 });

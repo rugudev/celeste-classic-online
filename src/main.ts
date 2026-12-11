@@ -11,6 +11,7 @@ import { Pico8Audio } from './engine/audio.ts';
 import { Gfx, createDisplay } from './engine/gfx.ts';
 import { Input, isEditableTarget } from './engine/input.ts';
 import { startLoop } from './engine/loop.ts';
+import { SUMMIT_LEVEL } from './game/constants.ts';
 import { CART_TYPES } from './game/objects/index.ts';
 import { NO_INPUT } from './game/types.ts';
 import { World } from './game/world.ts';
@@ -25,6 +26,8 @@ import {
   transportModeFromSearch,
   type TransportMode,
 } from './ui/overlay.ts';
+import { HeightBar } from './ui/height-bar.ts';
+import { bestLevel, clearRuns, loadRuns, saveRun } from './ui/runs.ts';
 import { loadSettings, saveSettings, suggestName } from './ui/settings.ts';
 
 function requireEl<T extends Element>(selector: string): T {
@@ -70,11 +73,14 @@ async function boot(): Promise<void> {
   const input = new Input();
   input.attach(window);
 
+  // Decided once at boot: players are never offered the local-tabs transport.
+  const transportMode = transportModeFromSearch();
+
   const settings = loadSettings();
-  if (!settings.name) {
-    settings.name = suggestName();
-    saveSettings(settings);
-  }
+  if (!settings.name) settings.name = suggestName();
+  // Write back unconditionally: `loadSettings` fills in anything missing - the
+  // auto-assigned colour in particular - and it should stay put from now on.
+  saveSettings(settings);
 
   const audio = new Pico8Audio(assets.audio, { muted: settings.muted });
   // Browsers block audio until the page has been interacted with.
@@ -88,6 +94,12 @@ async function boot(): Promise<void> {
   let tickCount = 0;
   let showGhosts = true;
   let showNames = true;
+
+  /** The solo run in progress, if any. Null in multiplayer and on the title. */
+  let soloRun: { startedAt: number; maxLevel: number } | null = null;
+
+  const heightBar = new HeightBar(stage);
+  let bestEverLevel = bestLevel(loadRuns());
 
   function tearDownSession(): void {
     attemptId++;
@@ -103,7 +115,37 @@ async function boot(): Promise<void> {
     if (oldTransport) void oldTransport.leave();
   }
 
+  /**
+   * Files the run in progress. Called when the summit is reached and again on
+   * the way out, whichever comes first; the second call is a no-op because
+   * `soloRun` is cleared here.
+   */
+  function finishSoloRun(): void {
+    const run = soloRun;
+    if (!run) return;
+    soloRun = null;
+
+    const completed = world.levelIndex() === SUMMIT_LEVEL;
+    const level = completed ? SUMMIT_LEVEL : run.maxLevel;
+    const seconds = world.minutes * 60 + world.seconds;
+
+    // Quitting straight back out is not a run worth remembering.
+    if (!completed && level === 0 && world.deaths === 0 && seconds === 0) return;
+
+    const runs = saveRun({
+      startedAt: run.startedAt,
+      seconds,
+      deaths: world.deaths,
+      berries: world.fruitCount(),
+      level,
+      completed,
+    });
+    bestEverLevel = bestLevel(runs);
+    overlay.setRuns(runs);
+  }
+
   function failToError(message: string): void {
+    finishSoloRun();
     tearDownSession();
     updateUrlHash(null);
     input.reset();
@@ -112,11 +154,26 @@ async function boot(): Promise<void> {
   }
 
   function leaveToTitle(): void {
+    finishSoloRun();
     tearDownSession();
     updateUrlHash(null);
     input.reset();
     world.titleScreen();
     overlay.show('title');
+  }
+
+  function startSolo(): void {
+    tearDownSession();
+    updateUrlHash(null);
+
+    world = makeWorld(assets, audio);
+    world.beginGame();
+    tickCount = 0;
+    input.reset();
+    soloRun = { startedAt: Date.now(), maxLevel: 0 };
+
+    overlay.show('solo');
+    overlay.setSolo();
   }
 
   async function enterRoom(
@@ -131,9 +188,8 @@ async function boot(): Promise<void> {
 
     const name = rawName.trim() || suggestName();
     settings.name = name;
-    settings.colour = colour;
     saveSettings(settings);
-    overlay.setIdentity(name, colour);
+    overlay.setName(name);
 
     overlay.show('connecting', isHost ? `creating room ${code}...` : `joining room ${code}...`);
 
@@ -192,6 +248,7 @@ async function boot(): Promise<void> {
     world.beginGame();
     tickCount = 0;
     input.reset();
+    soloRun = null;
 
     nextSession.start();
     updateUrlHash(code);
@@ -201,24 +258,29 @@ async function boot(): Promise<void> {
   }
 
   const overlay = new Overlay(stage, hud, {
-    onHost: (name, colour, mode) => {
-      void enterRoom(makeRoomCode(), name, colour, mode, true);
+    onSolo: () => startSolo(),
+    onHost: (name) => {
+      void enterRoom(makeRoomCode(), name, settings.colour, transportMode, true);
     },
-    onJoin: (code, name, colour, mode) => {
-      void enterRoom(code, name, colour, mode, false);
+    onJoin: (code, name) => {
+      void enterRoom(code, name, settings.colour, transportMode, false);
     },
     onLeave: () => leaveToTitle(),
-    onIdentityChange: (name, colour) => {
+    onClearRuns: () => {
+      clearRuns();
+      bestEverLevel = 0;
+      overlay.setRuns([]);
+    },
+    onNameChange: (name) => {
       settings.name = name;
-      settings.colour = colour;
       saveSettings(settings);
-      session?.setIdentity(name, colour);
+      session?.setIdentity(name, settings.colour);
     },
   });
 
-  overlay.setIdentity(settings.name, settings.colour);
-  overlay.setMode(transportModeFromSearch());
+  overlay.setName(settings.name);
   overlay.setMuted(audio.muted);
+  overlay.setRuns(loadRuns());
 
   const initialCode = roomCodeFromHash();
   if (initialCode) overlay.setCode(initialCode);
@@ -248,7 +310,7 @@ async function boot(): Promise<void> {
       return;
     }
 
-    if (overlay.current !== 'playing') return;
+    if (!overlay.inGame) return;
 
     if (key === 'g') {
       showGhosts = !showGhosts;
@@ -262,11 +324,19 @@ async function boot(): Promise<void> {
 
   startLoop({
     update: () => {
-      if (overlay.current === 'playing') {
+      if (overlay.inGame) {
         input.update();
         world.update(input);
         session?.tick(world, tickCount);
         tickCount++;
+
+        if (soloRun) {
+          const level = world.levelIndex();
+          // Level 31 is the cart's own title screen, which is not progress.
+          if (level <= SUMMIT_LEVEL) soloRun.maxLevel = Math.max(soloRun.maxLevel, level);
+          // The cart's clock stops at the summit, so file the run on arrival.
+          if (level === SUMMIT_LEVEL) finishSoloRun();
+        }
       } else {
         world.update(NO_INPUT);
       }
@@ -276,8 +346,11 @@ async function boot(): Promise<void> {
       const now = performance.now();
       session?.sample(now);
 
+      heightBar.setVisible(overlay.inGame);
+      if (overlay.inGame) heightBar.set(world.levelIndex(), bestEverLevel);
+
       world.draw(gfx);
-      if (overlay.current === 'playing' && !world.isFrozen && showGhosts && session) {
+      if (overlay.inGame && !world.isFrozen && showGhosts && session) {
         drawGhosts(gfx, session.visibleGhosts(), world.levelIndex(), { showName: showNames });
       }
       gfx.present(ctx);
