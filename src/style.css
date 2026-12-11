@@ -19,6 +19,7 @@ html,
 body {
   margin: 0;
   height: 100%;
+  height: 100dvh;
   background: var(--bg);
   color: var(--fg);
   font:
@@ -27,6 +28,7 @@ body {
     Menlo,
     monospace;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 body {
@@ -43,7 +45,8 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 6px
+    max(12px, env(safe-area-inset-left));
   border-bottom: 1px solid rgba(58, 63, 88, 0.45);
 }
 
@@ -54,6 +57,21 @@ body {
 /* A touch bigger than a footer tag: it is the only thing up here to hit. */
 #topbar button {
   padding: 4px 10px;
+}
+
+.topbar-toggles {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+body:not(.touch-mode) .topbar-toggles {
+  display: none;
+}
+
+.topbar-toggles button.off {
+  opacity: 0.45;
 }
 
 #stage {
@@ -69,6 +87,9 @@ body {
   /* Nearest-neighbour upscaling: PICO-8 pixels must stay square and hard-edged. */
   image-rendering: pixelated;
   background: #000;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .hidden {
@@ -88,6 +109,8 @@ body {
 
 .screen {
   width: min(340px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
   padding: 20px;
   background: var(--panel);
   border: 2px solid var(--border);
@@ -192,6 +215,7 @@ button {
   border: 1px solid var(--border);
   border-radius: 3px;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 button:hover {
@@ -456,6 +480,14 @@ button.tiny {
   gap: 2px;
 }
 
+.kgroup.clickable {
+  cursor: pointer;
+}
+
+body.touch-mode .controls {
+  display: none;
+}
+
 /* Dimmed while the thing this key switches is off. */
 .kgroup.off {
   opacity: 0.4;
@@ -520,4 +552,204 @@ button.tiny {
  */
 .slot {
   display: contents;
+}
+
+/* -- touch controls ------------------------------------------------------- */
+
+body.touch-mode .field {
+  /* 16px stops iOS Safari from auto-zooming the page when focusing an input. */
+  font-size: 16px;
+}
+
+#touch {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 176px;
+  padding: 14px max(22px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom))
+    max(22px, env(safe-area-inset-left));
+  border-top: 1px solid rgba(58, 63, 88, 0.45);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+#touch * {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tc-zone {
+  display: grid;
+  place-items: center;
+  padding: 6px;
+}
+
+.tc-dpad {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  background: rgba(29, 32, 48, 0.65);
+  border: 2px solid var(--border);
+}
+
+.tc-arm {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  color: var(--muted);
+  transition: color 60ms ease;
+}
+
+.tc-arm.active {
+  color: var(--accent);
+  background: rgba(255, 0, 77, 0.16);
+}
+
+.tc-up {
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.tc-down {
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.tc-left {
+  left: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.tc-right {
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.tc-nub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid var(--border);
+  transition: transform 40ms ease-out;
+}
+
+.tc-nub.active {
+  border-color: var(--accent);
+  background: rgba(255, 0, 77, 0.35);
+}
+
+.tc-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  padding-top: 22px;
+}
+
+.tc-btn {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  border: 2px solid var(--border);
+  color: var(--fg);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: lowercase;
+}
+
+.tc-dash {
+  transform: translateY(-22px);
+}
+
+.tc-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* Landscape phones: keep the canvas full-height and flank it with the pads. */
+@media (orientation: landscape) and (max-height: 540px) {
+  body.touch-mode #topbar {
+    padding-top: max(4px, env(safe-area-inset-top));
+    padding-bottom: 4px;
+  }
+
+  body.touch-mode #hud {
+    padding: 4px 12px;
+    gap: 4px;
+  }
+
+  body.touch-mode .heightbar {
+    display: none;
+  }
+
+  #touch {
+    position: fixed;
+    top: 40px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    min-height: 0;
+    padding: 0;
+    border-top: 0;
+    align-items: flex-end;
+    pointer-events: none;
+  }
+
+  #touch .tc-zone {
+    pointer-events: auto;
+    padding: 12px 16px max(14px, env(safe-area-inset-bottom));
+  }
+
+  #touch .tc-zone-left {
+    padding-left: max(18px, env(safe-area-inset-left));
+  }
+
+  #touch .tc-zone-right {
+    padding-right: max(18px, env(safe-area-inset-right));
+  }
+
+  .tc-dpad {
+    width: 116px;
+    height: 116px;
+  }
+
+  .tc-arm {
+    width: 34px;
+    height: 34px;
+  }
+
+  .tc-btn {
+    width: 60px;
+    height: 60px;
+  }
+
+  .tc-actions {
+    gap: 12px;
+    padding-top: 18px;
+  }
+
+  .tc-dash {
+    transform: translateY(-18px);
+  }
 }

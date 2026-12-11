@@ -53,6 +53,9 @@ export interface OverlayCallbacks {
   onLeave(): void;
   onNameChange(name: string): void;
   onClearRuns(): void;
+  onToggleMute(): void;
+  onToggleGhosts(): void;
+  onToggleNames(): void;
 }
 
 /**
@@ -136,6 +139,11 @@ export class Overlay {
    * behind the room code and the player list.
    */
   private readonly leaveButton = button('tiny', 'leave', () => this.callbacks.onLeave());
+  /** Tappable audio/ghost toggles for touch devices, where there is no keyboard. */
+  private readonly topbarToggles = el('div', 'topbar-toggles');
+  private readonly muteButton = button('tiny', 'sound', () => this.callbacks.onToggleMute());
+  private readonly ghostsButton = button('tiny', 'ghosts', () => this.callbacks.onToggleGhosts());
+  private readonly namesButton = button('tiny', 'names', () => this.callbacks.onToggleNames());
   private readonly noticeLine = el('div', 'notice');
   private readonly controlsLine = el('div', 'controls');
   /** Keycaps by the button they stand for, for the held-key highlight. */
@@ -148,6 +156,9 @@ export class Overlay {
   /** The room the error screen's "try again" would rejoin, if any. */
   private retryCode: string | null = null;
   private muted = false;
+  private showGhosts = true;
+  private showNames = true;
+  private touchMode = false;
   /** Last button bitmask drawn; -1 so the first call always paints. */
   private heldBits = -1;
 
@@ -162,6 +173,7 @@ export class Overlay {
     this.buildConnecting();
     this.buildError();
     this.buildControls();
+    this.topbarToggles.append(this.ghostsButton, this.namesButton, this.muteButton);
 
     this.panel.append(this.titleView, this.inviteView, this.connectingView, this.errorView);
     this.host.append(this.panel);
@@ -413,9 +425,14 @@ export class Overlay {
       label: string,
       aria: string,
       keys: readonly { cap: SVGSVGElement; button?: number }[],
+      onClick?: () => void,
     ): HTMLElement => {
-      const root = el('span', 'kgroup');
+      const root = el('span', onClick ? 'kgroup clickable' : 'kgroup');
       root.setAttribute('aria-label', aria);
+      if (onClick) {
+        root.setAttribute('role', 'button');
+        root.addEventListener('click', onClick);
+      }
       for (const { cap, button: btn } of keys) {
         root.append(cap);
         if (btn === undefined) continue;
@@ -445,9 +462,15 @@ export class Overlay {
         { cap: letterKey('x'), button: BTN_DASH },
         { cap: letterKey('v'), button: BTN_DASH },
       ]),
-      group('ghosts', 'ghosts', 'G to show or hide other players', [{ cap: letterKey('g') }]),
-      group('names', 'names', 'T to show or hide their names', [{ cap: letterKey('t') }]),
-      group('sound', 'sound', 'M to mute or unmute', [{ cap: letterKey('m') }]),
+      group('ghosts', 'ghosts', 'G to show or hide other players', [{ cap: letterKey('g') }], () =>
+        this.callbacks.onToggleGhosts(),
+      ),
+      group('names', 'names', 'T to show or hide their names', [{ cap: letterKey('t') }], () =>
+        this.callbacks.onToggleNames(),
+      ),
+      group('sound', 'sound', 'M to mute or unmute', [{ cap: letterKey('m') }], () =>
+        this.callbacks.onToggleMute(),
+      ),
     );
   }
 
@@ -463,30 +486,62 @@ export class Overlay {
 
   /** Dims the ghost and name keys when what they switch is off. */
   setToggles(options: { ghosts: boolean; names: boolean }): void {
-    this.keyGroups.get('ghosts')?.classList.toggle('off', !options.ghosts);
-    this.keyGroups.get('names')?.classList.toggle('off', !options.names);
+    this.showGhosts = options.ghosts;
+    this.showNames = options.names;
+    this.refreshControls();
   }
 
-  /** Reflects the mute state in the footer's controls hint. */
+  /** Reflects the mute state in the footer's controls hint and touch topbar. */
   setMuted(muted: boolean): void {
     this.muted = muted;
     this.refreshControls();
   }
 
+  /** Switches the HUD between keyboard hints and touch-friendly topbar controls. */
+  setTouchMode(enabled: boolean): void {
+    if (enabled === this.touchMode) return;
+    this.touchMode = enabled;
+    document.body.classList.toggle('touch-mode', enabled);
+    this.refreshFooter();
+  }
+
   /** The ghost keys only do something when there are other players. */
   private refreshControls(): void {
+    const soundText = this.muted ? 'muted' : 'sound';
     this.keyGroups.get('sound')?.classList.toggle('off', this.muted);
-    if (this.soundLabel) this.soundLabel.textContent = this.muted ? 'muted' : 'sound';
+    if (this.soundLabel) this.soundLabel.textContent = soundText;
+    this.muteButton.textContent = soundText;
+    this.muteButton.classList.toggle('off', this.muted);
 
     const together = this.screen === 'playing';
     this.keyGroups.get('ghosts')?.classList.toggle('hidden', !together);
+    this.keyGroups.get('ghosts')?.classList.toggle('off', !this.showGhosts);
     this.keyGroups.get('names')?.classList.toggle('hidden', !together);
+    this.keyGroups.get('names')?.classList.toggle('off', !this.showNames);
+
+    this.ghostsButton.classList.toggle('hidden', !together);
+    this.ghostsButton.classList.toggle('off', !this.showGhosts);
+    this.namesButton.classList.toggle('hidden', !together);
+    this.namesButton.classList.toggle('off', !this.showNames);
+  }
+
+  /** Collapses the footer when nothing inside it is shown (e.g. solo on phone). */
+  private refreshFooter(): void {
+    const controlsVisible = !this.touchMode && !this.controlsLine.classList.contains('hidden');
+    const hasRoom = this.roomLine.childElementCount > 0;
+    const hasRoster = this.roster.childElementCount > 0;
+    const hasNotice = !this.noticeLine.classList.contains('hidden');
+    this.footer.classList.toggle(
+      'hidden',
+      !controlsVisible && !hasRoom && !hasRoster && !hasNotice,
+    );
   }
 
   /** Shows or clears a non-fatal notice in the footer while playing. */
   setNotice(text: string): void {
     this.noticeLine.textContent = text;
     this.noticeLine.classList.toggle('hidden', text.length === 0);
+    this.refreshFooter();
   }
 
   show(screen: ScreenName, detail = ''): void {
@@ -513,7 +568,7 @@ export class Overlay {
     }
     // Left empty rather than hidden when there is nowhere to leave to: an empty
     // bar collapses, so the title screens keep the height for the mountain.
-    this.topbar.replaceChildren(...(inGame ? [this.leaveButton] : []));
+    this.topbar.replaceChildren(...(inGame ? [this.leaveButton, this.topbarToggles] : []));
 
     if (screen === 'connecting') this.connectingText.textContent = detail || 'connecting...';
     if (!inGame) {
@@ -521,6 +576,7 @@ export class Overlay {
       this.roster.replaceChildren();
       this.setNotice('');
     }
+    this.refreshFooter();
   }
 
   /** Whether the game is running and should be taking input. */
@@ -567,6 +623,7 @@ export class Overlay {
     if (mode === 'broadcast') parts.push(el('span', 'tag', 'local'));
     parts.push(copy);
     this.roomLine.replaceChildren(...parts);
+    this.refreshFooter();
   }
 
   setRoster(players: readonly PeerView[]): void {
@@ -589,6 +646,7 @@ export class Overlay {
       return row;
     });
     this.roster.replaceChildren(...rows);
+    this.refreshFooter();
   }
 }
 

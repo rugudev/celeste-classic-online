@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { Gfx, SCREEN_W, type GfxAssets } from '../src/engine/gfx.ts';
+import { Gfx, SCREEN_W, displaySize, type GfxAssets } from '../src/engine/gfx.ts';
 
 /**
  * A synthetic cart: sprite 0 is blank, sprite 1 has a recognisable asymmetric
@@ -480,5 +480,29 @@ describe('present', () => {
     gfx.present(ctx);
     gfx.present(ctx);
     expect(putCount()).toBe(2);
+  });
+});
+
+describe('displaySize', () => {
+  it('keeps integer multiples of 128 on roomy desktop viewports', () => {
+    expect(displaySize(1440, 780)).toBe(640);
+    expect(displaySize(1280, 620)).toBe(512);
+    expect(displaySize(520, 520)).toBe(384);
+  });
+
+  it('uses 3x cleanly on 390-412px phones without padding it down to 2x', () => {
+    expect(displaySize(390, 500)).toBe(384);
+    expect(displaySize(412, 520)).toBe(384);
+  });
+
+  it('fills narrow portrait and short landscape phone screens instead of dropping to 256px', () => {
+    expect(displaySize(375, 480)).toBe(375);
+    expect(displaySize(360, 440)).toBe(360);
+    expect(displaySize(844, 340)).toBe(340);
+  });
+
+  it('never shrinks below native 128px', () => {
+    expect(displaySize(0, 0)).toBe(128);
+    expect(displaySize(80, 80)).toBe(128);
   });
 });

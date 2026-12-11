@@ -30,6 +30,7 @@ import {
 import { HeightBar, type PeerClimber } from './ui/height-bar.ts';
 import { bestLevel, clearRuns, loadRuns, saveRun } from './ui/runs.ts';
 import { loadSettings, saveSettings, suggestName } from './ui/settings.ts';
+import { TouchControls } from './ui/touch.ts';
 
 /** Everyone but us, as the climb gauge wants them. */
 function climbers(session: Session): PeerClimber[] {
@@ -46,6 +47,7 @@ const canvas = requireEl<HTMLCanvasElement>('#screen');
 const hud = requireEl<HTMLElement>('#hud');
 const topbar = requireEl<HTMLElement>('#topbar');
 const stage = requireEl<HTMLElement>('#stage');
+const touchRoot = requireEl<HTMLElement>('#touch');
 
 function makeWorld(assets: CartAssets, audio: Pico8Audio): World {
   return new World(
@@ -151,6 +153,7 @@ async function boot(): Promise<void> {
     world = makeWorld(assets, audio);
     world.beginGame();
     tickCount = 0;
+    touch.reset();
     input.reset();
   }
 
@@ -190,6 +193,7 @@ async function boot(): Promise<void> {
       updateUrlHash(null);
       hosting = false;
     }
+    touch.reset();
     input.reset();
     world.titleScreen();
   }
@@ -346,6 +350,23 @@ async function boot(): Promise<void> {
     }, JOIN_TIMEOUT_MS);
   }
 
+  function toggleMute(): void {
+    audio.setMuted(!audio.muted);
+    settings.muted = audio.muted;
+    saveSettings(settings);
+    overlay.setMuted(audio.muted);
+  }
+
+  function toggleGhosts(): void {
+    showGhosts = !showGhosts;
+    overlay.setToggles({ ghosts: showGhosts, names: showNames });
+  }
+
+  function toggleNames(): void {
+    showNames = !showNames;
+    overlay.setToggles({ ghosts: showGhosts, names: showNames });
+  }
+
   const overlay = new Overlay(stage, topbar, hud, {
     onSolo: () => startSolo(),
     onHost: (name) => {
@@ -373,7 +394,17 @@ async function boot(): Promise<void> {
       saveSettings(settings);
       session?.setIdentity(name, settings.colour);
     },
+    onToggleMute: () => toggleMute(),
+    onToggleGhosts: () => toggleGhosts(),
+    onToggleNames: () => toggleNames(),
   });
+
+  const touch = new TouchControls(
+    touchRoot,
+    (button, down) => input.setHeld(button, down),
+    () => overlay.setTouchMode(true),
+  );
+  if (touch.isEnabled) overlay.setTouchMode(true);
 
   overlay.setName(settings.name);
   overlay.setMuted(audio.muted);
@@ -399,10 +430,7 @@ async function boot(): Promise<void> {
     const key = e.key.toLowerCase();
 
     if (key === 'm') {
-      audio.setMuted(!audio.muted);
-      settings.muted = audio.muted;
-      saveSettings(settings);
-      overlay.setMuted(audio.muted);
+      toggleMute();
       e.preventDefault();
       return;
     }
@@ -410,13 +438,12 @@ async function boot(): Promise<void> {
     if (!overlay.inGame) return;
 
     if (key === 'g') {
-      showGhosts = !showGhosts;
+      toggleGhosts();
     } else if (key === 't') {
-      showNames = !showNames;
+      toggleNames();
     } else {
       return;
     }
-    overlay.setToggles({ ghosts: showGhosts, names: showNames });
     e.preventDefault();
   });
 
@@ -445,6 +472,7 @@ async function boot(): Promise<void> {
       session?.sample(now);
 
       heightBar.setVisible(overlay.inGame);
+      touch.setVisible(overlay.inGame);
       if (overlay.inGame) {
         heightBar.set(world.levelIndex(), bestEverLevel, session ? climbers(session) : []);
       }

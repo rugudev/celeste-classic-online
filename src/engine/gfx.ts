@@ -390,8 +390,26 @@ export class Gfx {
 }
 
 /**
- * Sizes a canvas so the 128x128 screen is scaled by the largest whole number
- * that fits its container, with no smoothing. Returns a disposer.
+ * Picks the displayed CSS pixel size of the square 128x128 screen inside a
+ * `width` x `height` container.
+ *
+ * Keeps strict integer multiples of 128 on roomy viewports (desktops, tablets)
+ * with a small breathing margin. On phone-sized containers where integer
+ * scaling would drop below 3x (e.g. 360-375px portrait or ~330px landscape),
+ * fills the available square instead of shrinking to 256px; high-DPR displays
+ * keep `image-rendering: pixelated` sharp either way.
+ */
+export function displaySize(width: number, height: number): number {
+  const minSide = Math.min(width, height);
+  const pad = minSide >= SCREEN_W * 4 ? 16 : 0;
+  const avail = Math.max(SCREEN_W, minSide - pad);
+  if (avail < SCREEN_W * 3) return flr(avail);
+  return SCREEN_W * Math.max(1, flr(avail / SCREEN_W));
+}
+
+/**
+ * Sizes a canvas so the 128x128 screen fits its container cleanly with no
+ * smoothing. Returns a disposer.
  */
 export function createDisplay(
   canvas: HTMLCanvasElement,
@@ -404,18 +422,9 @@ export function createDisplay(
   canvas.height = SCREEN_H;
 
   const resize = (): void => {
-    const pad = 16;
-    const scale = Math.max(
-      1,
-      flr(
-        Math.min(
-          (container.clientWidth - pad) / SCREEN_W,
-          (container.clientHeight - pad) / SCREEN_H,
-        ),
-      ),
-    );
-    canvas.style.width = `${SCREEN_W * scale}px`;
-    canvas.style.height = `${SCREEN_H * scale}px`;
+    const size = displaySize(container.clientWidth, container.clientHeight);
+    canvas.style.width = `${size}px`;
+    canvas.style.height = `${size}px`;
   };
 
   resize();
