@@ -44,6 +44,16 @@ export function startLoop(options: LoopOptions): Loop {
     if (!running) return;
     frameHandle = requestAnimationFrame(frame);
 
+    // A hidden tab does not simulate. Note that this is belt and braces:
+    // browsers already stop delivering requestAnimationFrame to hidden tabs,
+    // so the loop would stall here with or without the check.
+    //
+    // The consequence is worth knowing when testing several peers locally.
+    // Snapshots are only sent from the simulation tick, so a hidden tab sends
+    // nothing and its ghost freezes for everyone else - which looks like a
+    // netcode fault and is not one. Two tabs of one window can never both be
+    // visible, so use two windows. Driving the loop off a timer instead would
+    // not help: background timers are throttled to about 1 Hz.
     if (document.hidden) {
       last = now;
       accumulator = 0;
