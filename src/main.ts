@@ -22,13 +22,19 @@ import { makeRoomCode, type Transport, type Unsubscribe } from './net/transport.
 import { TrysteroTransport } from './net/trystero.ts';
 import {
   Overlay,
-  roomCodeFromHash,
+  inviteFromHash,
   transportModeFromSearch,
+  type ErrorDetail,
   type TransportMode,
 } from './ui/overlay.ts';
-import { HeightBar } from './ui/height-bar.ts';
+import { HeightBar, type PeerClimber } from './ui/height-bar.ts';
 import { bestLevel, clearRuns, loadRuns, saveRun } from './ui/runs.ts';
 import { loadSettings, saveSettings, suggestName } from './ui/settings.ts';
+
+/** Everyone but us, as the climb gauge wants them. */
+function climbers(session: Session): PeerClimber[] {
+  return session.roster().filter((peer) => !peer.isSelf);
+}
 
 function requireEl<T extends Element>(selector: string): T {
   const el = document.querySelector<T>(selector);
@@ -55,6 +61,16 @@ function makeWorld(assets: CartAssets, audio: Pico8Audio): World {
 function makeTransport(mode: TransportMode): Transport {
   return mode === 'broadcast' ? new BroadcastTransport() : new TrysteroTransport();
 }
+
+/**
+ * How long a joiner waits to hear from a host before giving up.
+ *
+ * A connected transport proves only that the signalling relays answered, not
+ * that anybody is in the room, and peer discovery plus ICE can take a few
+ * seconds on a cold connect. So silence is ambiguous for a while - but only
+ * for a while, and then it means the room is empty.
+ */
+const JOIN_TIMEOUT_MS = 10_000;
 
 function updateUrlHash(code: string | null): void {
   try {
@@ -90,6 +106,7 @@ async function boot(): Promise<void> {
   let session: Session | null = null;
   let transport: Transport | null = null;
   let sessionUnsubs: Unsubscribe[] = [];
+  let joinTimer: ReturnType<typeof setTimeout> | null = null;
   let attemptId = 0;
   let tickCount = 0;
   let showGhosts = true;
@@ -98,11 +115,21 @@ async function boot(): Promise<void> {
   /** The solo run in progress, if any. Null in multiplayer and on the title. */
   let soloRun: { startedAt: number; maxLevel: number } | null = null;
 
-  const heightBar = new HeightBar(stage);
+  /**
+   * The room we are in, or were last in. Whose it is matters on the way out: a
+   * host's room stops existing when they leave, so keeping its code in the URL
+   * would invite them to join themselves, while a joiner's target is probably
+   * still up and is exactly what they need to retry.
+   */
+  let currentRoom: { code: string; isHost: boolean } | null = null;
+
+  const heightBar = new HeightBar(stage, canvas);
   let bestEverLevel = bestLevel(loadRuns());
 
   function tearDownSession(): void {
     attemptId++;
+    if (joinTimer !== null) clearTimeout(joinTimer);
+    joinTimer = null;
     for (const off of sessionUnsubs) off();
     sessionUnsubs = [];
 
@@ -144,19 +171,23 @@ async function boot(): Promise<void> {
     overlay.setRuns(runs);
   }
 
-  function failToError(message: string): void {
+  function failToError(detail: ErrorDetail): void {
     finishSoloRun();
     tearDownSession();
-    updateUrlHash(null);
+    if (currentRoom?.isHost) updateUrlHash(null);
     input.reset();
     world.titleScreen();
-    overlay.show('error', message);
+    overlay.showError(detail);
   }
 
+  /**
+   * Back to the title, keeping the room in the URL. The code is the one thing
+   * needed to try again, and wiping it turned every failure into retyping it.
+   */
   function leaveToTitle(): void {
     finishSoloRun();
     tearDownSession();
-    updateUrlHash(null);
+    if (currentRoom?.isHost) updateUrlHash(null);
     input.reset();
     world.titleScreen();
     overlay.show('title');
@@ -164,6 +195,7 @@ async function boot(): Promise<void> {
 
   function startSolo(): void {
     tearDownSession();
+    currentRoom = null;
     updateUrlHash(null);
 
     world = makeWorld(assets, audio);
@@ -185,6 +217,7 @@ async function boot(): Promise<void> {
   ): Promise<void> {
     tearDownSession();
     const myAttempt = attemptId;
+    currentRoom = { code, isHost };
 
     const name = rawName.trim() || suggestName();
     settings.name = name;
@@ -200,9 +233,8 @@ async function boot(): Promise<void> {
       await nextTransport.join(code);
     } catch (err: unknown) {
       if (myAttempt !== attemptId) return;
-      tearDownSession();
       const message = err instanceof Error ? err.message : String(err);
-      overlay.show('error', message);
+      failToError({ title: "can't join", message, retryCode: isHost ? undefined : code });
       return;
     }
 
@@ -220,15 +252,49 @@ async function boot(): Promise<void> {
     });
     session = nextSession;
 
+    /** Starts the mountain, once we know there is a room to climb it in. */
+    const beginRoom = (): void => {
+      world = makeWorld(assets, audio);
+      world.beginGame();
+      tickCount = 0;
+      input.reset();
+      soloRun = null;
+
+      updateUrlHash(code);
+      overlay.show('playing');
+      overlay.setRoom(code, mode);
+      overlay.setRoster(nextSession.roster());
+    };
+
+    // Whether anyone at all was found in the room. It separates "nobody is
+    // there" from "somebody is there but we cannot reach them", which are the
+    // same silence from here but very different things to be told.
+    let sawPeer = false;
+
     sessionUnsubs = [
       nextSession.onRosterChange(() => {
-        if (session === nextSession) overlay.setRoster(nextSession.roster());
+        // Not while connecting: a roster of one behind the "joining..." panel
+        // suggests a room we have not actually been let into yet.
+        if (session === nextSession && overlay.inGame) overlay.setRoster(nextSession.roster());
+      }),
+      nextSession.onJoined(() => {
+        if (session === nextSession) beginRoom();
       }),
       nextSession.onRefused((reason) => {
-        if (session === nextSession) failToError(reason);
+        // No retry offered: a mismatched version will refuse us again, and the
+        // code is left in the join field either way.
+        if (session === nextSession) failToError({ title: "can't join", message: reason });
       }),
       nextSession.onHostLeft(() => {
-        if (session === nextSession) failToError('The host left the room.');
+        if (session !== nextSession) return;
+        failToError({
+          title: 'disconnected',
+          message: 'The host left the room.',
+          retryCode: code,
+        });
+      }),
+      nextTransport.onPeerJoin(() => {
+        sawPeer = true;
       }),
       nextTransport.onError((err) => {
         if (transport !== nextTransport) return;
@@ -237,30 +303,52 @@ async function boot(): Promise<void> {
           return;
         }
         if (err.code === 'peer-connect-failed') {
+          // Never fatal: one unreachable peer is not the end of the room, and
+          // while connecting the join deadline is the better judge of whether
+          // anyone can be reached at all.
           overlay.setNotice(err.message);
           return;
         }
-        failToError(err.message);
+        failToError({
+          title: nextSession.isJoined ? 'disconnected' : "can't join",
+          message: err.message,
+          retryCode: isHost ? undefined : code,
+        });
       }),
     ];
 
-    world = makeWorld(assets, audio);
-    world.beginGame();
-    tickCount = 0;
-    input.reset();
-    soloRun = null;
-
     nextSession.start();
-    updateUrlHash(code);
-    overlay.show('playing');
-    overlay.setRoom(code, mode);
-    overlay.setRoster(nextSession.roster());
+
+    // A host is in its own room already. A joiner waits to be answered, and
+    // is never dropped into the game on the strength of a connected transport
+    // alone - that is how a wrong code used to end in climbing alone.
+    if (nextSession.isJoined) return;
+
+    joinTimer = setTimeout(() => {
+      joinTimer = null;
+      if (session !== nextSession) return;
+      failToError({
+        title: "can't join",
+        message: sawPeer
+          ? `Couldn't reach the host in room ${code}. Your networks may not let you connect directly.`
+          : `No one is in room ${code}. The code may be wrong, or the host may have closed their tab.`,
+        retryCode: code,
+      });
+    }, JOIN_TIMEOUT_MS);
   }
 
   const overlay = new Overlay(stage, hud, {
     onSolo: () => startSolo(),
     onHost: (name) => {
-      void enterRoom(makeRoomCode(), name, settings.colour, transportMode, true);
+      // Reuse the last room: a host who reloads would otherwise come back
+      // under a new code, silently killing every link they had already sent.
+      // Doing it silently is the point: whether this room is new or
+      // the same one as last time is our business, not something to label a
+      // button with. The code shows up in the room, next to the share link.
+      const code = settings.room || makeRoomCode();
+      settings.room = code;
+      saveSettings(settings);
+      void enterRoom(code, name, settings.colour, transportMode, true);
     },
     onJoin: (code, name) => {
       void enterRoom(code, name, settings.colour, transportMode, false);
@@ -280,15 +368,15 @@ async function boot(): Promise<void> {
 
   overlay.setName(settings.name);
   overlay.setMuted(audio.muted);
+  overlay.setToggles({ ghosts: showGhosts, names: showNames });
   overlay.setRuns(loadRuns());
 
-  const initialCode = roomCodeFromHash();
-  if (initialCode) overlay.setCode(initialCode);
+  const invite = inviteFromHash();
+  if (invite) overlay.setInvite(invite);
 
   window.addEventListener('hashchange', () => {
-    if (overlay.current !== 'title') return;
-    const code = roomCodeFromHash();
-    if (code) overlay.setCode(code);
+    const next = inviteFromHash();
+    if (next) overlay.setInvite(next);
   });
 
   window.addEventListener('pagehide', () => {
@@ -319,6 +407,7 @@ async function boot(): Promise<void> {
     } else {
       return;
     }
+    overlay.setToggles({ ghosts: showGhosts, names: showNames });
     e.preventDefault();
   });
 
@@ -347,7 +436,10 @@ async function boot(): Promise<void> {
       session?.sample(now);
 
       heightBar.setVisible(overlay.inGame);
-      if (overlay.inGame) heightBar.set(world.levelIndex(), bestEverLevel);
+      if (overlay.inGame) {
+        heightBar.set(world.levelIndex(), bestEverLevel, session ? climbers(session) : []);
+      }
+      overlay.setHeldButtons(overlay.inGame ? input.btnBits() : 0);
 
       world.draw(gfx);
       if (overlay.inGame && !world.isFrozen && showGhosts && session) {

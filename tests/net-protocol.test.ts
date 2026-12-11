@@ -7,7 +7,7 @@ import {
   versionMismatchReason,
 } from '../src/net/protocol.ts';
 import { makeRoomCode, normaliseRoomCode } from '../src/net/transport.ts';
-import { roomCodeFromHash, transportModeFromSearch } from '../src/ui/overlay.ts';
+import { inviteFromHash, roomCodeFromHash, transportModeFromSearch } from '../src/ui/overlay.ts';
 
 describe('isProtocolMessage', () => {
   it('accepts every valid message variant', () => {
@@ -98,6 +98,34 @@ describe('room codes', () => {
     expect(roomCodeFromHash('#room=INVALID1')).toBeNull();
     expect(roomCodeFromHash('#room=%E0%A4%A')).toBeNull();
     expect(roomCodeFromHash('')).toBeNull();
+  });
+
+  it('reads who sent a share link, so an invitation can name them', () => {
+    expect(inviteFromHash('#room=ab23c&from=rugu')).toEqual({ code: 'AB23C', from: 'rugu' });
+    // Order should not matter: the hash is not a format we control.
+    expect(inviteFromHash('#from=rugu&room=AB23C')).toEqual({ code: 'AB23C', from: 'rugu' });
+    expect(inviteFromHash('#room=AB23C&from=two%20words')).toEqual({
+      code: 'AB23C',
+      from: 'two words',
+    });
+  });
+
+  it('treats the name in a share link as untrusted text', () => {
+    // Anyone can edit a URL, so it is cleaned up like a name off the wire.
+    expect(inviteFromHash('#room=AB23C&from=%20%20padded%20%20')?.from).toBe('padded');
+    expect(inviteFromHash('#room=AB23C&from=ru%00gu')?.from).toBe('rugu');
+    expect(inviteFromHash(`#room=AB23C&from=${'x'.repeat(100)}`)?.from).toHaveLength(
+      MAX_NAME_LENGTH,
+    );
+    // A broken escape costs the name, not the invitation.
+    expect(inviteFromHash('#room=AB23C&from=%E0%A4%A')).toEqual({ code: 'AB23C', from: '' });
+  });
+
+  it('is not an invitation without a room, and needs no name to be one', () => {
+    expect(inviteFromHash('#from=rugu')).toBeNull();
+    expect(inviteFromHash('#room=INVALID1&from=rugu')).toBeNull();
+    expect(inviteFromHash('')).toBeNull();
+    expect(inviteFromHash('#room=AB23C')).toEqual({ code: 'AB23C', from: '' });
   });
 
   it('reads transport mode from the URL query string', () => {

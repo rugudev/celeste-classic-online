@@ -189,6 +189,73 @@ no jitter even with simulated packet loss and jitter (add a debug toggle for thi
 **Done when:** two tabs (BroadcastChannel) and two different machines
 (Trystero) can join the same lobby and see each other's ghosts move live.
 
+### Phase 4.5 — Joining a room
+
+Phase 4 proved peers can meet. This phase is about the flow that gets them
+there, which the first pass got wrong in one important way: a joiner was
+dropped into the game as soon as the *transport* connected, without ever
+confirming a host was there. A mistyped or stale code therefore left you
+climbing alone, believing you were with your friends.
+
+The fix follows from how rooms actually work. Hosting creates a room *and*
+enters it, and the share link only exists inside the room, so a code can never
+be shared before its host is live in it. There is no such thing as a room
+waiting to be opened. A joiner who hears nothing is not early - the room is
+empty, and they should be told so rather than let in.
+
+**Step 1 - a join either succeeds or fails, never "maybe"**
+
+- `Session.onJoined`: fired when `hostId` is first learned from a
+  `welcome`/`lobby` message. The host is joined at `start()` by construction.
+- A joiner stays on `connecting` until that fires. Only then does the game
+  start. The host still enters immediately.
+- A deadline (10 s) ends the attempt, with the cause distinguished by whether
+  any peer was ever discovered: no peer means an empty room, a peer without a
+  `welcome` means the host could not be reached (strict NAT, or an old build).
+- Error screens carry their own heading - "can't join" is not "disconnected" -
+  and offer `try again` / `play solo` / `back` instead of a single dead end.
+- Leaving a room keeps the code, so retrying never means retyping it.
+- The host's room code is remembered in `Settings`, so reloading the page
+  reopens the same room instead of silently invalidating every link already
+  sent.
+
+**Done when:** joining a made-up code waits, then fails with a clear reason and
+working exits, and never starts the game. Two local tabs still connect with no
+perceptible delay. A host who reloads keeps their code, and a link sent before
+the reload still works.
+
+**Step 2 - the invite is an invitation, not a form**
+
+- Share links carry the host's name: `#room=CODE&from=NAME`, sanitised on the
+  way back in like any other untrusted input.
+- Arriving by link shows a dedicated screen - who invited you, and one button
+  to join - instead of the full title menu with `play solo` as its loudest
+  element.
+- Hosting becomes one click: the name is already stored and can be edited from
+  inside the room, so asking for it first buys nothing.
+- The code field sits inline on the title screen, which removes the host/join
+  step machine entirely.
+- Name and colour become an always-visible identity chip rather than a field
+  that exists in multiplayer and vanishes in solo.
+- The controls hint is shown on the title screen, not only once playing.
+
+**Done when:** a share link opens an invite screen naming the host and joins in
+one click; hosting is one click; a first-time visitor sees the controls before
+they play.
+
+**Step 3 - in-room hierarchy**
+
+- A host alone in a room is a distinct state: one obvious action, "share this
+  link", which collapses into the quiet footer roster once someone arrives.
+- `copy link` outranks `leave`; they are currently identical buttons side by
+  side, one benign and one destructive.
+- Run history leads with one large best-altitude figure, with the table compact
+  and its glyphs labelled, so the title screen's layout no longer shifts with
+  the amount of history.
+
+**Done when:** a host alone sees one obvious next action, and the title screen's
+primary button sits in the same place whether or not there is history.
+
 ### Phase 5 — Race mode
 
 - **Courses** (`course.ts`):

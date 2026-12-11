@@ -8,6 +8,7 @@
 
 import { GHOST_COLOURS } from '../ghosts/render.ts';
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
+import { normaliseRoomCode } from '../net/transport.ts';
 
 const KEY = 'celeste-online.settings';
 
@@ -20,9 +21,16 @@ export interface Settings {
    */
   colour: number;
   muted: boolean;
+  /**
+   * The room this player last hosted, or '' if they never have. Remembered so
+   * that hosting again reopens the same room: a share link that has already
+   * been sent to a friend keeps working across a reload, instead of being
+   * silently invalidated by a freshly generated code.
+   */
+  room: string;
 }
 
-const DEFAULTS: Settings = { name: '', colour: 0, muted: false };
+const DEFAULTS: Settings = { name: '', colour: 0, muted: false, room: '' };
 
 function read(): unknown {
   try {
@@ -36,7 +44,7 @@ function read(): unknown {
 export function loadSettings(): Settings {
   const stored = read();
   if (typeof stored !== 'object' || stored === null) return { ...DEFAULTS };
-  const { name, colour, muted } = stored as Partial<Settings>;
+  const { name, colour, muted, room } = stored as Partial<Settings>;
   return {
     name: typeof name === 'string' ? sanitiseName(name) : DEFAULTS.name,
     colour:
@@ -44,6 +52,7 @@ export function loadSettings(): Settings {
         ? Math.floor(colour)
         : suggestColour(),
     muted: typeof muted === 'boolean' ? muted : DEFAULTS.muted,
+    room: typeof room === 'string' ? (normaliseRoomCode(room) ?? DEFAULTS.room) : DEFAULTS.room,
   };
 }
 

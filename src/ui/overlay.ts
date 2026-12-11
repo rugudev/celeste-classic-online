@@ -1,5 +1,5 @@
 /**
- * The DOM overlay: title, join, and the in-game player list.
+ * The DOM overlay: title, invite, join, and the in-game player list.
  *
  * Built in code rather than written into index.html so that the markup and
  * the behaviour that depends on it stay in one place. Everything is plain
@@ -7,21 +7,38 @@
  * callbacks it is handed.
  */
 
-import { PICO8_PALETTE } from '../engine/palette.ts';
-import { ghostColour } from '../ghosts/render.ts';
-import { MAX_NAME_LENGTH } from '../net/protocol.ts';
+import { BTN_DASH, BTN_DOWN, BTN_JUMP, BTN_LEFT, BTN_RIGHT, BTN_UP } from '../engine/input.ts';
+import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import type { PeerView } from '../net/session.ts';
 import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
+import { arrowKey, letterKey } from './icons.ts';
 import { bestRun, formatAltitude, formatDuration, formatWhen, type RunRecord } from './runs.ts';
 
-export type ScreenName = 'title' | 'connecting' | 'solo' | 'playing' | 'error';
+export type ScreenName = 'title' | 'invite' | 'connecting' | 'solo' | 'playing' | 'error';
 
 /**
- * How far into the "play with friends" choice the title screen is. Asking for
- * a name or a room code before someone has said they want to play together is
- * noise, and the code is pure noise for hosting - a host is given one.
+ * How far into the "play with friends" choice the title screen is.
+ *
+ * The landing screen offers three things and asks for nothing. Only once
+ * someone has said how they want to play does it ask for what that needs -
+ * a nickname either way, and a code for joining. Typing a code is the rare
+ * path now that a share link opens its own screen, so keeping the field out
+ * of the way until it is wanted costs almost nothing.
  */
 type TitleStep = 'choose' | 'host' | 'join';
+
+/**
+ * A share link that has been opened: the room, and who sent it.
+ *
+ * The name is what turns a five-character code into an invitation. It costs
+ * nothing - no server knows it, it rides along in the link the host copied -
+ * and without it an arriving friend is shown a code and a form.
+ */
+export interface Invite {
+  code: string;
+  /** The host's name, or '' if the link did not carry one. */
+  from: string;
+}
 
 /** The screens where the game itself is running and taking input. */
 function isInGame(screen: ScreenName): boolean {
@@ -38,9 +55,23 @@ export interface OverlayCallbacks {
   onClearRuns(): void;
 }
 
-function hex(colourIndex: number): string {
-  const rgb = PICO8_PALETTE[ghostColour(colourIndex)];
-  return `#${rgb.toString(16).padStart(6, '0')}`;
+/**
+ * Why a session ended, and what can be done about it.
+ *
+ * The heading is part of the message: an attempt that never got as far as a
+ * room was not a "disconnection", and calling it one sends the player looking
+ * for a network problem they do not have.
+ */
+export interface ErrorDetail {
+  /** Heading, e.g. 'can't join' or 'disconnected'. */
+  title: string;
+  message: string;
+  /**
+   * A room worth another attempt, if there is one. A wrong code is worth
+   * retyping, and a host who closed their tab may well be back. Never set for
+   * a host's own room: rejoining that as a client would reach nobody.
+   */
+  retryCode?: string | undefined;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -67,29 +98,52 @@ function button(className: string, text: string, onClick: () => void): HTMLButto
 export class Overlay {
   private readonly panel = el('div', 'overlay');
   private readonly titleView = el('div', 'screen');
+  private readonly inviteView = el('div', 'screen');
   private readonly connectingView = el('div', 'screen');
   private readonly errorView = el('div', 'screen');
 
   private readonly nameInput = el('input', 'field');
   private readonly codeInput = el('input', 'field code');
   private readonly joinHint = el('p', 'hint');
-  private readonly chooseRow = el('div', 'row actions');
-  private readonly nameRow = el('label', 'row');
   private readonly codeRow = el('label', 'row');
+  private readonly chooseRow = el('div', 'row actions');
   private readonly actionsRow = el('div', 'row actions');
-  private readonly confirmButton = button('primary', 'join room', () => this.confirmTogether());
+  private readonly confirmButton = button('primary', 'join room', () => this.confirm());
   private readonly runsView = el('div', 'runs');
+
+  /**
+   * Who you are, as one widget rather than a field that appears for
+   * multiplayer and vanishes for solo. There is only ever one of it: it is
+   * moved into whichever screen is showing.
+   */
+  private readonly identityRow = el('label', 'row identity');
+  private readonly titleIdentity = el('div', 'slot');
+  private readonly inviteIdentity = el('div', 'slot');
+
+  private readonly inviteHeading = el('h1', 'invited');
+  private readonly inviteRoom = el('p', 'hint');
   private readonly connectingText = el('p', 'big');
+  private readonly errorTitle = el('h2', 'logo', 'disconnected');
   private readonly errorText = el('p', 'big');
+  private readonly errorActions = el('div', 'row actions');
+  private readonly retryButton = button('primary', 'try again', () => this.retry());
 
   private readonly roster = el('div', 'roster');
   private readonly roomLine = el('div', 'roomline');
   private readonly noticeLine = el('div', 'notice');
   private readonly controlsLine = el('div', 'controls');
+  /** Keycaps by the button they stand for, for the held-key highlight. */
+  private readonly capsByButton = new Map<number, SVGSVGElement[]>();
+  private readonly keyGroups = new Map<string, HTMLElement>();
+  private readonly keyLabels = new Map<string, HTMLElement>();
 
   private screen: ScreenName = 'title';
   private titleStep: TitleStep = 'choose';
+  /** The room the error screen's "try again" would rejoin, if any. */
+  private retryCode: string | null = null;
   private muted = false;
+  /** Last button bitmask drawn; -1 so the first call always paints. */
+  private heldBits = -1;
 
   constructor(
     private readonly host: HTMLElement,
@@ -97,10 +151,12 @@ export class Overlay {
     private readonly callbacks: OverlayCallbacks,
   ) {
     this.buildTitle();
+    this.buildInvite();
     this.buildConnecting();
     this.buildError();
+    this.buildControls();
 
-    this.panel.append(this.titleView, this.connectingView, this.errorView);
+    this.panel.append(this.titleView, this.inviteView, this.connectingView, this.errorView);
     this.host.append(this.panel);
     this.footer.replaceChildren(this.roomLine, this.roster, this.noticeLine, this.controlsLine);
 
@@ -111,8 +167,8 @@ export class Overlay {
 
   /**
    * Playing alone needs nothing but the button, so it sits at the top on its
-   * own. Below the rule, nothing is asked for until someone has chosen to host
-   * or to join - and then only what that choice actually needs.
+   * own. Below the rule are the two ways to play together, and nothing else
+   * until one of them is chosen.
    */
   private buildTitle(): void {
     const heading = el('h1', 'logo', 'celeste online');
@@ -125,19 +181,11 @@ export class Overlay {
     const rule = el('div', 'rule', 'play with friends');
 
     this.chooseRow.append(
-      button('', 'host a room', () => this.setTitleStep('host')),
-      button('', 'join a room', () => this.setTitleStep('join')),
+      button('', 'host', () => this.setTitleStep('host')),
+      button('', 'join', () => this.setTitleStep('join')),
     );
 
-    this.nameInput.type = 'text';
-    this.nameInput.maxLength = MAX_NAME_LENGTH;
-    this.nameInput.placeholder = 'your name';
-    this.nameInput.setAttribute('aria-label', 'your name');
-    this.nameInput.addEventListener('input', () => this.callbacks.onNameChange(this.name));
-    this.nameInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') this.confirmTogether();
-    });
-    this.nameRow.append(el('span', 'label', 'name'), this.nameInput);
+    this.buildIdentity();
 
     this.codeInput.type = 'text';
     this.codeInput.maxLength = CODE_LENGTH;
@@ -148,7 +196,7 @@ export class Overlay {
       this.joinHint.textContent = '';
     });
     this.codeInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') this.confirmTogether();
+      if (e.key === 'Enter') this.confirm();
     });
     this.codeRow.append(el('span', 'label', 'code'), this.codeInput);
 
@@ -163,24 +211,22 @@ export class Overlay {
       soloButton,
       rule,
       this.chooseRow,
+      this.titleIdentity,
       this.codeRow,
-      this.nameRow,
       this.actionsRow,
       this.joinHint,
       this.runsView,
     );
-
-    this.setTitleStep('choose');
   }
 
-  /** Shows only the fields the chosen way of playing together needs. */
+  /** Shows only what the chosen way of playing together actually needs. */
   private setTitleStep(step: TitleStep): void {
     this.titleStep = step;
     const choosing = step === 'choose';
 
     this.chooseRow.classList.toggle('hidden', !choosing);
+    this.identityRow.classList.toggle('hidden', choosing);
     this.codeRow.classList.toggle('hidden', step !== 'join');
-    this.nameRow.classList.toggle('hidden', choosing);
     this.actionsRow.classList.toggle('hidden', choosing);
     this.confirmButton.textContent = step === 'host' ? 'create room' : 'join room';
     this.joinHint.textContent = '';
@@ -189,9 +235,62 @@ export class Overlay {
     else if (step === 'host') this.nameInput.focus();
   }
 
-  private confirmTogether(): void {
+  private confirm(): void {
     if (this.titleStep === 'host') this.callbacks.onHost(this.name);
     else if (this.titleStep === 'join') this.tryJoin();
+  }
+
+  /** The nickname field, with the colour your ghost will be drawn in. */
+  private buildIdentity(): void {
+    this.nameInput.type = 'text';
+    this.nameInput.maxLength = MAX_NAME_LENGTH;
+    this.nameInput.placeholder = 'your name';
+    this.nameInput.setAttribute('aria-label', 'your name');
+    this.nameInput.addEventListener('input', () => this.callbacks.onNameChange(this.name));
+    this.nameInput.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      // On an invitation there is only one thing Enter can mean.
+      if (this.screen === 'invite') this.tryJoin();
+      else this.confirm();
+    });
+    this.identityRow.append(el('span', 'label', 'name'), this.nameInput);
+  }
+
+  /**
+   * Arriving by link is its own screen, because it is its own intention.
+   *
+   * Someone who followed an invitation wants one thing, and showing them the
+   * whole menu - with "play solo" as its loudest element and the join button
+   * below a divider - puts everything except that one thing in their way.
+   */
+  private buildInvite(): void {
+    // Someone followed a link to a particular room: joining it is the only
+    // thing they came to do, so it is the only thing offered.
+    this.inviteView.append(
+      this.inviteHeading,
+      this.inviteRoom,
+      this.inviteIdentity,
+      button('primary', 'join the room', () => this.tryJoin()),
+    );
+  }
+
+  /**
+   * Opens a share link as an invitation rather than as a prefilled form. Only
+   * from the title or another invite: a link arriving mid-climb (a pasted hash,
+   * a back button) must not throw anyone out of the room they are in.
+   */
+  setInvite(invite: Invite): void {
+    const code = normaliseRoomCode(invite.code);
+    if (!code) return;
+
+    const from = sanitiseName(invite.from);
+    this.codeInput.value = code;
+    this.inviteHeading.textContent = from
+      ? `${from} invited you to climb`
+      : 'you have been invited to climb';
+    this.inviteRoom.textContent = `room ${code}`;
+
+    if (this.screen === 'title' || this.screen === 'invite') this.show('invite');
   }
 
   private buildConnecting(): void {
@@ -201,12 +300,36 @@ export class Overlay {
     );
   }
 
+  /**
+   * Every exit from here is a way forward. The old screen offered only "back",
+   * which dropped the code and left retyping it as the sole way to try again.
+   */
   private buildError(): void {
-    this.errorView.append(
-      el('h2', 'logo', 'disconnected'),
-      this.errorText,
-      button('primary', 'back', () => this.callbacks.onLeave()),
+    this.errorActions.append(
+      this.retryButton,
+      button('', 'play solo', () => this.callbacks.onSolo()),
+      button('', 'back', () => this.callbacks.onLeave()),
     );
+    this.errorView.append(this.errorTitle, this.errorText, this.errorActions);
+  }
+
+  private retry(): void {
+    const code = this.retryCode;
+    if (!code) return;
+    this.callbacks.onJoin(code, this.name);
+  }
+
+  /** Ends the session with a reason, a heading that fits it, and a way on. */
+  showError(detail: ErrorDetail): void {
+    const code = detail.retryCode ? normaliseRoomCode(detail.retryCode) : null;
+    this.retryCode = code;
+    this.errorTitle.textContent = detail.title;
+    this.errorText.textContent = detail.message;
+    this.retryButton.textContent = code ? `try ${code} again` : 'try again';
+    this.retryButton.classList.toggle('hidden', code === null);
+    // Keep the code to hand, so leaving this screen lands on a filled-in join.
+    if (code) this.codeInput.value = code;
+    this.show('error');
   }
 
   private tryJoin(): void {
@@ -229,16 +352,6 @@ export class Overlay {
 
   setName(name: string): void {
     this.nameInput.value = name;
-  }
-
-  /**
-   * Prefills the code from a shared link and opens the join step, so arriving
-   * by link is one click. Without the step change the code would sit in a
-   * field that is still hidden behind "join a room".
-   */
-  setCode(code: string): void {
-    this.codeInput.value = code;
-    if (this.screen === 'title') this.setTitleStep('join');
   }
 
   /**
@@ -279,6 +392,72 @@ export class Overlay {
     }
   }
 
+  /**
+   * The controls hint, drawn as keys rather than written as a sentence. The
+   * movement, jump and dash caps light up while those keys are actually held,
+   * which says what they do more plainly than the words did, and a toggle's
+   * group is dimmed while the thing it switches is off.
+   */
+  private buildControls(): void {
+    const group = (
+      id: string,
+      label: string,
+      aria: string,
+      keys: readonly { cap: SVGSVGElement; button?: number }[],
+    ): HTMLElement => {
+      const root = el('span', 'kgroup');
+      root.setAttribute('aria-label', aria);
+      for (const { cap, button: btn } of keys) {
+        root.append(cap);
+        if (btn === undefined) continue;
+        const caps = this.capsByButton.get(btn) ?? [];
+        caps.push(cap);
+        this.capsByButton.set(btn, caps);
+      }
+      const text = el('span', 'klabel', label);
+      root.append(text);
+      this.keyGroups.set(id, root);
+      this.keyLabels.set(id, text);
+      return root;
+    };
+
+    this.controlsLine.replaceChildren(
+      group('move', 'move', 'arrow keys to move', [
+        { cap: arrowKey('left'), button: BTN_LEFT },
+        { cap: arrowKey('up'), button: BTN_UP },
+        { cap: arrowKey('down'), button: BTN_DOWN },
+        { cap: arrowKey('right'), button: BTN_RIGHT },
+      ]),
+      group('jump', 'jump', 'Z or C to jump', [
+        { cap: letterKey('z'), button: BTN_JUMP },
+        { cap: letterKey('c'), button: BTN_JUMP },
+      ]),
+      group('dash', 'dash', 'X or V to dash', [
+        { cap: letterKey('x'), button: BTN_DASH },
+        { cap: letterKey('v'), button: BTN_DASH },
+      ]),
+      group('ghosts', 'ghosts', 'G to show or hide other players', [{ cap: letterKey('g') }]),
+      group('names', 'names', 'T to show or hide their names', [{ cap: letterKey('t') }]),
+      group('sound', 'sound', 'M to mute or unmute', [{ cap: letterKey('m') }]),
+    );
+  }
+
+  /** Lights the caps of the buttons that are held down right now. */
+  setHeldButtons(bits: number): void {
+    if (bits === this.heldBits) return;
+    this.heldBits = bits;
+    for (const [button, caps] of this.capsByButton) {
+      const held = (bits & (1 << button)) !== 0;
+      for (const cap of caps) cap.classList.toggle('held', held);
+    }
+  }
+
+  /** Dims the ghost and name keys when what they switch is off. */
+  setToggles(options: { ghosts: boolean; names: boolean }): void {
+    this.keyGroups.get('ghosts')?.classList.toggle('off', !options.ghosts);
+    this.keyGroups.get('names')?.classList.toggle('off', !options.names);
+  }
+
   /** Reflects the mute state in the footer's controls hint. */
   setMuted(muted: boolean): void {
     this.muted = muted;
@@ -287,10 +466,13 @@ export class Overlay {
 
   /** The ghost keys only do something when there are other players. */
   private refreshControls(): void {
-    const keys = ['arrows move', 'Z/C jump', 'X/V dash'];
-    if (this.screen === 'playing') keys.push('G ghosts', 'T names');
-    keys.push(this.muted ? 'M sound on' : 'M mute');
-    this.controlsLine.textContent = keys.join(' · ');
+    this.keyGroups.get('sound')?.classList.toggle('off', this.muted);
+    const sound = this.keyLabels.get('sound');
+    if (sound) sound.textContent = this.muted ? 'muted' : 'sound';
+
+    const together = this.screen === 'playing';
+    this.keyGroups.get('ghosts')?.classList.toggle('hidden', !together);
+    this.keyGroups.get('names')?.classList.toggle('hidden', !together);
   }
 
   /** Shows or clears a non-fatal notice in the footer while playing. */
@@ -305,13 +487,23 @@ export class Overlay {
 
     this.panel.classList.toggle('hidden', inGame);
     this.titleView.classList.toggle('hidden', screen !== 'title');
+    this.inviteView.classList.toggle('hidden', screen !== 'invite');
     this.connectingView.classList.toggle('hidden', screen !== 'connecting');
     this.errorView.classList.toggle('hidden', screen !== 'error');
-    this.controlsLine.classList.toggle('hidden', !inGame);
+    // Shown while choosing as well as while playing: the keys are the clearest
+    // explanation of the game anywhere in the UI, and hiding them until after
+    // the first click left a new player to guess them.
+    this.controlsLine.classList.toggle('hidden', screen === 'connecting' || screen === 'error');
     this.refreshControls();
-    if (screen === 'title') this.setTitleStep('choose');
+    // One nickname field, moved to whichever screen is asking for it.
+    if (screen === 'title') {
+      this.titleIdentity.append(this.identityRow);
+      this.setTitleStep('choose');
+    } else if (screen === 'invite') {
+      this.inviteIdentity.append(this.identityRow);
+      this.identityRow.classList.remove('hidden');
+    }
     if (screen === 'connecting') this.connectingText.textContent = detail || 'connecting...';
-    if (screen === 'error') this.errorText.textContent = detail;
     if (!inGame) {
       this.roomLine.replaceChildren();
       this.roster.replaceChildren();
@@ -339,10 +531,16 @@ export class Overlay {
   /** The room code line, with a share link people can copy. */
   setRoom(code: string, mode: TransportMode): void {
     const query = mode === 'broadcast' ? '?transport=local' : '';
-    const link = `${location.origin}${location.pathname}${query}#room=${code}`;
+    // Built when the button is pressed, not when the room opens, so that a
+    // host who renames themselves mid-session shares the name they now have.
+    const makeLink = (): string => {
+      const from = this.name ? `&from=${encodeURIComponent(this.name)}` : '';
+      return `${location.origin}${location.pathname}${query}#room=${code}${from}`;
+    };
 
     let copyTimer: ReturnType<typeof setTimeout> | null = null;
     const copy = button('tiny', 'copy link', () => {
+      const link = makeLink();
       if (!navigator.clipboard?.writeText) {
         copy.textContent = link;
         return;
@@ -362,20 +560,24 @@ export class Overlay {
         });
     });
 
-    this.roomLine.replaceChildren(
-      el('span', '', 'room '),
-      el('b', '', code),
-      el('span', 'tag', mode === 'broadcast' ? 'local' : 'p2p'),
+    // No transport tag in the normal case: how the room is carried is our
+    // problem, not the player's. The local-tabs transport is still called out,
+    // because during development it is the one thing worth knowing.
+    const parts: (HTMLElement | string)[] = [el('span', '', 'room '), el('b', '', code)];
+    if (mode === 'broadcast') parts.push(el('span', 'tag', 'local'));
+    parts.push(
       copy,
       button('tiny', 'leave', () => this.callbacks.onLeave()),
     );
+    this.roomLine.replaceChildren(...parts);
   }
 
   setRoster(players: readonly PeerView[]): void {
     const rows = players.map((player) => {
       const row = el('div', 'player');
-      const dot = el('span', 'dot');
-      dot.style.background = hex(player.colour);
+      // No colour here: it is the host that hands colours out, and the only
+      // place one means anything is on the mountain, beside the climber it
+      // belongs to.
       const name = el('span', 'pname', player.name || 'unnamed');
       const tags: string[] = [];
       if (player.isSelf) tags.push('you');
@@ -386,11 +588,31 @@ export class Overlay {
         'ping',
         player.isSelf ? '' : player.ping === null ? '...' : `${Math.round(player.ping)}ms`,
       );
-      row.append(dot, name, tag, ping);
+      row.append(name, tag, ping);
       return row;
     });
     this.roster.replaceChildren(...rows);
   }
+}
+
+/** Reads the `from=NAME` of a share link: who is inviting us. */
+function hostNameFromHash(hash: string): string {
+  const match = /[#&]from=([^&]+)/i.exec(hash);
+  if (!match) return '';
+  try {
+    // Untrusted: it comes from a URL anyone can edit, so it is cleaned up the
+    // same way a name off the wire is before being shown.
+    return sanitiseName(decodeURIComponent(match[1]));
+  } catch {
+    return '';
+  }
+}
+
+/** Reads a whole `#room=CODE&from=NAME` share link, if there is one. */
+export function inviteFromHash(hash: string = location.hash): Invite | null {
+  const code = roomCodeFromHash(hash);
+  if (!code) return null;
+  return { code, from: hostNameFromHash(hash) };
 }
 
 /** Reads a `#room=CODE` share link, if there is one. */

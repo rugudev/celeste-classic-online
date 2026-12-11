@@ -91,6 +91,12 @@ export interface PeerView {
   colour: number;
   /** Round-trip time in ms, or null before the first reply. */
   ping: number | null;
+  /**
+   * The room this peer was last seen in, which is how far up the mountain they
+   * are. Null for yourself - you know your own level without asking - and for
+   * a peer whose first snapshot has not arrived yet.
+   */
+  level: number | null;
   isHost: boolean;
   isSelf: boolean;
 }
@@ -127,6 +133,16 @@ export class Session {
   private readonly rosterChanged = new Emitter<[]>();
   private readonly refused = new Emitter<[string]>();
   private readonly hostLeft = new Emitter<[]>();
+  private readonly joined = new Emitter<[]>();
+
+  /**
+   * Whether a host has been confirmed to be in this room. A host is in its own
+   * room by construction; a joiner only knows once the host has answered.
+   */
+  private hasJoined = false;
+
+  /** Set when a host has turned us away, so that we stop asking. */
+  private wasRefused = false;
 
   private unsubscribes: Unsubscribe[] = [];
   private pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -162,13 +178,17 @@ export class Session {
 
     // A joiner announces itself; the host answers. Peers already in the room
     // will also see this and learn about us from the host's lobby broadcast.
-    if (!this.isHost) this.sayHello(ALL);
+    // `pingEveryone` sends that greeting, and keeps sending it until answered.
     this.pingEveryone();
 
     this.pingTimer = setInterval(() => this.pingEveryone(), PING_INTERVAL_MS);
     (this.pingTimer as { unref?: () => void }).unref?.();
 
     this.rosterChanged.emit();
+    // Creating a room and being in it are the same act, so a host has joined
+    // the moment it starts. Listeners are attached before `start`, so this is
+    // not missed.
+    if (this.isHost) this.markJoined();
   }
 
   stop(): void {
@@ -180,6 +200,8 @@ export class Session {
     if (this.pingTimer !== null) clearInterval(this.pingTimer);
     this.pingTimer = null;
     this.hostId = null;
+    this.hasJoined = false;
+    this.wasRefused = false;
     this.players.clear();
     this.peers.clear();
     this.clock.clear();
@@ -237,6 +259,7 @@ export class Session {
         name: player.name,
         colour: player.colour,
         ping: player.id === this.self.id ? 0 : this.clock.rttTo(player.id),
+        level: this.peers.get(player.id)?.lastRoom ?? null,
         isHost: player.id === this.hostId,
         isSelf: player.id === this.self.id,
       });
@@ -273,6 +296,26 @@ export class Session {
 
   onHostLeft(cb: () => void): Unsubscribe {
     return this.hostLeft.on(cb);
+  }
+
+  /**
+   * The room is real: a host is in it and has accepted us. Fires once, and is
+   * the only honest moment at which a joiner may start playing - a connected
+   * transport says nothing about whether anybody is there.
+   */
+  onJoined(cb: () => void): Unsubscribe {
+    return this.joined.on(cb);
+  }
+
+  /** Whether `onJoined` has already fired. */
+  get isJoined(): boolean {
+    return this.hasJoined;
+  }
+
+  private markJoined(): void {
+    if (this.hasJoined) return;
+    this.hasJoined = true;
+    this.joined.emit();
   }
 
   // -- protocol ------------------------------------------------------------
@@ -361,11 +404,14 @@ export class Session {
         this.hostId = msg.hostId;
         this.applyRoster(msg.players);
         this.rosterChanged.emit();
+        this.markJoined();
         break;
       }
 
       case 'refused':
         if (this.isHost) return;
+        // Asking again would only be refused again, once per second.
+        this.wasRefused = true;
         this.refused.emit(msg.reason);
         break;
 
@@ -441,6 +487,11 @@ export class Session {
 
   private pingEveryone(): void {
     if (!this.transport.connected) return;
+    // Keep greeting until somebody claims to be hosting. A single hello can be
+    // lost - a peer's channel opens a moment before its session starts
+    // listening - and a joiner that gave up after one would wait out the whole
+    // join deadline and be told the room was empty when it was not.
+    if (!this.isHost && !this.hasJoined && !this.wasRefused) this.sayHello(ALL);
     for (const id of this.transport.peers) this.ping(id);
   }
 

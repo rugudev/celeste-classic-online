@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { BTN_RIGHT } from '../src/engine/input.ts';
 import { TICK_MS } from '../src/engine/loop.ts';
 import { CART_TYPES } from '../src/game/objects/index.ts';
@@ -366,6 +366,150 @@ describe('Session', () => {
 
     expect(updates).toBe(1);
     expect(host.roster()).toHaveLength(1);
+  });
+
+  it('reports how far up the mountain each peer is, for the climb gauge', async () => {
+    const [hostT, joinT] = await connectedPair();
+    let clock = 1000;
+    const now = (): number => clock;
+
+    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true, now });
+    const joiner = new Session({ transport: joinT, name: 'guest', colour: 1, isHost: false, now });
+    track(host, hostT);
+    track(joiner, joinT);
+
+    host.start();
+    joiner.start();
+    await settle();
+
+    // Nothing has been heard from the joiner yet, and we never report our own.
+    const before = host.roster();
+    expect(before.map((p) => p.level)).toEqual([null, null]);
+
+    const joinWorld = makeWorld(3);
+    joinWorld.nextRoom();
+    joinWorld.nextRoom();
+    const input = new TestInput();
+    for (let frame = 0; frame < 10; frame++) {
+      joinWorld.update(input);
+      joiner.tick(joinWorld, frame);
+      clock += TICK_MS;
+    }
+    await settle();
+
+    const after = host.roster();
+    expect(after.find((p) => p.isSelf)?.level).toBeNull();
+    expect(after.find((p) => !p.isSelf)?.level).toBe(joinWorld.levelIndex());
+    expect(joinWorld.levelIndex()).toBe(2);
+  });
+
+  it('counts a host as joined the moment it starts, because it is in its own room', async () => {
+    const [hostT] = await connectedPair();
+    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
+    track(host, hostT);
+
+    let joins = 0;
+    host.onJoined(() => joins++);
+    expect(host.isJoined).toBe(false);
+
+    host.start();
+
+    expect(host.isJoined).toBe(true);
+    expect(joins).toBe(1);
+  });
+
+  it('does not count a joiner as joined until a host answers', async () => {
+    const [hostT, joinT] = await connectedPair();
+    const joiner = new Session({ transport: joinT, name: 'guest', colour: 0, isHost: false });
+    track(joiner, joinT);
+    cleanups.push(() => hostT.leave());
+
+    let joins = 0;
+    joiner.onJoined(() => joins++);
+
+    // Fake timers from before `start`, so that the joiner's own ping interval
+    // is one of them. MemoryTransport delivers synchronously, so nothing else
+    // here needs waiting for.
+    vi.useFakeTimers();
+    try {
+      joiner.start();
+
+      // A connected transport and a discovered peer are not a room: nobody
+      // has said they are hosting one yet.
+      expect(joiner.isJoined).toBe(false);
+      expect(joins).toBe(0);
+
+      // A host starting this late never saw the first hello, so being welcomed
+      // at all depends on the greeting being repeated.
+      const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
+      track(host, hostT);
+      host.start();
+      expect(joiner.isJoined).toBe(false);
+
+      vi.advanceTimersByTime(1100);
+
+      expect(joiner.isJoined).toBe(true);
+      expect(joiner.host).toBe(hostT.selfId);
+      expect(joins).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('repeats its greeting until answered, and stops once refused', async () => {
+    const [hostT, joinT] = await connectedPair();
+    const joiner = new Session({ transport: joinT, name: 'guest', colour: 0, isHost: false });
+    track(joiner, joinT);
+    cleanups.push(() => hostT.leave());
+
+    let hellos = 0;
+    hostT.onMessage((msg) => {
+      if (msg.t === 'hello') hellos++;
+    });
+
+    vi.useFakeTimers();
+    try {
+      joiner.start();
+      expect(hellos).toBe(1);
+
+      // Nobody has answered, so it asks again.
+      vi.advanceTimersByTime(1100);
+      expect(hellos).toBe(2);
+
+      hostT.send(joinT.selfId, {
+        t: 'refused',
+        reason: 'That room is full.',
+        version: PROTOCOL_VERSION,
+      });
+
+      // Asking again would only be refused again, once per second.
+      vi.advanceTimersByTime(3100);
+      expect(hellos).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('announces joining only once, however many lobby messages arrive', async () => {
+    const [hostT, joinT] = await connectedPair();
+    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
+    const joiner = new Session({ transport: joinT, name: 'guest', colour: 0, isHost: false });
+    track(host, hostT);
+    track(joiner, joinT);
+
+    let joins = 0;
+    joiner.onJoined(() => joins++);
+    host.start();
+    joiner.start();
+    await settle();
+
+    expect(joins).toBe(1);
+
+    // A later roster broadcast is not a second arrival.
+    host.setIdentity('host2', 1);
+    await settle();
+
+    expect(joins).toBe(1);
   });
 });
 

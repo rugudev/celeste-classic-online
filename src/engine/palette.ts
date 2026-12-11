@@ -15,3 +15,9 @@ export const PICO8_PALETTE_ABGR: Uint32Array = new Uint32Array(
     (c) => (0xff << 24) | ((c & 0xff) << 16) | (((c >> 8) & 0xff) << 8) | ((c >> 16) & 0xff),
   ),
 );
+
+/** One palette entry as a CSS colour, for the DOM parts of the HUD. */
+export function cssColour(index: number): string {
+  const rgb = PICO8_PALETTE[((index % 16) + 16) % 16];
+  return `#${rgb.toString(16).padStart(6, '0')}`;
+}

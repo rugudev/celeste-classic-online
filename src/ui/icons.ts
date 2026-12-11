@@ -1,0 +1,233 @@
+/**
+ * Pixel-art SVG icons for the HUD. Our own code (MIT).
+ *
+ * The HUD is DOM rather than canvas (see `height-bar.ts` for why), but it
+ * should still look like it belongs to the cart: every icon here is drawn on an
+ * integer pixel grid, one `<rect>` per run of same-coloured pixels, and is
+ * scaled by a whole number so the pixels stay square. Keycap letters are drawn
+ * with the cart's own 3x5 font for the same reason - page text at this size
+ * would be the one blurry thing on the screen.
+ */
+
+import { GLYPH_H, GLYPH_W, glyph } from '../engine/font.ts';
+import { cssColour } from '../engine/palette.ts';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * How each character of a pixel map is painted. A character with no entry is
+ * left transparent. `className` instead of `fill` leaves the colour to CSS,
+ * which is how keycaps light up when their key is held.
+ */
+type Ink = Readonly<Record<string, { fill?: string; className?: string }>>;
+
+/** Creates an SVG element with attributes, saving a pile of setAttribute. */
+export function svgNode<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Readonly<Record<string, string | number>> = {},
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
+  return node;
+}
+
+/** A pixel canvas: `width` x `height` pixels, drawn `scale` times larger. */
+function pixelSvg(width: number, height: number, scale: number, className: string): SVGSVGElement {
+  return svgNode('svg', {
+    class: className,
+    viewBox: `0 0 ${width} ${height}`,
+    width: width * scale,
+    height: height * scale,
+    'shape-rendering': 'crispEdges',
+    'aria-hidden': 'true',
+  });
+}
+
+/** Paints a pixel map, merging each horizontal run of one colour into a rect. */
+function paint(
+  parent: SVGElement,
+  rows: readonly string[],
+  ink: Ink,
+  originX = 0,
+  originY = 0,
+): void {
+  for (let y = 0; y < rows.length; y++) {
+    const row = rows[y];
+    let x = 0;
+    while (x < row.length) {
+      const style = ink[row[x]];
+      if (!style) {
+        x++;
+        continue;
+      }
+      let run = 1;
+      while (x + run < row.length && row[x + run] === row[x]) run++;
+      const attrs: Record<string, string | number> = {
+        x: originX + x,
+        y: originY + y,
+        width: run,
+        height: 1,
+      };
+      if (style.fill) attrs.fill = style.fill;
+      if (style.className) attrs.class = style.className;
+      parent.append(svgNode('rect', attrs));
+      x += run;
+    }
+  }
+}
+
+// -- the climber -----------------------------------------------------------
+
+/**
+ * Madeline as the cart draws her - sprite 1, pixel for pixel - with the chain
+ * of hair blobs that trails behind her.
+ *
+ * In game the chain is simulated and lags wherever she came from. A gauge
+ * marker has no motion to lag behind, so the chain is drawn once, sweeping
+ * down and back: hair streams opposite the way you are going, and the way you
+ * are going is up.
+ */
+const CLIMBER_ROWS: readonly string[] = [
+  '............',
+  '.....hhhhhh.',
+  '..hhhhhhhhhh',
+  '.hhhhhhssssh',
+  'hhh.hhseessh',
+  'hh...hsssss.',
+  'h.....bbbb..',
+  '......l..l..',
+];
+
+/** Her body's centre column within `CLIMBER_ROWS`, trail excluded. */
+const BODY_CENTRE = 8;
+
+const SKIN = cssColour(15);
+const EYES = cssColour(1);
+const SHIRT = cssColour(3);
+const SOCKS = cssColour(7);
+
+/**
+ * Rings a pixel map in black, one pixel thick.
+ *
+ * The cart never does this - on its own screen Madeline always has rock or sky
+ * behind her and the palette does the separating. The gauge has no such luxury:
+ * the same marker has to sit on unlit rock, lit rock and snow, so it carries
+ * its own edge.
+ */
+function outline(rows: readonly string[]): string[] {
+  const width = rows[0].length + 2;
+  const blank = '.'.repeat(width);
+  const grid = [blank, ...rows.map((row) => `.${row}.`), blank].map((row) => [...row]);
+  const filled = (x: number, y: number): boolean =>
+    grid[y] !== undefined && grid[y][x] !== undefined && grid[y][x] !== '.';
+
+  return grid.map((row, y) =>
+    row
+      .map((cell, x) => {
+        if (cell !== '.') return cell;
+        const touching =
+          filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1);
+        return touching ? 'o' : '.';
+      })
+      .join(''),
+  );
+}
+
+const CLIMBER_ART = outline(CLIMBER_ROWS);
+
+/** Everything the gauge needs to place a climber, in icon pixels. */
+export const CLIMBER = {
+  width: CLIMBER_ART[0].length,
+  height: CLIMBER_ART.length,
+  /** Distance from the icon's left edge to the middle of her body. */
+  anchorX: BODY_CENTRE + 1,
+  /** Rows of icon below her feet - just the outline. */
+  anchorBelow: 1,
+} as const;
+
+/** One climber, hair in their own colour, standing on the bottom of the icon. */
+export function climberIcon(hair: string, scale = 2, className = 'px'): SVGSVGElement {
+  const node = pixelSvg(CLIMBER.width, CLIMBER.height, scale, className);
+  paint(node, CLIMBER_ART, {
+    h: { fill: hair },
+    s: { fill: SKIN },
+    e: { fill: EYES },
+    b: { fill: SHIRT },
+    l: { fill: SOCKS },
+    o: { fill: '#000000' },
+  });
+  return node;
+}
+
+/** The summit flag, for the top of the climb gauge. */
+const FLAG: readonly string[] = ['.p....', '.pfff.', '.pffff', '.pfff.', '.p....', '.p....'];
+
+export function flagIcon(scale = 2, className = 'px'): SVGSVGElement {
+  const node = pixelSvg(6, 6, scale, className);
+  paint(node, FLAG, { p: { fill: cssColour(6) }, f: { fill: cssColour(8) } });
+  return node;
+}
+
+// -- keycaps ----------------------------------------------------------------
+
+const CAP_W = 9;
+const CAP_H = 9;
+
+/** A key: a 9x9 cap with its corner pixels knocked off, and a hollow face. */
+const CAP: readonly string[] = [
+  '.#######.',
+  '#ooooooo#',
+  '#ooooooo#',
+  '#ooooooo#',
+  '#ooooooo#',
+  '#ooooooo#',
+  '#ooooooo#',
+  '#ooooooo#',
+  '.#######.',
+];
+
+/** Arrow heads, drawn in the spirit of the cart's font rather than as text. */
+const ARROWS: Readonly<Record<Direction, readonly string[]>> = {
+  left: ['..#', '.##', '###', '.##', '..#'],
+  right: ['#..', '##.', '###', '##.', '#..'],
+  up: ['..#..', '.###.', '#####'],
+  down: ['#####', '.###.', '..#..'],
+};
+
+export type Direction = 'left' | 'right' | 'up' | 'down';
+
+/** The cart's font, unpacked back into a pixel map. */
+function letterGlyph(ch: string): string[] {
+  const bits = glyph(ch.charCodeAt(0));
+  const rows: string[] = [];
+  for (let y = 0; y < GLYPH_H; y++) {
+    let row = '';
+    for (let x = 0; x < GLYPH_W; x++) row += (bits[y] >> x) & 1 ? '#' : '.';
+    rows.push(row);
+  }
+  return rows;
+}
+
+/** A keycap with `glyphRows` centred on its face. */
+function keycap(glyphRows: readonly string[], scale: number): SVGSVGElement {
+  const node = pixelSvg(CAP_W, CAP_H, scale, 'kc');
+  paint(node, CAP, { '#': { className: 'kc-edge' }, o: { className: 'kc-face' } });
+  paint(
+    node,
+    glyphRows,
+    { '#': { className: 'kc-ink' } },
+    Math.floor((CAP_W - glyphRows[0].length) / 2),
+    Math.floor((CAP_H - glyphRows.length) / 2),
+  );
+  return node;
+}
+
+/** A lettered key, e.g. `letterKey('z')`. */
+export function letterKey(ch: string, scale = 2): SVGSVGElement {
+  return keycap(letterGlyph(ch), scale);
+}
+
+/** An arrow key. */
+export function arrowKey(direction: Direction, scale = 2): SVGSVGElement {
+  return keycap(ARROWS[direction], scale);
+}

@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import { SUMMIT_LEVEL, TITLE_LEVEL } from '../src/game/constants.ts';
+import {
+  chooseGauge,
+  climbFraction,
+  layoutClimbers,
+  peakHalfWidth,
+  peakTrailX,
+  type Climber,
+} from '../src/ui/height-bar.ts';
+
+function climber(id: string, level: number, isSelf = false): Climber {
+  return { id, label: id, hair: '#fff', level, isSelf };
+}
+
+describe('climbFraction', () => {
+  it('runs from the foot of the mountain to the summit', () => {
+    expect(climbFraction(0)).toBe(0);
+    expect(climbFraction(SUMMIT_LEVEL)).toBe(1);
+    expect(climbFraction(SUMMIT_LEVEL / 2)).toBeCloseTo(0.5);
+  });
+
+  it("treats the cart's title screen as the foot, not as the summit", () => {
+    expect(climbFraction(TITLE_LEVEL)).toBe(0);
+  });
+
+  it('clamps anything impossible', () => {
+    expect(climbFraction(-5)).toBe(0);
+    expect(climbFraction(999)).toBe(1);
+    expect(climbFraction(Number.NaN)).toBe(0);
+  });
+});
+
+describe('the mountain', () => {
+  // The widths the gauge actually draws at, in drawn pixels.
+  const WIDTHS = [36, 56, 80];
+
+  it('tapers from a wide foot to a peak', () => {
+    for (const w of WIDTHS) {
+      expect(peakHalfWidth(w, 0)).toBeGreaterThan(peakHalfWidth(w, 0.5));
+      expect(peakHalfWidth(w, 0.5)).toBeGreaterThan(peakHalfWidth(w, 1));
+      expect(peakHalfWidth(w, 1)).toBeGreaterThan(0);
+    }
+  });
+
+  it('never draws wider than the space it was given', () => {
+    for (const w of WIDTHS) {
+      expect(peakHalfWidth(w, 0) * 2).toBeLessThanOrEqual(w);
+    }
+  });
+
+  it('keeps the trail on the rock all the way up', () => {
+    for (const w of WIDTHS) {
+      // The trail starts on the centre line, so that is where the centre is.
+      const centre = peakTrailX(w, 0);
+      for (let i = 0; i <= 100; i++) {
+        const t = i / 100;
+        // The trail must never wander past the ridge at its own height.
+        expect(Math.abs(peakTrailX(w, t) - centre)).toBeLessThanOrEqual(peakHalfWidth(w, t));
+      }
+    }
+  });
+
+  it('doubles back on itself, and converges on the peak', () => {
+    const xs = Array.from({ length: 31 }, (_, level) => peakTrailX(80, climbFraction(level)));
+    const turns = xs.filter(
+      (x, i) => i > 0 && i < xs.length - 1 && (x - xs[i - 1]) * (xs[i + 1] - x) < 0,
+    );
+    expect(turns.length).toBeGreaterThan(1);
+    expect(peakTrailX(80, 1)).toBeCloseTo(peakTrailX(80, 0));
+  });
+});
+
+describe('chooseGauge', () => {
+  it('spends a wide margin on the mountain, names included', () => {
+    const wide = chooseGauge(400);
+    expect(wide).toEqual({ kind: 'peak', width: 160, showNames: true });
+  });
+
+  it('gives up the names before it gives up the mountain', () => {
+    expect(chooseGauge(200)).toEqual({ kind: 'peak', width: 112, showNames: true });
+    // Narrow enough that a name would land on the game screen.
+    expect(chooseGauge(150)).toEqual({ kind: 'peak', width: 112, showNames: false });
+  });
+
+  it('falls back to the line when the mountain will not fit', () => {
+    expect(chooseGauge(60)).toEqual({ kind: 'line', width: 24, showNames: false });
+  });
+
+  it('keeps the line until even a climber standing on it would not fit', () => {
+    expect(chooseGauge(48)?.kind).toBe('line');
+    expect(chooseGauge(44)).toBeNull();
+  });
+
+  it('draws nothing rather than drawing over the game', () => {
+    expect(chooseGauge(20)).toBeNull();
+    expect(chooseGauge(0)).toBeNull();
+  });
+
+  it('never asks for more room than it was given', () => {
+    for (let margin = 0; margin <= 500; margin += 1) {
+      const spec = chooseGauge(margin);
+      if (spec) expect(spec.width).toBeLessThanOrEqual(margin);
+    }
+  });
+});
+
+describe('layoutClimbers', () => {
+  const TALL = 400;
+  /** A straight line down the middle of a 24px gauge. */
+  const straight = (): number => 12;
+
+  it('places you first, then everyone else highest-first', () => {
+    const marks = layoutClimbers(
+      [climber('low', 2), climber('you', 5, true), climber('high', 20)],
+      TALL,
+      straight,
+    );
+    expect(marks.map((m) => m.id)).toEqual(['you', 'high', 'low']);
+    expect(marks[0].t).toBeCloseTo(climbFraction(5));
+  });
+
+  it('steps climbers on one level aside so both can be seen', () => {
+    const marks = layoutClimbers(
+      [climber('a', 7), climber('b', 7), climber('c', 7)],
+      TALL,
+      straight,
+    );
+    const xs = marks.map((m) => m.x);
+    expect(new Set(xs).size).toBe(3);
+  });
+
+  it('writes a name only where there is room for one', () => {
+    // Adjacent levels are ~13px apart on a 400px track, which is too close.
+    const marks = layoutClimbers([climber('you', 10, true), climber('crowd', 11)], TALL, straight);
+    expect(marks[0].showName).toBe(true);
+    expect(marks[1].showName).toBe(false);
+
+    const roomy = layoutClimbers([climber('you', 10, true), climber('far', 20)], TALL, straight);
+    expect(roomy.every((m) => m.showName)).toBe(true);
+  });
+
+  it('never drops your own label', () => {
+    const crowd = [climber('you', 10, true), ...[1, 2, 3].map((n) => climber(`p${n}`, 10))];
+    const marks = layoutClimbers(crowd, TALL, straight);
+    expect(marks[0].id).toBe('you');
+    expect(marks[0].showName).toBe(true);
+  });
+
+  it('has nothing to write when a climber is nameless', () => {
+    const marks = layoutClimbers([{ ...climber('x', 4), label: '' }], TALL, straight);
+    expect(marks[0].showName).toBe(false);
+  });
+});
