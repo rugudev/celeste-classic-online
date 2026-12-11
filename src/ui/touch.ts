@@ -2,10 +2,12 @@
  * On-screen touch controls for phones and tablets. Our own code (MIT).
  *
  * Celeste Classic relies heavily on eight-way dashes, so the left side is a
- * single continuous D-pad rather than four separate buttons: rolling a thumb
- * across it hits diagonals cleanly without lifting. The right side tracks each
- * finger independently so you can hold a direction, jump and dash at the same
- * time—or roll one thumb straight from jump onto dash.
+ * rocking cross-on-disc D-pad: a raised cardinal cross for crisp running and
+ * wall-jumps seated on a circular disc with recessed diagonal dimples in the
+ * four corners, so all eight directions are immediately visible and smooth to
+ * roll across. The right side tracks each finger independently so you can hold
+ * a direction, jump and dash at the same time—or roll one thumb straight from
+ * jump onto dash.
  *
  * Nothing here touches simulation state directly; it only reports button
  * transitions to the `Input` instance via `onButton`.
@@ -20,7 +22,7 @@ import {
   BTN_UP,
   BUTTON_COUNT,
 } from '../engine/input.ts';
-import { arrowIcon, type Direction } from './icons.ts';
+import { svgNode } from './icons.ts';
 
 const BIT_LEFT = 1 << BTN_LEFT;
 const BIT_RIGHT = 1 << BTN_RIGHT;
@@ -35,6 +37,18 @@ const DPAD_DEADZONE = 0.2;
 /** Forgiving hit expansion around each action button, as a radius multiplier. */
 const ACTION_HIT_SCALE = 1.35;
 
+/** The eight directions in screen angle order (0 = right, +45 deg clockwise). */
+const OCTANTS = [
+  { dx: 1, dy: 0, angle: 0, cardinal: true, mask: BIT_RIGHT },
+  { dx: 1, dy: 1, angle: 45, cardinal: false, mask: BIT_RIGHT | BIT_DOWN },
+  { dx: 0, dy: 1, angle: 90, cardinal: true, mask: BIT_DOWN },
+  { dx: -1, dy: 1, angle: 135, cardinal: false, mask: BIT_LEFT | BIT_DOWN },
+  { dx: -1, dy: 0, angle: 180, cardinal: true, mask: BIT_LEFT },
+  { dx: -1, dy: -1, angle: 225, cardinal: false, mask: BIT_LEFT | BIT_UP },
+  { dx: 0, dy: -1, angle: 270, cardinal: true, mask: BIT_UP },
+  { dx: 1, dy: -1, angle: 315, cardinal: false, mask: BIT_RIGHT | BIT_UP },
+] as const;
+
 /**
  * Maps a thumb offset `(dx, dy)` from the D-pad's centre (screen coordinates,
  * +y down) to a button bitmask across eight equal 45-degree sectors.
@@ -44,26 +58,7 @@ export function dpadButtons(dx: number, dy: number, radius: number): number {
   if (Math.hypot(dx, dy) < radius * DPAD_DEADZONE) return 0;
 
   const octant = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
-  switch (octant) {
-    case 0:
-      return BIT_RIGHT;
-    case 1:
-      return BIT_RIGHT | BIT_DOWN;
-    case 2:
-      return BIT_DOWN;
-    case 3:
-      return BIT_LEFT | BIT_DOWN;
-    case 4:
-      return BIT_LEFT;
-    case 5:
-      return BIT_LEFT | BIT_UP;
-    case 6:
-      return BIT_UP;
-    case 7:
-      return BIT_RIGHT | BIT_UP;
-    default:
-      return 0;
-  }
+  return OCTANTS[octant]?.mask ?? 0;
 }
 
 export interface ButtonZone {
@@ -97,6 +92,31 @@ export function isCoarsePointer(): boolean {
   return typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true;
 }
 
+function polar(cx: number, cy: number, r: number, deg: number): [number, number] {
+  const rad = (deg * Math.PI) / 180;
+  return [cx + Math.cos(rad) * r, cy + Math.sin(rad) * r];
+}
+
+function arcPath(cx: number, cy: number, r: number, a0: number, a1: number): string {
+  const [x0, y0] = polar(cx, cy, r, a0);
+  const [x1, y1] = polar(cx, cy, r, a1);
+  return `M ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+}
+
+function arrowPoints(cx: number, cy: number, r: number, angle: number, size: number): string {
+  const [tx, ty] = polar(cx, cy, r + size, angle);
+  const [lx, ly] = polar(cx, cy, r - size * 0.4, angle - 11);
+  const [rx, ry] = polar(cx, cy, r - size * 0.4, angle + 11);
+  return `${tx.toFixed(1)},${ty.toFixed(1)} ${lx.toFixed(1)},${ly.toFixed(1)} ${rx.toFixed(1)},${ry.toFixed(1)}`;
+}
+
+function octantForMask(mask: number): number {
+  const dx = ((mask & BIT_RIGHT) !== 0 ? 1 : 0) - ((mask & BIT_LEFT) !== 0 ? 1 : 0);
+  const dy = ((mask & BIT_DOWN) !== 0 ? 1 : 0) - ((mask & BIT_UP) !== 0 ? 1 : 0);
+  if (dx === 0 && dy === 0) return -1;
+  return OCTANTS.findIndex((o) => o.dx === dx && o.dy === dy);
+}
+
 function zoneFromElement(button: number, el: HTMLElement): ButtonZone {
   const rect = el.getBoundingClientRect();
   return {
@@ -114,11 +134,77 @@ function div(className: string, text?: string): HTMLDivElement {
   return node;
 }
 
+interface DpadVisual {
+  svg: SVGSVGElement;
+  disc: SVGGElement;
+  marks: SVGElement[];
+  arcs: SVGPathElement[];
+}
+
+/**
+ * Builds the cross-on-disc hybrid D-pad SVG: a raised cardinal cross seated
+ * on a rocking circular disc, with four recessed diagonal dimples in the
+ * corners and per-octant rim arcs.
+ */
+function buildDpadSvg(): DpadVisual {
+  const svg = svgNode('svg', {
+    class: 'tc-dpad',
+    viewBox: '0 0 144 144',
+    'aria-hidden': 'true',
+  });
+
+  // Outer well
+  svg.append(svgNode('circle', { class: 'tc-well', cx: 72, cy: 72, r: 68 }));
+
+  // Floating disc that subtly shifts toward the pressed direction
+  const disc = svgNode('g', { class: 'tc-disc' });
+  disc.append(svgNode('circle', { class: 'tc-disc-base', cx: 72, cy: 72, r: 58 }));
+  disc.append(
+    svgNode('path', {
+      class: 'tc-cross',
+      d: 'M 58 20 H 86 V 58 H 124 V 86 H 86 V 124 H 58 V 86 H 20 V 58 H 58 Z',
+    }),
+  );
+  disc.append(svgNode('circle', { class: 'tc-hub', cx: 72, cy: 72, r: 8 }));
+
+  const marks: SVGElement[] = [];
+  const arcs: SVGPathElement[] = [];
+
+  for (const dir of OCTANTS) {
+    if (dir.cardinal) {
+      const arrow = svgNode('polygon', {
+        class: 'tc-mark',
+        points: arrowPoints(72, 72, 42, dir.angle, 8),
+      });
+      disc.append(arrow);
+      marks.push(arrow);
+    } else {
+      const [x, y] = polar(72, 72, 42, dir.angle);
+      const dimple = svgNode('circle', {
+        class: 'tc-dimple',
+        cx: x.toFixed(1),
+        cy: y.toFixed(1),
+        r: 7,
+      });
+      disc.append(dimple);
+      marks.push(dimple);
+    }
+
+    const arc = svgNode('path', {
+      class: 'tc-rim-arc',
+      d: arcPath(72, 72, 57, dir.angle - 20, dir.angle + 20),
+    });
+    disc.append(arc);
+    arcs.push(arc);
+  }
+
+  svg.append(disc);
+  return { svg, disc, marks, arcs };
+}
+
 export class TouchControls {
   private readonly leftZone = div('tc-zone tc-zone-left');
-  private readonly dpad = div('tc-dpad');
-  private readonly nub = div('tc-nub');
-  private readonly arms: Readonly<Record<Direction, { bit: number; el: HTMLDivElement }>>;
+  private readonly dpad: DpadVisual;
 
   private readonly rightZone = div('tc-zone tc-zone-right');
   private readonly jumpBtn = div('tc-btn tc-jump', 'jump');
@@ -136,27 +222,8 @@ export class TouchControls {
     private readonly onButton: (button: number, down: boolean) => void,
     private readonly onEnable?: () => void,
   ) {
-    const makeArm = (dir: Direction, bit: number): { bit: number; el: HTMLDivElement } => {
-      const arm = div(`tc-arm tc-${dir}`);
-      arm.append(arrowIcon(dir, 3));
-      return { bit, el: arm };
-    };
-
-    this.arms = {
-      up: makeArm('up', BIT_UP),
-      down: makeArm('down', BIT_DOWN),
-      left: makeArm('left', BIT_LEFT),
-      right: makeArm('right', BIT_RIGHT),
-    };
-
-    this.dpad.append(
-      this.arms.up.el,
-      this.arms.down.el,
-      this.arms.left.el,
-      this.arms.right.el,
-      this.nub,
-    );
-    this.leftZone.append(this.dpad);
+    this.dpad = buildDpadSvg();
+    this.leftZone.append(this.dpad.svg);
 
     const actions = div('tc-actions');
     actions.append(this.jumpBtn, this.dashBtn);
@@ -273,7 +340,7 @@ export class TouchControls {
   private updatePointer(id: number, kind: 'dpad' | 'action', x: number, y: number): void {
     let mask: number;
     if (kind === 'dpad') {
-      const rect = this.dpad.getBoundingClientRect();
+      const rect = this.dpad.svg.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
       const cy = rect.top + rect.height / 2;
       mask = dpadButtons(x - cx, y - cy, Math.min(rect.width, rect.height) / 2);
@@ -303,17 +370,22 @@ export class TouchControls {
       this.heldMask = nextMask;
     }
 
-    for (const arm of Object.values(this.arms)) {
-      arm.el.classList.toggle('active', (nextMask & arm.bit) !== 0);
+    const oct = octantForMask(nextMask);
+    for (let i = 0; i < OCTANTS.length; i++) {
+      const active = i === oct;
+      this.dpad.marks[i].classList.toggle('active', active);
+      this.dpad.arcs[i].classList.toggle('active', active);
     }
+
+    if (oct < 0) {
+      this.dpad.disc.style.transform = '';
+    } else {
+      const dir = OCTANTS[oct];
+      const shift = dir.cardinal ? 4 : 3;
+      this.dpad.disc.style.transform = `translate(${dir.dx * shift}px, ${dir.dy * shift}px)`;
+    }
+
     this.jumpBtn.classList.toggle('active', (nextMask & BIT_JUMP) !== 0);
     this.dashBtn.classList.toggle('active', (nextMask & BIT_DASH) !== 0);
-
-    // Nudge the centre nub subtly toward the active direction.
-    const dx = ((nextMask & BIT_RIGHT) !== 0 ? 1 : 0) - ((nextMask & BIT_LEFT) !== 0 ? 1 : 0);
-    const dy = ((nextMask & BIT_DOWN) !== 0 ? 1 : 0) - ((nextMask & BIT_UP) !== 0 ? 1 : 0);
-    const scale = dx !== 0 && dy !== 0 ? 10 : 14;
-    this.nub.style.transform = `translate(${dx * scale}px, ${dy * scale}px)`;
-    this.nub.classList.toggle('active', dx !== 0 || dy !== 0);
   }
 }

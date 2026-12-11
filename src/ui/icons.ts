@@ -247,11 +247,3 @@ export function letterKey(ch: string, scale = 2): SVGSVGElement {
 export function arrowKey(direction: Direction, scale = 2): SVGSVGElement {
   return keycap(ARROWS[direction], scale);
 }
-
-/** A bare pixel-art arrow, coloured via CSS `currentColor` (for the touch D-pad). */
-export function arrowIcon(direction: Direction, scale = 3, className = 'px'): SVGSVGElement {
-  const rows = ARROWS[direction];
-  const node = pixelSvg(rows[0].length, rows.length, scale, className);
-  paint(node, rows, { '#': { fill: 'currentColor' } });
-  return node;
-}

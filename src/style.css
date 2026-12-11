@@ -590,70 +590,74 @@ body.touch-mode .field {
 }
 
 .tc-dpad {
-  position: relative;
-  width: 132px;
-  height: 132px;
-  border-radius: 50%;
-  background: rgba(29, 32, 48, 0.65);
-  border: 2px solid var(--border);
+  display: block;
+  width: 140px;
+  height: 140px;
+  overflow: visible;
 }
 
-.tc-arm {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 6px;
-  color: var(--muted);
-  transition: color 60ms ease;
+.tc-well {
+  fill: #10121a;
+  stroke: var(--border);
+  stroke-width: 2;
 }
 
-.tc-arm.active {
-  color: var(--accent);
-  background: rgba(255, 0, 77, 0.16);
-}
-
-.tc-up {
-  top: 6px;
-  left: 50%;
-  transform: translateX(-50%);
-}
-
-.tc-down {
-  bottom: 6px;
-  left: 50%;
-  transform: translateX(-50%);
-}
-
-.tc-left {
-  left: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-}
-
-.tc-right {
-  right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-}
-
-.tc-nub {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 24px;
-  height: 24px;
-  margin: -12px 0 0 -12px;
-  border-radius: 50%;
-  background: var(--surface);
-  border: 2px solid var(--border);
+.tc-disc {
   transition: transform 40ms ease-out;
 }
 
-.tc-nub.active {
-  border-color: var(--accent);
-  background: rgba(255, 0, 77, 0.35);
+.tc-disc-base {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 2;
+}
+
+.tc-cross {
+  fill: #262b40;
+  stroke: #4b5273;
+  stroke-width: 1.5;
+}
+
+.tc-hub {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.tc-mark {
+  fill: var(--muted);
+  transition: fill 50ms ease;
+}
+
+.tc-mark.active {
+  fill: var(--accent);
+}
+
+.tc-dimple {
+  fill: #151724;
+  stroke: var(--border);
+  stroke-width: 1.5;
+  transition:
+    fill 50ms ease,
+    stroke 50ms ease;
+}
+
+.tc-dimple.active {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+.tc-rim-arc {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-linecap: round;
+  opacity: 0;
+  transition: opacity 50ms ease;
+}
+
+.tc-rim-arc.active {
+  opacity: 1;
 }
 
 .tc-actions {
@@ -730,13 +734,8 @@ body.touch-mode .field {
   }
 
   .tc-dpad {
-    width: 116px;
-    height: 116px;
-  }
-
-  .tc-arm {
-    width: 34px;
-    height: 34px;
+    width: 120px;
+    height: 120px;
   }
 
   .tc-btn {
