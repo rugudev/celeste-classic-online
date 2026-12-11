@@ -34,6 +34,28 @@ body {
   flex-direction: column;
 }
 
+/*
+ * The navigation strip above the screen. It holds the way out of wherever you
+ * are, and nothing while there is nowhere to go: empty it collapses, so the
+ * title screens give the whole window to the mountain.
+ */
+#topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid rgba(58, 63, 88, 0.45);
+}
+
+#topbar:empty {
+  display: none;
+}
+
+/* A touch bigger than a footer tag: it is the only thing up here to hit. */
+#topbar button {
+  padding: 4px 10px;
+}
+
 #stage {
   position: relative;
   flex: 1;

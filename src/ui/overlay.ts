@@ -130,6 +130,12 @@ export class Overlay {
 
   private readonly roster = el('div', 'roster');
   private readonly roomLine = el('div', 'roomline');
+  /**
+   * The way out, which is navigation rather than status: it belongs at the top
+   * of the page with the other framing, not buried at the end of the footer
+   * behind the room code and the player list.
+   */
+  private readonly leaveButton = button('tiny', 'leave', () => this.callbacks.onLeave());
   private readonly noticeLine = el('div', 'notice');
   private readonly controlsLine = el('div', 'controls');
   /** Keycaps by the button they stand for, for the held-key highlight. */
@@ -147,6 +153,7 @@ export class Overlay {
 
   constructor(
     private readonly host: HTMLElement,
+    private readonly topbar: HTMLElement,
     private readonly footer: HTMLElement,
     private readonly callbacks: OverlayCallbacks,
   ) {
@@ -158,7 +165,9 @@ export class Overlay {
 
     this.panel.append(this.titleView, this.inviteView, this.connectingView, this.errorView);
     this.host.append(this.panel);
-    this.footer.replaceChildren(this.roomLine, this.roster, this.noticeLine, this.controlsLine);
+    // The controls hint comes first, so the keys are always directly under the
+    // canvas instead of after however much room and roster happens to be there.
+    this.footer.replaceChildren(this.controlsLine, this.roomLine, this.roster, this.noticeLine);
 
     this.show('title');
   }
@@ -503,6 +512,10 @@ export class Overlay {
       this.inviteIdentity.append(this.identityRow);
       this.identityRow.classList.remove('hidden');
     }
+    // Left empty rather than hidden when there is nowhere to leave to: an empty
+    // bar collapses, so the title screens keep the height for the mountain.
+    this.topbar.replaceChildren(...(inGame ? [this.leaveButton] : []));
+
     if (screen === 'connecting') this.connectingText.textContent = detail || 'connecting...';
     if (!inGame) {
       this.roomLine.replaceChildren();
@@ -518,14 +531,6 @@ export class Overlay {
   /** Whether the game is running and should be taking input. */
   get inGame(): boolean {
     return isInGame(this.screen);
-  }
-
-  /** The footer bar for a single-player run. */
-  setSolo(): void {
-    this.roomLine.replaceChildren(
-      el('span', 'tag', 'solo'),
-      button('tiny', 'leave', () => this.callbacks.onLeave()),
-    );
   }
 
   /** The room code line, with a share link people can copy. */
@@ -565,10 +570,7 @@ export class Overlay {
     // because during development it is the one thing worth knowing.
     const parts: (HTMLElement | string)[] = [el('span', '', 'room '), el('b', '', code)];
     if (mode === 'broadcast') parts.push(el('span', 'tag', 'local'));
-    parts.push(
-      copy,
-      button('tiny', 'leave', () => this.callbacks.onLeave()),
-    );
+    parts.push(copy);
     this.roomLine.replaceChildren(...parts);
   }
 

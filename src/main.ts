@@ -44,6 +44,7 @@ function requireEl<T extends Element>(selector: string): T {
 
 const canvas = requireEl<HTMLCanvasElement>('#screen');
 const hud = requireEl<HTMLElement>('#hud');
+const topbar = requireEl<HTMLElement>('#topbar');
 const stage = requireEl<HTMLElement>('#stage');
 
 function makeWorld(assets: CartAssets, audio: Pico8Audio): World {
@@ -205,7 +206,6 @@ async function boot(): Promise<void> {
     soloRun = { startedAt: Date.now(), maxLevel: 0 };
 
     overlay.show('solo');
-    overlay.setSolo();
   }
 
   async function enterRoom(
@@ -337,7 +337,7 @@ async function boot(): Promise<void> {
     }, JOIN_TIMEOUT_MS);
   }
 
-  const overlay = new Overlay(stage, hud, {
+  const overlay = new Overlay(stage, topbar, hud, {
     onSolo: () => startSolo(),
     onHost: (name) => {
       // Reuse the last room: a host who reloads would otherwise come back
