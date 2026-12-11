@@ -1,32 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { GHOST_COLOURS } from '../src/ghosts/render.ts';
 import { loadSettings, saveSettings, suggestName } from '../src/ui/settings.ts';
 import { MAX_NAME_LENGTH } from '../src/net/protocol.ts';
 import { CODE_LENGTH } from '../src/net/transport.ts';
-
-/** The smallest thing that behaves like `localStorage`, plus a way to break it. */
-class MemoryStorage {
-  private items = new Map<string, string>();
-  /** When set, every call throws - as it does in private browsing. */
-  broken = false;
-
-  getItem(key: string): string | null {
-    if (this.broken) throw new Error('storage unavailable');
-    return this.items.get(key) ?? null;
-  }
-  setItem(key: string, value: string): void {
-    if (this.broken) throw new Error('quota exceeded');
-    this.items.set(key, value);
-  }
-  removeItem(key: string): void {
-    this.items.delete(key);
-  }
-  write(key: string, value: string): void {
-    this.items.set(key, value);
-  }
-  read(key: string): string | null {
-    return this.items.get(key) ?? null;
-  }
-}
+import { MemoryStorage } from './helpers/storage.ts';
 
 const KEY = 'celeste-online.settings';
 let store: MemoryStorage;
@@ -60,6 +37,15 @@ describe('settings', () => {
     for (const bad of ['', 'ABC', 'TOOMANYCHARS', 'ABC!?', 42, null]) {
       store.write(KEY, JSON.stringify({ name: 'rugu', colour: 1, muted: false, room: bad }));
       expect(loadSettings().room).toBe('');
+    }
+  });
+
+  it('assigns a random ghost colour when starting with empty storage', () => {
+    const spy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    try {
+      expect(loadSettings().colour).toBe(Math.floor(0.5 * GHOST_COLOURS.length));
+    } finally {
+      spy.mockRestore();
     }
   });
 

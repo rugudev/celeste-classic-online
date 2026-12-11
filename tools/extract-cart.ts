@@ -66,6 +66,10 @@ function hexDigit(ch: string): number {
   return v;
 }
 
+function hexByte(str: string, at: number): number {
+  return (hexDigit(str[at]) << 4) | hexDigit(str[at + 1]);
+}
+
 /**
  * `__gfx__` is 128 lines of 128 hex digits: one digit per pixel, one line per
  * pixel row, left to right. Returns palette indices, row-major.
@@ -99,7 +103,7 @@ export function parseGff(lines: string[]): Uint8Array {
   }
   const flags = new Uint8Array(256);
   for (let i = 0; i < hex.length / 2; i++) {
-    flags[i] = (hexDigit(hex[i * 2]) << 4) | hexDigit(hex[i * 2 + 1]);
+    flags[i] = hexByte(hex, i * 2);
   }
   return flags;
 }
@@ -127,7 +131,7 @@ export function parseMap(mapLines: string[], gfx: Uint8Array): Uint8Array {
       throw new Error(`__map__ row ${y} should be ${MAP_W * 2} chars, found ${line.length}`);
     }
     for (let x = 0; x < MAP_W; x++) {
-      tiles[y * MAP_W + x] = (hexDigit(line[x * 2]) << 4) | hexDigit(line[x * 2 + 1]);
+      tiles[y * MAP_W + x] = hexByte(line, x * 2);
     }
   }
 
@@ -231,21 +235,23 @@ export function parseSfx(lines: string[]): SfxJson[] {
       throw new Error(`__sfx__ row ${i} should be ${expected} chars, found ${line.length}`);
     }
 
-    const byteAt = (index: number): number =>
-      (hexDigit(line[index * 2]) << 4) | hexDigit(line[index * 2 + 1]);
-
     const notes: number[] = [];
     for (let n = 0; n < NOTES_PER_SFX; n++) {
       const at = 8 + n * 5;
       notes.push(
-        (hexDigit(line[at]) << 4) | hexDigit(line[at + 1]),
+        hexByte(line, at),
         hexDigit(line[at + 2]),
         hexDigit(line[at + 3]),
         hexDigit(line[at + 4]),
       );
     }
 
-    out.push({ speed: byteAt(1), loopStart: byteAt(2), loopEnd: byteAt(3), notes });
+    out.push({
+      speed: hexByte(line, 2),
+      loopStart: hexByte(line, 4),
+      loopEnd: hexByte(line, 6),
+      notes,
+    });
   }
   return out;
 }
@@ -268,10 +274,10 @@ export function parseMusic(lines: string[]): MusicJson[] {
         `__music__ row ${i} is not "<flags> <4 channel bytes>": ${JSON.stringify(line)}`,
       );
     }
-    const flags = (hexDigit(match[1][0]) << 4) | hexDigit(match[1][1]);
+    const flags = hexByte(match[1], 0);
     const channels: number[] = [];
     for (let c = 0; c < 4; c++) {
-      const byte = ((hexDigit(match[2][c * 2]) << 4) | hexDigit(match[2][c * 2 + 1])) & 0x7f;
+      const byte = hexByte(match[2], c * 2) & 0x7f;
       channels.push(byte & CHANNEL_OFF ? -1 : byte);
     }
     return { flags, channels };

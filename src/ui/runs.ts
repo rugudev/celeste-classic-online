@@ -68,16 +68,10 @@ function parseRun(value: unknown): RunRecord | null {
 
 /** Most recent first. */
 export function loadRuns(): RunRecord[] {
-  let raw: string | null;
-  try {
-    raw = localStorage.getItem(KEY);
-  } catch {
-    return [];
-  }
-  if (raw === null) return [];
-
   let parsed: unknown;
   try {
+    const raw = localStorage.getItem(KEY);
+    if (raw === null) return [];
     parsed = JSON.parse(raw);
   } catch {
     return [];
@@ -118,13 +112,9 @@ export function clearRuns(): void {
  */
 export function bestRun(runs: readonly RunRecord[]): RunRecord | null {
   if (runs.length === 0) return null;
-
-  const finished = runs.filter((run) => run.completed);
-  if (finished.length > 0) {
-    return finished.reduce((best, run) => (run.seconds < best.seconds ? run : best));
-  }
   return runs.reduce((best, run) => {
-    if (run.level !== best.level) return run.level > best.level ? run : best;
+    if (run.completed !== best.completed) return run.completed ? run : best;
+    if (!run.completed && run.level !== best.level) return run.level > best.level ? run : best;
     return run.seconds < best.seconds ? run : best;
   });
 }
@@ -162,7 +152,6 @@ const DAY = 24 * HOUR;
 /** A rough "when", which is all anyone wants from a run log. */
 export function formatWhen(startedAt: number, now: number = Date.now()): string {
   const ago = now - startedAt;
-  if (ago < 0) return 'just now';
   if (ago < MINUTE) return 'just now';
   if (ago < HOUR) return `${Math.floor(ago / MINUTE)}m ago`;
   if (ago < DAY) return `${Math.floor(ago / HOUR)}h ago`;

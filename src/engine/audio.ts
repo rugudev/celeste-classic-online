@@ -56,6 +56,23 @@ interface Channel {
   endsAt: number;
 }
 
+function stopSource(source: AudioBufferSourceNode): void {
+  source.onended = null;
+  try {
+    source.stop();
+  } catch {
+    // Already stopped, or never started.
+  }
+  source.disconnect();
+}
+
+function resetChannel(channel: Channel): void {
+  channel.source = null;
+  channel.sfx = -1;
+  channel.isMusic = false;
+  channel.endsAt = 0;
+}
+
 export interface Pico8AudioOptions {
   /** Master volume, 0 to 1. */
   volume?: number;
@@ -237,7 +254,7 @@ export class Pico8Audio implements AudioSink {
     const buffer = this.buffer(n, null);
     if (!buffer) return;
 
-    const channel = this.pickChannel(n);
+    const channel = this.pickChannel(n, ctx.currentTime);
     if (channel === null) return;
 
     // PICO-8 never lets the same sfx sound twice at once.
@@ -271,17 +288,12 @@ export class Pico8Audio implements AudioSink {
    * `music(n, 0, 7)` and keeps the fourth for effects, so there is never any
    * contention to resolve.
    */
-  private pickChannel(n: number): Channel | null {
-    const ctx = this.ctx;
-    if (!ctx) return null;
-
+  private pickChannel(n: number, now: number): Channel | null {
     const reserved = this.musicMask | this.musicChannels;
     let candidates = this.channels.filter((_, i) => (reserved & (1 << i)) === 0);
     if (candidates.length === 0) candidates = this.channels;
 
-    const idle = candidates.find(
-      (c) => c.source === null || c.endsAt <= ctx.currentTime || c.sfx === n,
-    );
+    const idle = candidates.find((c) => c.source === null || c.endsAt <= now || c.sfx === n);
     if (idle) return idle;
 
     let best: Channel | null = null;
@@ -300,18 +312,8 @@ export class Pico8Audio implements AudioSink {
 
   private releaseChannel(channel: Channel): void {
     const source = channel.source;
-    channel.source = null;
-    channel.sfx = -1;
-    channel.isMusic = false;
-    channel.endsAt = 0;
-    if (!source) return;
-    source.onended = null;
-    try {
-      source.stop();
-    } catch {
-      // Already stopped, or never started.
-    }
-    source.disconnect();
+    resetChannel(channel);
+    if (source) stopSource(source);
   }
 
   // -------------------------------------------------------------------------
@@ -364,11 +366,7 @@ export class Pico8Audio implements AudioSink {
 
   private fadeOutMusic(fadeMs: number): void {
     const { ctx, musicGain } = this;
-    if (!ctx || !musicGain) {
-      this.stopMusic();
-      return;
-    }
-    if (fadeMs <= 0) {
+    if (!ctx || !musicGain || fadeMs <= 0) {
       this.stopMusic();
       return;
     }
@@ -400,24 +398,11 @@ export class Pico8Audio implements AudioSink {
     this.musicMask = 0;
     this.musicChannels = 0;
 
-    for (const source of this.musicSources) {
-      source.onended = null;
-      try {
-        source.stop();
-      } catch {
-        // Already finished.
-      }
-      source.disconnect();
-    }
+    for (const source of this.musicSources) stopSource(source);
     this.musicSources.clear();
 
     for (const channel of this.channels) {
-      if (channel.isMusic) {
-        channel.source = null;
-        channel.sfx = -1;
-        channel.isMusic = false;
-        channel.endsAt = 0;
-      }
+      if (channel.isMusic) resetChannel(channel);
     }
   }
 
@@ -529,11 +514,11 @@ export class Pico8Audio implements AudioSink {
 
   private evictIfNeeded(): void {
     while (this.cachedSamples > CACHE_SAMPLE_BUDGET && this.cache.size > 1) {
-      const oldest = this.cache.keys().next();
+      const oldest = this.cache.entries().next();
       if (oldest.done) return;
-      const dropped = this.cache.get(oldest.value);
-      this.cache.delete(oldest.value);
-      if (dropped) this.cachedSamples -= dropped.length;
+      const [key, dropped] = oldest.value;
+      this.cache.delete(key);
+      this.cachedSamples -= dropped.length;
     }
   }
 }

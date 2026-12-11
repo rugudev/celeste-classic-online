@@ -30,8 +30,6 @@ export interface Settings {
   room: string;
 }
 
-const DEFAULTS: Settings = { name: '', colour: 0, muted: false, room: '' };
-
 function read(): unknown {
   try {
     const raw = localStorage.getItem(KEY);
@@ -43,16 +41,17 @@ function read(): unknown {
 
 export function loadSettings(): Settings {
   const stored = read();
-  if (typeof stored !== 'object' || stored === null) return { ...DEFAULTS };
-  const { name, colour, muted, room } = stored as Partial<Settings>;
+  const { name, colour, muted, room } = (
+    typeof stored === 'object' && stored !== null ? stored : {}
+  ) as Partial<Settings>;
   return {
-    name: typeof name === 'string' ? sanitiseName(name) : DEFAULTS.name,
+    name: typeof name === 'string' ? sanitiseName(name) : '',
     colour:
       typeof colour === 'number' && colour >= 0 && colour < GHOST_COLOURS.length
         ? Math.floor(colour)
         : suggestColour(),
-    muted: typeof muted === 'boolean' ? muted : DEFAULTS.muted,
-    room: typeof room === 'string' ? (normaliseRoomCode(room) ?? DEFAULTS.room) : DEFAULTS.room,
+    muted: typeof muted === 'boolean' ? muted : false,
+    room: typeof room === 'string' ? (normaliseRoomCode(room) ?? '') : '',
   };
 }
 

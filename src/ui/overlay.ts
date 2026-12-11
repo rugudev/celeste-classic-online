@@ -116,7 +116,7 @@ export class Overlay {
    * multiplayer and vanishes for solo. There is only ever one of it: it is
    * moved into whichever screen is showing.
    */
-  private readonly identityRow = el('label', 'row identity');
+  private readonly identityRow = el('label', 'row');
   private readonly titleIdentity = el('div', 'slot');
   private readonly inviteIdentity = el('div', 'slot');
 
@@ -141,7 +141,7 @@ export class Overlay {
   /** Keycaps by the button they stand for, for the held-key highlight. */
   private readonly capsByButton = new Map<number, SVGSVGElement[]>();
   private readonly keyGroups = new Map<string, HTMLElement>();
-  private readonly keyLabels = new Map<string, HTMLElement>();
+  private soundLabel: HTMLElement | null = null;
 
   private screen: ScreenName = 'title';
   private titleStep: TitleStep = 'choose';
@@ -249,7 +249,7 @@ export class Overlay {
     else if (this.titleStep === 'join') this.tryJoin();
   }
 
-  /** The nickname field, with the colour your ghost will be drawn in. */
+  /** The nickname field, shared between the title and invite screens. */
   private buildIdentity(): void {
     this.nameInput.type = 'text';
     this.nameInput.maxLength = MAX_NAME_LENGTH;
@@ -426,7 +426,7 @@ export class Overlay {
       const text = el('span', 'klabel', label);
       root.append(text);
       this.keyGroups.set(id, root);
-      this.keyLabels.set(id, text);
+      if (id === 'sound') this.soundLabel = text;
       return root;
     };
 
@@ -476,8 +476,7 @@ export class Overlay {
   /** The ghost keys only do something when there are other players. */
   private refreshControls(): void {
     this.keyGroups.get('sound')?.classList.toggle('off', this.muted);
-    const sound = this.keyLabels.get('sound');
-    if (sound) sound.textContent = this.muted ? 'muted' : 'sound';
+    if (this.soundLabel) this.soundLabel.textContent = this.muted ? 'muted' : 'sound';
 
     const together = this.screen === 'playing';
     this.keyGroups.get('ghosts')?.classList.toggle('hidden', !together);
@@ -522,10 +521,6 @@ export class Overlay {
       this.roster.replaceChildren();
       this.setNotice('');
     }
-  }
-
-  get current(): ScreenName {
-    return this.screen;
   }
 
   /** Whether the game is running and should be taking input. */
@@ -597,16 +592,14 @@ export class Overlay {
   }
 }
 
-/** Reads the `from=NAME` of a share link: who is inviting us. */
-function hostNameFromHash(hash: string): string {
-  const match = /[#&]from=([^&]+)/i.exec(hash);
-  if (!match) return '';
+/** Reads one parameter from a `#key=value&...` URL hash. */
+function hashParam(hash: string, key: string): string | null {
+  const match = new RegExp(`[#&]${key}=([^&]+)`, 'i').exec(hash);
+  if (!match) return null;
   try {
-    // Untrusted: it comes from a URL anyone can edit, so it is cleaned up the
-    // same way a name off the wire is before being shown.
-    return sanitiseName(decodeURIComponent(match[1]));
+    return decodeURIComponent(match[1]);
   } catch {
-    return '';
+    return null;
   }
 }
 
@@ -614,18 +607,16 @@ function hostNameFromHash(hash: string): string {
 export function inviteFromHash(hash: string = location.hash): Invite | null {
   const code = roomCodeFromHash(hash);
   if (!code) return null;
-  return { code, from: hostNameFromHash(hash) };
+  // Untrusted: it comes from a URL anyone can edit, so it is cleaned up the
+  // same way a name off the wire is before being shown.
+  const from = hashParam(hash, 'from');
+  return { code, from: from ? sanitiseName(from) : '' };
 }
 
 /** Reads a `#room=CODE` share link, if there is one. */
 export function roomCodeFromHash(hash: string = location.hash): string | null {
-  const match = /[#&]room=([^&]+)/i.exec(hash);
-  if (!match) return null;
-  try {
-    return normaliseRoomCode(decodeURIComponent(match[1]));
-  } catch {
-    return null;
-  }
+  const raw = hashParam(hash, 'room');
+  return raw ? normaliseRoomCode(raw) : null;
 }
 
 /**

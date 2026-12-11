@@ -117,20 +117,24 @@ async function boot(): Promise<void> {
   let soloRun: { startedAt: number; maxLevel: number } | null = null;
 
   /**
-   * The room we are in, or were last in. Whose it is matters on the way out: a
-   * host's room stops existing when they leave, so keeping its code in the URL
-   * would invite them to join themselves, while a joiner's target is probably
-   * still up and is exactly what they need to retry.
+   * Whether the room we are in (or last entered) is one we hosted. A host's
+   * room stops existing when they leave, so keeping its code in the URL would
+   * invite them to join themselves, while a joiner's target is probably still
+   * up and is exactly what they need to retry.
    */
-  let currentRoom: { code: string; isHost: boolean } | null = null;
+  let hosting = false;
 
   const heightBar = new HeightBar(stage, canvas);
   let bestEverLevel = bestLevel(loadRuns());
 
-  function tearDownSession(): void {
-    attemptId++;
+  function clearJoinTimer(): void {
     if (joinTimer !== null) clearTimeout(joinTimer);
     joinTimer = null;
+  }
+
+  function tearDownSession(): void {
+    attemptId++;
+    clearJoinTimer();
     for (const off of sessionUnsubs) off();
     sessionUnsubs = [];
 
@@ -141,6 +145,13 @@ async function boot(): Promise<void> {
 
     oldSession?.stop();
     if (oldTransport) void oldTransport.leave();
+  }
+
+  function beginClimb(): void {
+    world = makeWorld(assets, audio);
+    world.beginGame();
+    tickCount = 0;
+    input.reset();
   }
 
   /**
@@ -172,12 +183,19 @@ async function boot(): Promise<void> {
     overlay.setRuns(runs);
   }
 
-  function failToError(detail: ErrorDetail): void {
+  function exitPlay(): void {
     finishSoloRun();
     tearDownSession();
-    if (currentRoom?.isHost) updateUrlHash(null);
+    if (hosting) {
+      updateUrlHash(null);
+      hosting = false;
+    }
     input.reset();
     world.titleScreen();
+  }
+
+  function failToError(detail: ErrorDetail): void {
+    exitPlay();
     overlay.showError(detail);
   }
 
@@ -186,23 +204,16 @@ async function boot(): Promise<void> {
    * needed to try again, and wiping it turned every failure into retyping it.
    */
   function leaveToTitle(): void {
-    finishSoloRun();
-    tearDownSession();
-    if (currentRoom?.isHost) updateUrlHash(null);
-    input.reset();
-    world.titleScreen();
+    exitPlay();
     overlay.show('title');
   }
 
   function startSolo(): void {
     tearDownSession();
-    currentRoom = null;
+    hosting = false;
     updateUrlHash(null);
 
-    world = makeWorld(assets, audio);
-    world.beginGame();
-    tickCount = 0;
-    input.reset();
+    beginClimb();
     soloRun = { startedAt: Date.now(), maxLevel: 0 };
 
     overlay.show('solo');
@@ -217,7 +228,7 @@ async function boot(): Promise<void> {
   ): Promise<void> {
     tearDownSession();
     const myAttempt = attemptId;
-    currentRoom = { code, isHost };
+    hosting = isHost;
 
     const name = rawName.trim() || suggestName();
     settings.name = name;
@@ -254,10 +265,8 @@ async function boot(): Promise<void> {
 
     /** Starts the mountain, once we know there is a room to climb it in. */
     const beginRoom = (): void => {
-      world = makeWorld(assets, audio);
-      world.beginGame();
-      tickCount = 0;
-      input.reset();
+      clearJoinTimer();
+      beginClimb();
       soloRun = null;
 
       updateUrlHash(code);
@@ -326,7 +335,7 @@ async function boot(): Promise<void> {
 
     joinTimer = setTimeout(() => {
       joinTimer = null;
-      if (session !== nextSession) return;
+      if (session !== nextSession || nextSession.isJoined) return;
       failToError({
         title: "can't join",
         message: sawPeer

@@ -75,7 +75,7 @@ function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
-export function clampLevel(level: number): number {
+function clampLevel(level: number): number {
   if (!Number.isFinite(level)) return 0;
   return Math.min(SUMMIT_LEVEL, Math.max(0, Math.floor(level)));
 }
@@ -166,7 +166,7 @@ function wobble(row: number, seed: number): number {
  * carries grain and the odd ledge, the shaded face fades across two dithered
  * columns, and the snow line is a checkerboard rather than an edge.
  */
-export function drawPeak(
+function drawPeak(
   g: CanvasRenderingContext2D,
   width: number,
   height: number,
@@ -221,7 +221,7 @@ export function drawPeak(
     }
 
     // The dithered edge where the light you have climbed into runs out.
-    if (climbed > 0 && Math.abs(y - Math.round(climbRow)) < 1) {
+    if (climbed > 0 && y === Math.round(climbRow)) {
       for (let x = left; x <= right; x++) {
         if (x < 0 || x >= width || (x + y) % 2 === 0) continue;
         g.fillStyle = snowy ? SNOW_LIT : TRAIL_LIT;
@@ -313,6 +313,8 @@ export class HeightBar {
   private readonly best = div('hb-best hidden');
 
   private canvas: HTMLCanvasElement | null = null;
+  private lineRopeLit: SVGRectElement | null = null;
+  private lineRungs: SVGRectElement[] = [];
   private spec: GaugeSpec | null = null;
   /** The spec and height the drawing was last built for. */
   private built = '';
@@ -392,6 +394,8 @@ export class HeightBar {
       canvas.style.width = `${spec.width}px`;
       canvas.style.height = `${height}px`;
       this.canvas = canvas;
+      this.lineRopeLit = null;
+      this.lineRungs = [];
       this.track.replaceChildren(canvas, this.best, this.climbers);
     } else {
       this.canvas = null;
@@ -414,23 +418,25 @@ export class HeightBar {
       'aria-hidden': 'true',
     });
     const cx = Math.round(width / 2);
-    svg.append(svgNode('rect', { class: 'hb-rope', x: cx, y: 0, width: 1, height }));
-    svg.append(svgNode('rect', { class: 'hb-rope-lit', x: cx, y: height, width: 1, height: 0 }));
+    const lit = svgNode('rect', { class: 'hb-rope-lit', x: cx, y: height, width: 1, height: 0 });
+    svg.append(svgNode('rect', { class: 'hb-rope', x: cx, y: 0, width: 1, height }), lit);
 
+    const rungs: SVGRectElement[] = [];
     for (let level = 0; level <= SUMMIT_LEVEL; level++) {
       const y = Math.round(height - climbFraction(level) * height);
       const w = level % 5 === 0 ? 11 : 7;
-      svg.append(
-        svgNode('rect', {
-          class: 'hb-rung',
-          'data-level': level,
-          x: cx - Math.floor(w / 2),
-          y: Math.min(height - 1, y),
-          width: w,
-          height: 1,
-        }),
-      );
+      const rung = svgNode('rect', {
+        class: 'hb-rung',
+        x: cx - Math.floor(w / 2),
+        y: Math.min(height - 1, y),
+        width: w,
+        height: 1,
+      });
+      rungs.push(rung);
+      svg.append(rung);
     }
+    this.lineRopeLit = lit;
+    this.lineRungs = rungs;
     return svg;
   }
 
@@ -475,27 +481,25 @@ export class HeightBar {
   }
 
   private drawLine(level: number, climbed: number): void {
-    const lit = this.track.querySelector<SVGRectElement>('.hb-rope-lit');
-    if (lit) {
+    if (this.lineRopeLit) {
       const height = this.height * climbed;
-      lit.setAttribute('y', String(this.height - height));
-      lit.setAttribute('height', String(height));
+      this.lineRopeLit.setAttribute('y', String(this.height - height));
+      this.lineRopeLit.setAttribute('height', String(height));
     }
     const reached = clampLevel(level);
-    for (const rung of this.track.querySelectorAll<SVGRectElement>('.hb-rung')) {
-      const at = Number(rung.dataset.level);
-      rung.classList.toggle('lit', at <= reached && level !== TITLE_LEVEL);
+    for (let at = 0; at < this.lineRungs.length; at++) {
+      this.lineRungs[at].classList.toggle('lit', at <= reached && level !== TITLE_LEVEL);
     }
   }
 
   private drawClimbers(spec: GaugeSpec, level: number, peers: readonly PeerClimber[]): void {
-    const onTitle = level === TITLE_LEVEL;
+    const selfLevel = level === TITLE_LEVEL ? 0 : level;
     const list: Climber[] = [
       {
         id: 'you',
-        label: formatAltitude(onTitle ? 0 : clampLevel(level)),
+        label: formatAltitude(selfLevel),
         hair: SELF_HAIR,
-        level: onTitle ? 0 : level,
+        level: selfLevel,
         isSelf: true,
       },
     ];

@@ -257,18 +257,12 @@ button.tiny {
   inset: 0;
 }
 
-.hb-rope {
-  fill: #2b3147;
-}
-
-.hb-rope-lit {
-  fill: #c2c3c7;
-}
-
+.hb-rope,
 .hb-rung {
   fill: #2b3147;
 }
 
+.hb-rope-lit,
 .hb-rung.lit {
   fill: #c2c3c7;
 }
@@ -421,7 +415,6 @@ button.tiny {
   font-size: 12px;
 }
 
-/* Colour comes from the player's own ghost colour, set in code. */
 .pname {
   color: var(--fg);
 }
@@ -527,9 +520,4 @@ button.tiny {
  */
 .slot {
   display: contents;
-}
-
-.row.identity .dot {
-  width: 10px;
-  height: 10px;
 }

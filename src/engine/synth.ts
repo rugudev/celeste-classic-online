@@ -110,6 +110,12 @@ const WAVEFORM = 1;
 const VOLUME = 2;
 const EFFECT = 3;
 
+function sfxBaseLength(sfx: Sfx): number {
+  return sfx.loopEnd === 0 && sfx.loopStart > 0
+    ? Math.min(NOTES_PER_SFX, sfx.loopStart)
+    : NOTES_PER_SFX;
+}
+
 /**
  * How many notes a one-shot `sfx()` call plays for.
  *
@@ -119,14 +125,11 @@ const EFFECT = 3;
  * marking an early end.
  */
 export function sfxEndNote(sfx: Sfx): number {
-  let endNote = NOTES_PER_SFX;
-  if (sfx.loopEnd === 0 && sfx.loopStart > 0) {
-    endNote = Math.min(endNote, sfx.loopStart);
-  }
+  let endNote = sfxBaseLength(sfx);
   if (!sfxHasLoop(sfx)) {
     let lastAudible = 0;
     for (let n = 0; n < NOTES_PER_SFX; n++) {
-      if (noteField(sfx, n, VOLUME) > 0) lastAudible = Math.min(NOTES_PER_SFX, n + 1);
+      if (noteField(sfx, n, VOLUME) > 0) lastAudible = n + 1;
     }
     endNote = Math.min(endNote, lastAudible);
   }
@@ -156,9 +159,7 @@ export function patternTicks(pattern: MusicPattern, sfxList: readonly Sfx[]): nu
     if (sfxHasLoop(sfx)) {
       looping = Math.max(looping, NOTES_PER_SFX * speed);
     } else {
-      let endNote = NOTES_PER_SFX;
-      if (sfx.loopEnd === 0 && sfx.loopStart > 0) endNote = Math.min(endNote, sfx.loopStart);
-      noLoop = endNote * speed;
+      noLoop = sfxBaseLength(sfx) * speed;
       break;
     }
   }
@@ -370,17 +371,20 @@ export function renderSfx(sfx: Sfx, options: RenderOptions = {}): Float32Array {
 
         const withinNote = frac(offset);
         const seconds = offset * secondsPerNote;
+        const effect = noteField(sfx, note, EFFECT);
 
-        switch (noteField(sfx, note, EFFECT)) {
+        switch (effect) {
           case FX_NONE:
             break;
 
-          case FX_SLIDE:
+          case FX_SLIDE: {
             // Documented as sliding *to* the next note; it is actually *from*
             // the previous one.
-            freq = keyToFreq(prevKey) + (freq - keyToFreq(prevKey)) * withinNote;
+            const prevFreq = keyToFreq(prevKey);
+            freq = prevFreq + (freq - prevFreq) * withinNote;
             if (prevVolume > 0) target = prevVolume + (target - prevVolume) * withinNote;
             break;
+          }
 
           case FX_VIBRATO: {
             // A triangle between -0.25 and 0.25, bending up by a semitone.
@@ -406,7 +410,7 @@ export function renderSfx(sfx: Sfx, options: RenderOptions = {}): Float32Array {
             // Cycle the group of four notes this one belongs to. Fast runs at
             // a quarter of the row, slow at an eighth, both halved when the
             // sfx is already quick.
-            const divisor = noteField(sfx, note, EFFECT) === FX_ARP_FAST ? 4 : 8;
+            const divisor = effect === FX_ARP_FAST ? 4 : 8;
             const rate = (speed <= 8 ? 32 : 16) / divisor;
             const step = Math.floor(rate * MODULATION_HZ * seconds);
             const arpNote = (note & ~3) | (step & 3);
