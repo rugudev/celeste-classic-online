@@ -303,7 +303,6 @@ async function boot(): Promise<void> {
         failToError({
           title: 'disconnected',
           message: 'The host left the room.',
-          retryCode: code,
         });
       }),
       nextTransport.onPeerJoin(() => {

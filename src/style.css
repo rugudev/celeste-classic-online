@@ -171,11 +171,13 @@ body:not(.touch-mode) .topbar-toggles {
 }
 
 .row.actions {
+  align-items: stretch;
   gap: 8px;
 }
 
 .row.actions button {
   flex: 1;
+  white-space: nowrap;
 }
 
 .label {
@@ -249,8 +251,7 @@ button.tiny {
   display: flex;
   flex-direction: column;
   align-items: center;
-  /* Room for a climber standing on the summit, who overhangs the track. */
-  gap: 18px;
+  gap: 0;
   /* Never steal a click from the game. */
   pointer-events: none;
   font-size: 10px;
@@ -262,6 +263,8 @@ button.tiny {
   display: flex;
   align-items: center;
   line-height: 0;
+  /* Centre the pole (column 1 of 6) on the peak, so the flag flies right of it. */
+  transform: translateX(3px);
 }
 
 /* Width and height are set in code: they follow the room beside the screen. */

@@ -70,9 +70,9 @@ export interface ErrorDetail {
   title: string;
   message: string;
   /**
-   * A room worth another attempt, if there is one. A wrong code is worth
-   * retyping, and a host who closed their tab may well be back. Never set for
-   * a host's own room: rejoining that as a client would reach nobody.
+   * A room worth another attempt, if there is one (e.g. a join timeout or
+   * transient transport error). Never set for a host's own room or after a
+   * host has left: retrying those would reach nobody.
    */
   retryCode?: string | undefined;
 }
@@ -327,11 +327,10 @@ export class Overlay {
    */
   private buildError(): void {
     this.errorActions.append(
-      this.retryButton,
       button('', 'play solo', () => this.callbacks.onSolo()),
       button('', 'back', () => this.callbacks.onLeave()),
     );
-    this.errorView.append(this.errorTitle, this.errorText, this.errorActions);
+    this.errorView.append(this.errorTitle, this.errorText, this.retryButton, this.errorActions);
   }
 
   private retry(): void {
