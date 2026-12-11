@@ -215,8 +215,7 @@ button.tiny {
 .hb-cap {
   display: flex;
   align-items: center;
-  gap: 4px;
-  color: #5f574f;
+  line-height: 0;
 }
 
 /* Width and height are set in code: they follow the room beside the screen. */

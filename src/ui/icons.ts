@@ -79,27 +79,38 @@ function paint(
 // -- the climber -----------------------------------------------------------
 
 /**
- * Madeline as the cart draws her - sprite 1, pixel for pixel - with the chain
- * of hair blobs that trails behind her.
+ * Madeline, looking up at what she is climbing.
  *
- * In game the chain is simulated and lags wherever she came from. A gauge
- * marker has no motion to lag behind, so the chain is drawn once, sweeping
- * down and back: hair streams opposite the way you are going, and the way you
- * are going is up.
+ * This is not drawn by hand: it is sprite 7 of the cart with its hair put
+ * where the cart would put it. The hair is never part of the sprite - the
+ * game keeps a chain of five blobs of radius 2, 2, 1, 1, 1, each easing two
+ * thirds of the way toward the one in front of it, and paints them with
+ * `circfill` every frame. These pixels are that chain at rest, settled behind
+ * her head because the chain is anchored two pixels behind her face, painted
+ * with the same midpoint fill the engine uses and with the sprite laid over
+ * the top - exactly the order `draw_hair` then `spr` produces on screen.
+ *
+ * `tests/ui-icons.test.ts` re-derives the hair from `hair.ts` and fails if
+ * these pixels and the game ever disagree.
  */
 const CLIMBER_ROWS: readonly string[] = [
-  '............',
-  '.....hhhhhh.',
-  '..hhhhhhhhhh',
-  '.hhhhhhssssh',
-  'hhh.hhseessh',
-  'hh...hsssss.',
-  'h.....bbbb..',
-  '......l..l..',
+  '.hhhhhhh.',
+  'hhhsesseh',
+  'hhhsssssh',
+  'hhhsssssh',
+  '.hhbbbbh.',
+  '..hbbbb..',
+  '...l..l..',
 ];
 
-/** Her body's centre column within `CLIMBER_ROWS`, trail excluded. */
-const BODY_CENTRE = 8;
+/** Where the sprite's own left edge sits inside `CLIMBER_ROWS`. */
+const SPRITE_X = 1;
+/** Which row of `CLIMBER_ROWS` the sprite's top row became. */
+const SPRITE_Y = -1;
+
+/** The middle of her body, and the row her feet stand on. */
+const BODY_CENTRE = SPRITE_X + 4;
+const FEET_ROW = SPRITE_Y + 8;
 
 const SKIN = cssColour(15);
 const EYES = cssColour(1);
@@ -141,8 +152,13 @@ export const CLIMBER = {
   height: CLIMBER_ART.length,
   /** Distance from the icon's left edge to the middle of her body. */
   anchorX: BODY_CENTRE + 1,
-  /** Rows of icon below her feet - just the outline. */
-  anchorBelow: 1,
+  /** Rows of icon below her feet: the outline, and nothing else. */
+  anchorBelow: CLIMBER_ART.length - (FEET_ROW + 1),
+  /** The art itself, unpadded, so a test can check it against the game. */
+  rows: CLIMBER_ROWS,
+  /** Where the cart's sprite sits inside `rows`. */
+  spriteX: SPRITE_X,
+  spriteY: SPRITE_Y,
 } as const;
 
 /** One climber, hair in their own colour, standing on the bottom of the icon. */

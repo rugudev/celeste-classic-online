@@ -16,7 +16,7 @@
  *   line - a single hairline with a rung per room, for when there is no margin
  *          to spare. Same information, a tenth of the width.
  *
- * Either way each player is Madeline with her hair streaming behind her,
+ * Either way each player is Madeline looking up the slope, hair at rest,
  * standing at their own altitude in the colour their ghost wears in game.
  *
  * Heights use the cart's own reckoning, the same as its room titles: the first
@@ -331,8 +331,10 @@ export class HeightBar {
     host: HTMLElement,
     private readonly screen: HTMLElement,
   ) {
+    // The flag says "summit" on its own; the word would only be the caption
+    // of a picture nobody needs captioned.
     const cap = div('hb-cap');
-    cap.append(flagIcon(2), span('hb-capword', 'summit'));
+    cap.append(flagIcon(2));
 
     this.track.append(this.best, this.climbers);
     this.root.append(cap, this.track);
