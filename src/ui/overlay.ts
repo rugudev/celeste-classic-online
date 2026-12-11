@@ -12,7 +12,6 @@ import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import type { PeerView } from '../net/session.ts';
 import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
 import { arrowKey, letterKey } from './icons.ts';
-import { bestRun, formatAltitude, formatDuration, formatWhen, type RunRecord } from './runs.ts';
 
 export type ScreenName = 'title' | 'invite' | 'connecting' | 'solo' | 'playing' | 'error';
 
@@ -52,7 +51,6 @@ export interface OverlayCallbacks {
   onJoin(code: string, name: string): void;
   onLeave(): void;
   onNameChange(name: string): void;
-  onClearRuns(): void;
   onToggleMute(): void;
   onToggleGhosts(): void;
   onToggleNames(): void;
@@ -88,9 +86,6 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-/** How many recent runs the title screen lists. */
-const RUNS_SHOWN = 5;
-
 function button(className: string, text: string, onClick: () => void): HTMLButtonElement {
   const node = el('button', className, text);
   node.type = 'button';
@@ -112,7 +107,6 @@ export class Overlay {
   private readonly chooseRow = el('div', 'row actions');
   private readonly actionsRow = el('div', 'row actions');
   private readonly confirmButton = button('primary', 'join room', () => this.confirm());
-  private readonly runsView = el('div', 'runs');
 
   /**
    * Who you are, as one widget rather than a field that appears for
@@ -236,7 +230,6 @@ export class Overlay {
       this.codeRow,
       this.actionsRow,
       this.joinHint,
-      this.runsView,
     );
   }
 
@@ -372,44 +365,6 @@ export class Overlay {
 
   setName(name: string): void {
     this.nameInput.value = name;
-  }
-
-  /**
-   * Draws the solo run history. Only the most recent few are listed - the
-   * point is to see progress at a glance, not to scroll a log.
-   */
-  setRuns(runs: readonly RunRecord[]): void {
-    this.runsView.replaceChildren();
-    this.runsView.classList.toggle('hidden', runs.length === 0);
-    if (runs.length === 0) return;
-
-    const head = el('div', 'runs-head');
-    head.append(
-      el('span', '', `your runs (${runs.length})`),
-      button('tiny', 'clear', () => this.callbacks.onClearRuns()),
-    );
-    this.runsView.append(head);
-
-    const addRow = (run: RunRecord, className: string, when: string): void => {
-      const row = el('div', className);
-      row.append(
-        el('span', 'run-alt', formatAltitude(run.level, run.completed)),
-        el('span', 'run-time', formatDuration(run.seconds)),
-        el('span', 'run-stat', `${run.deaths}✝`),
-        el('span', 'run-stat', `${run.berries}✦`),
-        el('span', 'run-when', when),
-      );
-      this.runsView.append(row);
-    };
-
-    const best = bestRun(runs);
-    if (best) addRow(best, 'run best', 'best');
-    for (const run of runs.slice(0, RUNS_SHOWN)) {
-      addRow(run, 'run', formatWhen(run.startedAt));
-    }
-    if (runs.length > RUNS_SHOWN) {
-      this.runsView.append(el('div', 'runs-more', `+${runs.length - RUNS_SHOWN} older`));
-    }
   }
 
   /**

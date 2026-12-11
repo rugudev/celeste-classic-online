@@ -28,7 +28,7 @@ import {
   type TransportMode,
 } from './ui/overlay.ts';
 import { HeightBar, type PeerClimber } from './ui/height-bar.ts';
-import { bestLevel, clearRuns, loadRuns, saveRun } from './ui/runs.ts';
+import { bestLevel, loadRuns, saveRun } from './ui/runs.ts';
 import { loadSettings, saveSettings, suggestName } from './ui/settings.ts';
 import { TouchControls } from './ui/touch.ts';
 
@@ -183,7 +183,6 @@ async function boot(): Promise<void> {
       completed,
     });
     bestEverLevel = bestLevel(runs);
-    overlay.setRuns(runs);
   }
 
   function exitPlay(): void {
@@ -383,11 +382,6 @@ async function boot(): Promise<void> {
       void enterRoom(code, name, settings.colour, transportMode, false);
     },
     onLeave: () => leaveToTitle(),
-    onClearRuns: () => {
-      clearRuns();
-      bestEverLevel = 0;
-      overlay.setRuns([]);
-    },
     onNameChange: (name) => {
       settings.name = name;
       saveSettings(settings);
@@ -408,7 +402,6 @@ async function boot(): Promise<void> {
   overlay.setName(settings.name);
   overlay.setMuted(audio.muted);
   overlay.setToggles({ ghosts: showGhosts, names: showNames });
-  overlay.setRuns(loadRuns());
 
   const invite = inviteFromHash();
   if (invite) overlay.setInvite(invite);

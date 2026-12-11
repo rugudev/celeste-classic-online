@@ -12,10 +12,7 @@ run history.
 
 **Play solo** runs the mountain on its own — no network, no room code. A
 climb gauge beside the screen shows how high you are against the summit, with
-a marker for your best ever, and finished or abandoned runs are kept in
-`localStorage` so you can see your progress on the title screen: height,
-time, deaths and berries. Nothing leaves your machine, and **clear** forgets
-it all.
+a marker for your best ever stored locally in `localStorage`.
 
 **Host a room** / **join** is the peer-to-peer racing mode, where everyone
 else shows up as a non-colliding ghost.
