@@ -17,8 +17,7 @@ a marker for your best ever stored locally in `localStorage`.
 **Host a room** / **join** is the peer-to-peer racing mode, where everyone
 else shows up as a non-colliding ghost.
 
-Controls: arrows move, Z/C jump, X/V dash, M mutes. While racing, G hides the
-ghosts and T hides their name tags.
+Controls: arrows move, Z/C jump, X/V dash, M mutes.
 
 ## Running locally
 

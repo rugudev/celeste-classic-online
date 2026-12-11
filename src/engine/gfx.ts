@@ -22,9 +22,18 @@ import { CHAR_W, CHAR_H, GLYPH_W, GLYPH_H, glyph } from './font.ts';
 
 /**
  * A 4x4 stencil that draws every other pixel, giving roughly half opacity on
- * a palette surface with no alpha channel. Used for ghosts.
+ * a palette surface with no alpha channel.
  */
 export const DITHER_HALF = 0x5a5a;
+
+/**
+ * The rest of a short opacity ramp: three quarters of the pixels, then one in
+ * four. With `DITHER_HALF` between them they give an effect four steps to
+ * dissolve through, which is as close to a fade as a palette surface gets.
+ * Each row of the 4x4 skips a different column, so neither reads as stripes.
+ */
+export const DITHER_THREE_QUARTERS = 0x8241;
+export const DITHER_QUARTER = 0x7dbe;
 
 export const SCREEN_W = 128;
 export const SCREEN_H = 128;

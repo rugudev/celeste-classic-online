@@ -2,19 +2,32 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { DITHER_HALF, Gfx, SCREEN_W, type GfxAssets } from '../src/engine/gfx.ts';
 import type { GhostState } from '../src/ghosts/interp.ts';
 import {
+  clearGhostDash,
+  COOL_FRAMES,
   createGhost,
+  heatedColour,
+  HEAT_MAX,
+  dashRadius,
+  dashStencil,
   drawGhost,
   drawGhosts,
   ghostColour,
   GHOST_COLOURS,
+  DASH_FRAMES,
+  onCrescent,
   resetGhostHair,
+  updateGhostDash,
   updateGhostHair,
 } from '../src/ghosts/render.ts';
 
-/** Sprite 1 is a solid 8x8 block of colour 8, the hair colour. */
+/**
+ * Sprite 1 is a solid 8x8 block of colour 8, the hair colour; sprite 29 - the
+ * cart's smoke - is a solid block of colour 7, so puffs can be counted.
+ */
 function makeAssets(): GfxAssets {
   const sprites = new Uint8Array(128 * 128);
   for (let y = 0; y < 8; y++) for (let x = 8; x < 16; x++) sprites[y * 128 + x] = 8;
+  for (let y = 8; y < 16; y++) for (let x = 104; x < 112; x++) sprites[y * 128 + x] = 7;
   return {
     sprites,
     flags: new Uint8Array(256),
@@ -95,16 +108,25 @@ describe('drawGhost', () => {
     expect(colours).toEqual(new Set([12]));
   });
 
-  it('draws at reduced opacity', () => {
+  it('draws solid: the colour is the player, so none of it is faded away', () => {
     const ghost = createGhost('a', '', 12);
     ghost.state = state();
     drawGhost(gfx, ghost, { showName: false });
 
     let drawn = 0;
     for (let y = 40; y < 48; y++) for (let x = 40; x < 48; x++) if (at(x, y) !== 0) drawn++;
-    // The sprite is a solid 8x8 block, so a solid draw would be 64.
-    expect(drawn).toBeGreaterThan(20);
-    expect(drawn).toBeLessThan(40);
+    // The fixture's sprite is a solid 8x8 block.
+    expect(drawn).toBe(64);
+  });
+
+  it('still fades when a caller asks it to', () => {
+    const ghost = createGhost('a', '', 12);
+    ghost.state = state();
+    drawGhost(gfx, ghost, { showName: false, dither: DITHER_HALF });
+
+    let drawn = 0;
+    for (let y = 40; y < 48; y++) for (let x = 40; x < 48; x++) if (at(x, y) !== 0) drawn++;
+    expect(drawn).toBe(32);
   });
 
   it('leaves the palette and stencil clean for whatever draws next', () => {
@@ -199,17 +221,18 @@ describe('ghost hair', () => {
 });
 
 describe('ghost colours', () => {
-  it('gives the eight supported players distinct colours', () => {
-    const colours = Array.from({ length: 8 }, (_, i) => ghostColour(i));
-    expect(new Set(colours).size).toBe(8);
+  it('gives the seven other players in a full room distinct colours', () => {
+    const colours = Array.from({ length: 7 }, (_, i) => ghostColour(i));
+    expect(new Set(colours).size).toBe(7);
   });
 
   it('wraps around beyond the palette', () => {
     expect(ghostColour(GHOST_COLOURS.length)).toBe(ghostColour(0));
   });
 
-  it('never reuses the red the local player wears', () => {
+  it('never reuses the red or blue the local player wears', () => {
     expect(GHOST_COLOURS).not.toContain(8);
+    expect(GHOST_COLOURS).not.toContain(12);
   });
 
   it('handles negative, fractional and non-finite indices safely', () => {
@@ -217,5 +240,253 @@ describe('ghost colours', () => {
     expect(ghostColour(1.9)).toBe(GHOST_COLOURS[1]);
     expect(ghostColour(Number.NaN)).toBe(GHOST_COLOURS[0]);
     expect(ghostColour(Infinity)).toBe(GHOST_COLOURS[0]);
+  });
+});
+
+describe('the dash crescent', () => {
+  /** A ghost that has just been seen dashing, with its mark settled. */
+  function dashed(over: Partial<GhostState> = {}): ReturnType<typeof createGhost> {
+    const ghost = createGhost('a', '', 12);
+    ghost.state = state({ djump: 1, ...over });
+    updateGhostDash(ghost); // the frame before
+    ghost.state = state({ dashing: true, djump: 0, ...over });
+    updateGhostDash(ghost); // the edge
+    return ghost;
+  }
+
+  it('grows from clear of the body to barely wider than it', () => {
+    expect(dashRadius(0)).toBe(3);
+    expect(dashRadius(DASH_FRAMES - 1)).toBe(6);
+    expect(dashRadius(2)).toBeGreaterThan(dashRadius(1));
+    // Never inside the 8x8 sprite, which is what made the old ring read as
+    // noise on the body rather than as a circle around it.
+    for (let age = 0; age < DASH_FRAMES; age++) expect(dashRadius(age)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('dissolves rather than stopping', () => {
+    expect(dashStencil(0)).toBe(0); // solid
+    expect(dashStencil(DASH_FRAMES - 1)).not.toBe(0);
+    // Out of range is clamped, not undefined.
+    expect(dashStencil(99)).toBe(dashStencil(DASH_FRAMES - 1));
+    expect(dashStencil(-1)).toBe(dashStencil(0));
+  });
+
+  it('keeps the arc behind the dash and drops the rest', () => {
+    // Dashing right, so the arc is kept on the left.
+    const behind = onCrescent(-4, 0, 4, -1, 0);
+    const ahead = onCrescent(4, 0, 4, -1, 0);
+    expect(behind).toBe(true);
+    expect(ahead).toBe(false);
+  });
+
+  it('is a ring, not a disc', () => {
+    expect(onCrescent(0, 0, 4, 0, 0)).toBe(false);
+    expect(onCrescent(-4, 0, 4, 0, 0)).toBe(true);
+    expect(onCrescent(-9, 0, 4, 0, 0)).toBe(false);
+  });
+
+  it('draws the whole ring until it knows which way they went', () => {
+    expect(onCrescent(4, 0, 4, 0, 0)).toBe(true);
+    expect(onCrescent(-4, 0, 4, 0, 0)).toBe(true);
+  });
+
+  it('starts a mark on the frame the dash flag arrives', () => {
+    const ghost = dashed();
+    expect(ghost.dash).not.toBeNull();
+    expect(ghost.dash?.x).toBe(40);
+    expect(ghost.dash?.age).toBe(0);
+  });
+
+  it('starts one from a spent djump alone, when the flag fell between snapshots', () => {
+    const ghost = createGhost('a', '', 12);
+    ghost.state = state({ djump: 1 });
+    updateGhostDash(ghost);
+    // No dashing flag ever seen - only the dash it must have cost.
+    ghost.state = state({ djump: 0 });
+    updateGhostDash(ghost);
+    expect(ghost.dash).not.toBeNull();
+  });
+
+  it('does not fire again while the flag stays up', () => {
+    const ghost = dashed();
+    const first = ghost.dash;
+    updateGhostDash(ghost);
+    expect(ghost.dash).toBe(first);
+    expect(ghost.dash?.age).toBe(1);
+  });
+
+  it('settles the direction from where they got to', () => {
+    const ghost = dashed();
+    ghost.state = state({ x: 46, y: 34, dashing: true, djump: 0 });
+    updateGhostDash(ghost);
+    expect(ghost.dash?.dx).toBe(1);
+    expect(ghost.dash?.dy).toBe(-1);
+  });
+
+  it('expires after its five frames', () => {
+    const ghost = dashed();
+    for (let i = 0; i < DASH_FRAMES; i++) updateGhostDash(ghost);
+    expect(ghost.dash).toBeNull();
+  });
+
+  it('is dropped by a death and by a cut', () => {
+    const dead = dashed();
+    dead.state = state({ dead: true });
+    updateGhostDash(dead);
+    expect(dead.dash).toBeNull();
+
+    const cut = dashed();
+    clearGhostDash(cut);
+    expect(cut.dash).toBeNull();
+  });
+
+  it('does not fire on the respawn that follows a death', () => {
+    const ghost = dashed();
+    ghost.state = state({ dead: true, djump: 0 });
+    updateGhostDash(ghost);
+    // Back with a dash in hand, then spending it would be a real dash - but
+    // the arrival itself must not draw one.
+    ghost.state = state({ djump: 1 });
+    updateGhostDash(ghost);
+    expect(ghost.dash).toBeNull();
+  });
+
+  it('draws pixels behind the ghost and leaves the stencil clean', () => {
+    const ghost = dashed();
+    ghost.state = state({ x: 46, dashing: true, djump: 0 });
+    updateGhostDash(ghost);
+    resetGhostHair(ghost);
+    drawGhost(gfx, ghost, { showName: false });
+
+    // The mark is at x=40; dashing right, so the arc is to its left.
+    let left = 0;
+    for (let y = 36; y < 52; y++) for (let x = 36; x < 44; x++) if (at(x, y) !== 0) left++;
+    expect(left).toBeGreaterThan(0);
+
+    gfx.cls(0);
+    gfx.spr(1, 0, 0);
+    expect(at(1, 0)).toBe(8);
+  });
+});
+
+describe('a dash in smoke and heat', () => {
+  /** A ghost one frame into a dash, through the real edge detector. */
+  function dashing(): ReturnType<typeof createGhost> {
+    const ghost = createGhost('a', '', 11);
+    ghost.state = state({ djump: 1 });
+    updateGhostDash(ghost);
+    ghost.state = state({ dashing: true, djump: 0 });
+    updateGhostDash(ghost);
+    return ghost;
+  }
+
+  it('keeps their colour at rest and gives it up at full heat', () => {
+    expect(heatedColour(11, 0)).toBe(11);
+    expect(heatedColour(11, HEAT_MAX)).toBe(7);
+    // The middle step keeps the hue where the palette has somewhere to go.
+    expect(heatedColour(14, 1)).toBe(15);
+    expect(heatedColour(9, 1)).toBe(10);
+  });
+
+  it('clamps rather than reading off the end of a ramp', () => {
+    expect(heatedColour(11, 99)).toBe(7);
+    expect(heatedColour(11, -3)).toBe(11);
+    // A colour outside the roster still has to do something sensible.
+    expect(heatedColour(2, 0)).toBe(2);
+    expect(heatedColour(2, 1)).toBe(7);
+  });
+
+  it('goes white on the dash itself, not on the third one', () => {
+    const ghost = dashing();
+    expect(ghost.heat).toBe(HEAT_MAX);
+    expect(heatedColour(ghost.colour, ghost.heat)).toBe(7);
+  });
+
+  it('cools back through the middle to their own colour', () => {
+    const ghost = dashing();
+    ghost.state = state({ djump: 0 });
+    for (let i = 0; i < COOL_FRAMES; i++) updateGhostDash(ghost);
+    expect(ghost.heat).toBe(HEAT_MAX - 1);
+    for (let i = 0; i < COOL_FRAMES; i++) updateGhostDash(ghost);
+    expect(ghost.heat).toBe(0);
+    expect(heatedColour(ghost.colour, ghost.heat)).toBe(11);
+  });
+
+  it('is back to itself inside a second, however many dashes went in', () => {
+    const ghost = dashing();
+    ghost.state = state({ djump: 1 });
+    updateGhostDash(ghost);
+    ghost.state = state({ dashing: true, djump: 0 });
+    updateGhostDash(ghost); // a second dash, straight after the first
+    expect(ghost.heat).toBe(HEAT_MAX);
+    for (let i = 0; i < COOL_FRAMES * HEAT_MAX; i++) updateGhostDash(ghost);
+    expect(ghost.heat).toBe(0);
+  });
+
+  it('puffs smoke for the frames of the dash, as the cart does', () => {
+    const ghost = dashing();
+    expect(ghost.puffs).toHaveLength(1);
+    ghost.state = state({ dashing: true, djump: 0 });
+    for (let i = 0; i < 3; i++) updateGhostDash(ghost);
+    expect(ghost.puffs).toHaveLength(4);
+    // And then stops, rather than smoking for as long as the flag is up.
+    for (let i = 0; i < 3; i++) updateGhostDash(ghost);
+    expect(ghost.puffs).toHaveLength(4);
+  });
+
+  it('lets each puff age out, like the object it is copied from', () => {
+    const ghost = dashing();
+    ghost.state = state({ djump: 0 });
+    // The cart's smoke advances its sprite 0.2 a frame from 29 and dies at
+    // 32, so fifteen frames each - and the last of them is puffed three
+    // frames after the first.
+    for (let i = 0; i < 14; i++) updateGhostDash(ghost);
+    expect(ghost.puffs.length).toBeGreaterThan(0);
+    for (let i = 0; i < 6; i++) updateGhostDash(ghost);
+    expect(ghost.puffs).toHaveLength(0);
+  });
+
+  it('drops smoke and heat when the ghost is cut to a new room', () => {
+    const ghost = dashing();
+    expect(ghost.puffs.length).toBeGreaterThan(0);
+    clearGhostDash(ghost);
+    expect(ghost.puffs).toHaveLength(0);
+    expect(ghost.heat).toBe(0);
+  });
+
+  it('drops them on death too, so a respawn arrives clean', () => {
+    const ghost = dashing();
+    ghost.state = state({ dead: true });
+    updateGhostDash(ghost);
+    expect(ghost.puffs).toHaveLength(0);
+    expect(ghost.heat).toBe(0);
+  });
+
+  it('draws the smoke, in its own colours rather than the ghost tint', () => {
+    const ghost = dashing();
+    resetGhostHair(ghost);
+    drawGhost(gfx, ghost, { showName: false });
+
+    let smoke = 0;
+    for (let y = 30; y < 56; y++) for (let x = 30; x < 56; x++) if (at(x, y) === 7) smoke++;
+    expect(smoke).toBeGreaterThan(0);
+  });
+
+  it('whitens the body with the hair, which is the point of it', () => {
+    const cold = createGhost('a', '', 11);
+    cold.state = state();
+    resetGhostHair(cold);
+    drawGhost(gfx, cold, { showName: false });
+    const before = at(44, 44);
+
+    gfx.cls(0);
+    const hot = createGhost('b', '', 11);
+    hot.state = state();
+    hot.heat = HEAT_MAX;
+    resetGhostHair(hot);
+    drawGhost(gfx, hot, { showName: false });
+
+    expect(before).toBe(11);
+    expect(at(44, 44)).toBe(7);
   });
 });

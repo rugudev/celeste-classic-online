@@ -112,9 +112,6 @@ async function boot(): Promise<void> {
   let joinTimer: ReturnType<typeof setTimeout> | null = null;
   let attemptId = 0;
   let tickCount = 0;
-  let showGhosts = true;
-  let showNames = true;
-
   /** The solo run in progress, if any. Null in multiplayer and on the title. */
   let soloRun: { startedAt: number; maxLevel: number } | null = null;
 
@@ -355,16 +352,6 @@ async function boot(): Promise<void> {
     overlay.setMuted(audio.muted);
   }
 
-  function toggleGhosts(): void {
-    showGhosts = !showGhosts;
-    overlay.setToggles({ ghosts: showGhosts, names: showNames });
-  }
-
-  function toggleNames(): void {
-    showNames = !showNames;
-    overlay.setToggles({ ghosts: showGhosts, names: showNames });
-  }
-
   const overlay = new Overlay(stage, topbar, hud, {
     onSolo: () => startSolo(),
     onHost: (name) => {
@@ -388,8 +375,6 @@ async function boot(): Promise<void> {
       session?.setIdentity(name, settings.colour);
     },
     onToggleMute: () => toggleMute(),
-    onToggleGhosts: () => toggleGhosts(),
-    onToggleNames: () => toggleNames(),
   });
 
   const touch = new TouchControls(
@@ -401,7 +386,6 @@ async function boot(): Promise<void> {
 
   overlay.setName(settings.name);
   overlay.setMuted(audio.muted);
-  overlay.setToggles({ ghosts: showGhosts, names: showNames });
 
   const invite = inviteFromHash();
   if (invite) overlay.setInvite(invite);
@@ -419,24 +403,10 @@ async function boot(): Promise<void> {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (isEditableTarget(e.target)) return;
 
-    const key = e.key.toLowerCase();
-
-    if (key === 'm') {
+    if (e.key.toLowerCase() === 'm') {
       toggleMute();
       e.preventDefault();
-      return;
     }
-
-    if (!overlay.inGame) return;
-
-    if (key === 'g') {
-      toggleGhosts();
-    } else if (key === 't') {
-      toggleNames();
-    } else {
-      return;
-    }
-    e.preventDefault();
   });
 
   startLoop({
@@ -471,8 +441,8 @@ async function boot(): Promise<void> {
       overlay.setHeldButtons(overlay.inGame ? input.btnBits() : 0);
 
       world.draw(gfx);
-      if (overlay.inGame && !world.isFrozen && showGhosts && session) {
-        drawGhosts(gfx, session.visibleGhosts(), world.levelIndex(), { showName: showNames });
+      if (overlay.inGame && !world.isFrozen && session) {
+        drawGhosts(gfx, session.visibleGhosts(), world.levelIndex());
       }
       gfx.present(ctx);
     },

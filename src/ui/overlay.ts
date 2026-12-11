@@ -52,8 +52,6 @@ export interface OverlayCallbacks {
   onLeave(): void;
   onNameChange(name: string): void;
   onToggleMute(): void;
-  onToggleGhosts(): void;
-  onToggleNames(): void;
 }
 
 /**
@@ -133,11 +131,9 @@ export class Overlay {
    * behind the room code and the player list.
    */
   private readonly leaveButton = button('tiny', 'leave', () => this.callbacks.onLeave());
-  /** Tappable audio/ghost toggles for touch devices, where there is no keyboard. */
+  /** Tappable audio toggle for touch devices, where there is no keyboard. */
   private readonly topbarToggles = el('div', 'topbar-toggles');
   private readonly muteButton = button('tiny', 'sound', () => this.callbacks.onToggleMute());
-  private readonly ghostsButton = button('tiny', 'ghosts', () => this.callbacks.onToggleGhosts());
-  private readonly namesButton = button('tiny', 'names', () => this.callbacks.onToggleNames());
   private readonly noticeLine = el('div', 'notice');
   private readonly controlsLine = el('div', 'controls');
   /** Keycaps by the button they stand for, for the held-key highlight. */
@@ -150,8 +146,6 @@ export class Overlay {
   /** The room the error screen's "try again" would rejoin, if any. */
   private retryCode: string | null = null;
   private muted = false;
-  private showGhosts = true;
-  private showNames = true;
   private touchMode = false;
   /** Last button bitmask drawn; -1 so the first call always paints. */
   private heldBits = -1;
@@ -167,7 +161,7 @@ export class Overlay {
     this.buildConnecting();
     this.buildError();
     this.buildControls();
-    this.topbarToggles.append(this.ghostsButton, this.namesButton, this.muteButton);
+    this.topbarToggles.append(this.muteButton);
 
     this.panel.append(this.titleView, this.inviteView, this.connectingView, this.errorView);
     this.host.append(this.panel);
@@ -416,12 +410,6 @@ export class Overlay {
         { cap: letterKey('x'), button: BTN_DASH },
         { cap: letterKey('v'), button: BTN_DASH },
       ]),
-      group('ghosts', 'ghosts', 'G to show or hide other players', [{ cap: letterKey('g') }], () =>
-        this.callbacks.onToggleGhosts(),
-      ),
-      group('names', 'names', 'T to show or hide their names', [{ cap: letterKey('t') }], () =>
-        this.callbacks.onToggleNames(),
-      ),
       group('sound', 'sound', 'M to mute or unmute', [{ cap: letterKey('m') }], () =>
         this.callbacks.onToggleMute(),
       ),
@@ -438,13 +426,6 @@ export class Overlay {
     }
   }
 
-  /** Dims the ghost and name keys when what they switch is off. */
-  setToggles(options: { ghosts: boolean; names: boolean }): void {
-    this.showGhosts = options.ghosts;
-    this.showNames = options.names;
-    this.refreshControls();
-  }
-
   /** Reflects the mute state in the footer's controls hint and touch topbar. */
   setMuted(muted: boolean): void {
     this.muted = muted;
@@ -459,24 +440,13 @@ export class Overlay {
     this.refreshFooter();
   }
 
-  /** The ghost keys only do something when there are other players. */
+  /** Syncs the footer's sound hint and touch topbar button with mute state. */
   private refreshControls(): void {
     const soundText = this.muted ? 'muted' : 'sound';
     this.keyGroups.get('sound')?.classList.toggle('off', this.muted);
     if (this.soundLabel) this.soundLabel.textContent = soundText;
     this.muteButton.textContent = soundText;
     this.muteButton.classList.toggle('off', this.muted);
-
-    const together = this.screen === 'playing';
-    this.keyGroups.get('ghosts')?.classList.toggle('hidden', !together);
-    this.keyGroups.get('ghosts')?.classList.toggle('off', !this.showGhosts);
-    this.keyGroups.get('names')?.classList.toggle('hidden', !together);
-    this.keyGroups.get('names')?.classList.toggle('off', !this.showNames);
-
-    this.ghostsButton.classList.toggle('hidden', !together);
-    this.ghostsButton.classList.toggle('off', !this.showGhosts);
-    this.namesButton.classList.toggle('hidden', !together);
-    this.namesButton.classList.toggle('off', !this.showNames);
   }
 
   /** Collapses the footer when nothing inside it is shown (e.g. solo on phone). */

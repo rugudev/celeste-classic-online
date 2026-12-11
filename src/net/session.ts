@@ -13,7 +13,9 @@ import {
   createGhost,
   ghostColour,
   normaliseColourIndex,
+  clearGhostDash,
   resetGhostHair,
+  updateGhostDash,
   updateGhostHair,
   type Ghost,
 } from '../ghosts/render.ts';
@@ -222,7 +224,10 @@ export class Session {
       this.transport.sendSnapshot(ALL, encodeSnapshot(snap));
     }
 
-    for (const peer of this.peers.values()) updateGhostHair(peer.ghost);
+    for (const peer of this.peers.values()) {
+      updateGhostHair(peer.ghost);
+      updateGhostDash(peer.ghost);
+    }
   }
 
   /**
@@ -240,8 +245,12 @@ export class Session {
         previous.dead !== ghost.state.dead ||
         Math.abs(previous.x - ghost.state.x) > 24 ||
         Math.abs(previous.y - ghost.state.y) > 24;
-      // A cut (first frame, room change or respawn), not a slide - so hair must not trail.
-      if (jumped) resetGhostHair(ghost);
+      // A cut (first frame, room change or respawn), not a slide - so hair
+      // must not trail, and a dash from the old room must not be drawn here.
+      if (jumped) {
+        resetGhostHair(ghost);
+        clearGhostDash(ghost);
+      }
     }
   }
 
