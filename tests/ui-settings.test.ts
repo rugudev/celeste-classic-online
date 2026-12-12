@@ -1,6 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { GHOST_COLOURS } from '../src/ghosts/render.ts';
-import { loadSettings, saveSettings, suggestName } from '../src/ui/settings.ts';
+import {
+  DEFAULT_PREFERENCES,
+  loadSettings,
+  saveSettings,
+  suggestName,
+} from '../src/ui/settings.ts';
 import { MAX_NAME_LENGTH } from '../src/net/protocol.ts';
 import { CODE_LENGTH } from '../src/net/transport.ts';
 import { MemoryStorage } from './helpers/storage.ts';
@@ -56,5 +61,69 @@ describe('settings', () => {
     // Must not throw: nothing here is worth stopping the game over.
     saveSettings({ ...settings, room: 'K7QF2' });
     expect(suggestName().length).toBeLessThanOrEqual(MAX_NAME_LENGTH);
+  });
+});
+
+describe('preferences', () => {
+  it('starts from the defaults on a first visit', () => {
+    const settings = loadSettings();
+    expect(settings).toMatchObject(DEFAULT_PREFERENCES);
+  });
+
+  it('remembers every preference across a reload', () => {
+    const settings = loadSettings();
+    saveSettings({
+      ...settings,
+      muted: true,
+      volume: 0.35,
+      showGhosts: false,
+      showNames: false,
+      dashEffects: false,
+      ghostOpacity: 50,
+      titleRace: false,
+    });
+    expect(loadSettings()).toMatchObject({
+      muted: true,
+      volume: 0.35,
+      showGhosts: false,
+      showNames: false,
+      dashEffects: false,
+      ghostOpacity: 50,
+      titleRace: false,
+    });
+  });
+
+  it('keeps settings saved before preferences existed, adding the defaults', () => {
+    store.write(KEY, JSON.stringify({ name: 'rugu', colour: 2, muted: true, room: 'K7QF2' }));
+    const settings = loadSettings();
+    expect(settings).toMatchObject({ name: 'rugu', colour: 2, muted: true, room: 'K7QF2' });
+    expect(settings.volume).toBe(1);
+    expect(settings.showGhosts).toBe(true);
+    expect(settings.ghostOpacity).toBe(100);
+    expect(settings.titleRace).toBe(true);
+  });
+
+  it('replaces stored values that are out of range or the wrong type', () => {
+    store.write(
+      KEY,
+      JSON.stringify({
+        volume: 7,
+        showGhosts: 'yes',
+        showNames: 0,
+        dashEffects: null,
+        ghostOpacity: 33,
+        titleRace: 'no',
+      }),
+    );
+    const settings = loadSettings();
+    expect(settings.volume).toBe(1);
+    expect(settings.showGhosts).toBe(true);
+    expect(settings.showNames).toBe(true);
+    expect(settings.dashEffects).toBe(true);
+    expect(settings.ghostOpacity).toBe(100);
+    expect(settings.titleRace).toBe(true);
+
+    store.write(KEY, JSON.stringify({ volume: -1 }));
+    expect(loadSettings().volume).toBe(0);
   });
 });

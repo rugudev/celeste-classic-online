@@ -241,6 +241,200 @@ button.tiny {
   font-size: 11px;
 }
 
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button:disabled:hover {
+  border-color: var(--border);
+}
+
+/* -- settings ------------------------------------------------------------- */
+
+/* Above the title panel and the climb gauge, which share the stage with it. */
+.settings-overlay {
+  z-index: 5;
+}
+
+.settings {
+  gap: 10px;
+}
+
+.settings .label {
+  width: 64px;
+}
+
+.settings .hint:empty {
+  display: none;
+}
+
+.hint.small {
+  font-size: 11px;
+  min-height: 0;
+}
+
+/* -- landing (title and invite) ------------------------------------------- */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.pixel-text {
+  display: block;
+  color: var(--fg);
+}
+
+/* Outside a game the bar is the app's header: the name, then settings. */
+#topbar.shell {
+  justify-content: space-between;
+  border-bottom-color: transparent;
+}
+
+.wordmark {
+  display: flex;
+  align-items: center;
+}
+
+/* Less dim than over a game: the room behind is the point of the page. */
+.overlay.landing {
+  background: rgba(10, 11, 16, 0.25);
+}
+
+/* Wide windows: the card moves left, leaving the room on show beside it. */
+@media (min-width: 900px) {
+  .overlay.landing {
+    justify-items: start;
+    padding-left: max(32px, 6vw);
+  }
+}
+
+/* Wider still, the race moves right so the card covers none of it. */
+@media (min-width: 1100px) {
+  #stage:has(.overlay.landing) #screen {
+    justify-self: end;
+    margin-right: max(32px, 6vw);
+  }
+}
+
+.overlay.landing .screen {
+  width: min(380px, 100%);
+  padding: 24px;
+  background: #000;
+  border: 2px solid var(--fg);
+  border-radius: 0;
+  box-shadow: 6px 6px 0 #7e2553;
+}
+
+.headline {
+  margin: 0;
+}
+
+.lede {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #c2c3c7;
+}
+
+/* The join hint only takes room when it has something to say. */
+.screen.lobby .hint:empty {
+  display: none;
+}
+
+.row.join .field {
+  letter-spacing: 0.2em;
+}
+
+.row.join button {
+  flex: none;
+  width: 84px;
+}
+
+.screen.lobby button.primary {
+  min-height: 44px;
+  box-shadow: 0 4px 0 #7e2553;
+}
+
+button.link {
+  align-self: center;
+  padding: 4px 8px;
+  background: none;
+  border: 0;
+  color: #ffccaa;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.credit {
+  font-size: 10px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.seg {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
+.seg button {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  border-radius: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.seg button + button {
+  margin-left: -1px;
+}
+
+.seg button:first-child {
+  border-radius: 3px 0 0 3px;
+}
+
+.seg button:last-child {
+  border-radius: 0 3px 3px 0;
+}
+
+.seg button[aria-checked='true'] {
+  position: relative;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.slider {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.slider:disabled {
+  opacity: 0.4;
+}
+
+.value {
+  width: 36px;
+  flex: none;
+  text-align: right;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+body.touch-mode .seg button {
+  padding: 9px 0;
+}
+
 /* -- climb gauge ---------------------------------------------------------- */
 
 .heightbar {

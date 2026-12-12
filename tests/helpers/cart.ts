@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MapData } from '../../src/game/types.ts';
 import type { World } from '../../src/game/world.ts';
+import { parseRoutes, preferRoutes, type RouteBook } from '../../src/ui/routes.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -103,4 +104,14 @@ export function digest(w: World): string {
   for (const p of w.deadParticles) parts.push(`dead ${n(p.x)} ${n(p.y)} ${p.t}`);
 
   return parts.join('|');
+}
+
+/** One of the shipped route files, parsed. */
+export function loadRouteFile(name: 'routes.json' | 'routes-searched.json'): RouteBook {
+  return parseRoutes(JSON.parse(readFileSync(resolve(root, 'public/assets', name), 'utf8')));
+}
+
+/** The routes the title screen's race runs on: recordings first, then the search's. */
+export function loadRaceRoutes(): RouteBook {
+  return preferRoutes(loadRouteFile('routes.json'), loadRouteFile('routes-searched.json'));
 }

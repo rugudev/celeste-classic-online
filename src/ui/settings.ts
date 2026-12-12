@@ -6,7 +6,7 @@
  * important enough to stop the game starting.
  */
 
-import { GHOST_COLOURS } from '../ghosts/render.ts';
+import { GHOST_COLOURS, GHOST_OPACITIES, type GhostOpacity } from '../ghosts/render.ts';
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import { normaliseRoomCode } from '../net/transport.ts';
 
@@ -28,7 +28,39 @@ export interface Settings {
    * silently invalidated by a freshly generated code.
    */
   room: string;
+  /** Master volume, 0 to 1, where 1 is the cart's normal loudness. */
+  volume: number;
+  /** Whether other players are drawn on the mountain at all. */
+  showGhosts: boolean;
+  /** Whether their names float above them. */
+  showNames: boolean;
+  /** Whether their dashes flash, puff smoke and leave a crescent. */
+  dashEffects: boolean;
+  /** How much of each ghost is drawn, as a percentage. */
+  ghostOpacity: GhostOpacity;
+  /**
+   * Whether the race behind the title screen plays. On unless turned off:
+   * it is the page's centrepiece, and the system's reduced-motion signal is
+   * too often just "desktop animations off" to stop it on its own.
+   */
+  titleRace: boolean;
 }
+
+/** The preferences a player can change in the settings menu. */
+export type Preferences = Pick<
+  Settings,
+  'muted' | 'volume' | 'showGhosts' | 'showNames' | 'dashEffects' | 'ghostOpacity' | 'titleRace'
+>;
+
+export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
+  muted: false,
+  volume: 1,
+  showGhosts: true,
+  showNames: true,
+  dashEffects: true,
+  ghostOpacity: 100,
+  titleRace: true,
+};
 
 function read(): unknown {
   try {
@@ -39,19 +71,33 @@ function read(): unknown {
   }
 }
 
+function bool(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
 export function loadSettings(): Settings {
   const stored = read();
-  const { name, colour, muted, room } = (
-    typeof stored === 'object' && stored !== null ? stored : {}
-  ) as Partial<Settings>;
+  const s = (typeof stored === 'object' && stored !== null ? stored : {}) as Partial<
+    Record<keyof Settings, unknown>
+  >;
+  const d = DEFAULT_PREFERENCES;
   return {
-    name: typeof name === 'string' ? sanitiseName(name) : '',
+    name: typeof s.name === 'string' ? sanitiseName(s.name) : '',
     colour:
-      typeof colour === 'number' && colour >= 0 && colour < GHOST_COLOURS.length
-        ? Math.floor(colour)
+      typeof s.colour === 'number' && s.colour >= 0 && s.colour < GHOST_COLOURS.length
+        ? Math.floor(s.colour)
         : suggestColour(),
-    muted: typeof muted === 'boolean' ? muted : false,
-    room: typeof room === 'string' ? (normaliseRoomCode(room) ?? '') : '',
+    muted: bool(s.muted, d.muted),
+    room: typeof s.room === 'string' ? (normaliseRoomCode(s.room) ?? '') : '',
+    volume:
+      typeof s.volume === 'number' && Number.isFinite(s.volume)
+        ? Math.min(1, Math.max(0, s.volume))
+        : d.volume,
+    showGhosts: bool(s.showGhosts, d.showGhosts),
+    showNames: bool(s.showNames, d.showNames),
+    dashEffects: bool(s.dashEffects, d.dashEffects),
+    ghostOpacity: GHOST_OPACITIES.find((o) => o === s.ghostOpacity) ?? d.ghostOpacity,
+    titleRace: bool(s.titleRace, d.titleRace),
   };
 }
 

@@ -17,7 +17,7 @@ a marker for your best ever stored locally in `localStorage`.
 **Host a room** / **join** is the peer-to-peer racing mode, where everyone
 else shows up as a non-colliding ghost.
 
-Controls: arrows move, Z/C jump, X/V dash, M mutes.
+Controls: arrows move, Z/C jump, X/V dash, M mutes, Esc opens settings.
 
 ## Running locally
 
@@ -70,11 +70,44 @@ the four-channel mixer.
 Browsers do not allow sound until the page has been interacted with, so the
 title music starts on your first key press or click. **M** mutes.
 
+## The title screen
+
+Behind the title screen a race plays itself: a red-haired climber goes up the
+mountain room by room with three ghosts in the race colours, who sometimes get
+ahead, sometimes fall and start the room again. It is the real game running,
+not an animation, played back from recorded routes through each room with the
+odd fumble thrown in.
+
+The routes are real people playing, in `public/assets/routes.json`. To record
+some, run `npm run dev` and open `/?record=0-29` (or any list, such as
+`?record=3,9,18-20`). Each room starts the way the race starts it; dying starts
+it over, and leaving the room at the top keeps the run and moves on. Finishing,
+or pressing leave, downloads `routes-recorded.json`. Then:
+
+```sh
+npm run routes -- --import routes-recorded.json
+```
+
+Every run is replayed before it is kept. Recording a room more than once gives
+the racers different lines to take; `--import --replace` instead swaps out a
+room's earlier recordings.
+
+There is a second set in `public/assets/routes-searched.json`, found by
+`npm run routes` ([`tools/solve-routes.ts`](tools/solve-routes.ts)) searching
+the simulation itself. They work, but they are frame-perfect and look it. The
+race only uses them for rooms nobody has recorded yet; open the page with
+`?race=searched` to watch the race run on them instead.
+
+The race plays by default. Settings → title screen → race: **still** stops it
+on a single frame, and that choice is remembered.
+
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `npm run extract` | Regenerate `public/assets` from `reference/celeste.p8` |
+| `npm run routes -- --import <file>` | Add recorded routes for the title screen's race (see [The title screen](#the-title-screen)) |
+| `npm run routes` | Search the simulation for routes, into `routes-searched.json` |
 | `npm run dev` | Dev server |
 | `npm run build` | Production build to `dist/` |
 | `npm test` | Unit tests |
@@ -89,7 +122,8 @@ by its authors.
 
 - Our own code (`src/engine`, `src/net`, `src/race`, `src/ghosts`, `src/ui`, `tools`): MIT.
 - Ported game code (`src/game`) and extracted assets (`public/assets`, which
-  covers the sprites, the map and the sound data): CC BY-NC-SA 4.0, derived
+  covers the sprites, the map, the sound data and the routes through the
+  rooms): CC BY-NC-SA 4.0, derived
   from Celeste Classic.
 
 The PICO-8 oscillator shapes and effect behaviour follow Sam Hocevar's

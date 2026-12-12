@@ -17,6 +17,9 @@
  *
  * All three are drawn from events rather than positions, so all three have to
  * be dropped when a ghost is cut to a new room rather than moved there.
+ *
+ * Solid and loud are the defaults, not the only choice: the settings menu
+ * lets a player fade ghosts, hide their names, or turn the dash effects off.
  */
 
 import { DITHER_HALF, DITHER_QUARTER, DITHER_THREE_QUARTERS, type Gfx } from '../engine/gfx.ts';
@@ -337,20 +340,51 @@ export function resetGhostHair(ghost: Ghost): void {
   }
 }
 
+/**
+ * How much of a ghost a player can choose to see, as a percentage. Solid is
+ * the default; the rest are for players who find other climbers distracting.
+ */
+export const GHOST_OPACITIES = [100, 75, 50, 25] as const;
+export type GhostOpacity = (typeof GHOST_OPACITIES)[number];
+
+/** The dither stencil that draws a ghost at the given opacity. */
+export function ghostOpacityStencil(opacity: GhostOpacity): number {
+  switch (opacity) {
+    case 100:
+      return 0;
+    case 75:
+      return DITHER_THREE_QUARTERS;
+    case 50:
+      return DITHER_HALF;
+    case 25:
+      return DITHER_QUARTER;
+  }
+}
+
 export interface GhostDrawOptions {
-  /** Defaults to 0, which is solid. The stencil is kept for callers who
-   * want a ghost faded for their own reasons. */
+  /** Defaults to 0, which is solid. Applied to the body, hair and smoke. */
   dither?: number;
   showName?: boolean;
+  /**
+   * Whether a dash is drawn: the smoke, the crescent and the hair going
+   * white. Defaults to true. Off, a ghost always looks like itself.
+   */
+  dashEffects?: boolean;
 }
 
 /** The cart's smoke, drawn under the ghost and in its own colours. */
-function drawPuffs(g: Gfx, ghost: Ghost): void {
+function drawPuffs(g: Gfx, ghost: Ghost, dither: number): void {
+  g.dither(dither);
   for (const p of ghost.puffs) g.spr(flr(p.spr), p.x, p.y, 1, 1, p.flipX, p.flipY);
+  g.dither();
 }
 
-/** The crescent a dash leaves behind it, drawn under the ghost itself. */
-function drawDashCrescent(g: Gfx, ghost: Ghost): void {
+/**
+ * The crescent a dash leaves behind it, drawn under the ghost itself. Its
+ * own fade is combined with the ghost's: a set bit skips a pixel, so OR-ing
+ * two stencils skips whatever either one would.
+ */
+function drawDashCrescent(g: Gfx, ghost: Ghost, dither: number): void {
   const mark = ghost.dash;
   if (!mark) return;
 
@@ -364,7 +398,7 @@ function drawDashCrescent(g: Gfx, ghost: Ghost): void {
   const cy = mark.y + 4;
   const reach = flr(r + 1);
 
-  g.dither(dashStencil(mark.age));
+  g.dither(dashStencil(mark.age) | dither);
   for (let oy = -reach; oy <= reach; oy++) {
     for (let ox = -reach; ox <= reach; ox++) {
       // The arc is kept on the far side of the dash, which is where a
@@ -379,16 +413,18 @@ export function drawGhost(g: Gfx, ghost: Ghost, options: GhostDrawOptions = {}):
   const s = ghost.state;
   if (!s || s.dead) return;
 
-  const { dither = 0, showName = true } = options;
+  const { dither = 0, showName = true, dashEffects = true } = options;
 
-  drawPuffs(g, ghost);
-  drawDashCrescent(g, ghost);
+  if (dashEffects) {
+    drawPuffs(g, ghost, dither);
+    drawDashCrescent(g, ghost, dither);
+  }
 
   g.dither(dither);
   // Colour 8 carries the hair in both the trailing blobs and the sprite's
   // own pixels, so one swap tints the whole ghost's hair at once - which is
   // why stepping it toward white is the loudest thing a dash can do here.
-  g.pal(8, heatedColour(ghost.colour, ghost.heat));
+  g.pal(8, dashEffects ? heatedColour(ghost.colour, ghost.heat) : ghost.colour);
   for (const h of ghost.hair) g.circfill(h.x, h.y, h.size, 8);
   g.spr(s.spr, s.x, s.y, 1, 1, s.flipX, false);
   g.pal(8, 8);

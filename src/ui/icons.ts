@@ -175,6 +175,23 @@ export function climberIcon(hair: string, scale = 2, className = 'px'): SVGSVGEl
   return node;
 }
 
+// -- pixel text --------------------------------------------------------------
+
+/**
+ * A line of text in the 3x5 font, as crisp pixels at any whole-number scale.
+ * The colour comes from CSS (`currentColor`), so it follows the theme. It is
+ * decoration: callers put the same words somewhere a screen reader can see.
+ */
+export function pixelText(text: string, scale = 2, className = 'pixel-text'): SVGSVGElement {
+  const advance = GLYPH_W + 1;
+  const width = Math.max(1, text.length * advance - 1);
+  const node = pixelSvg(width, GLYPH_H, scale, className);
+  [...text].forEach((ch, i) => {
+    paint(node, letterGlyph(ch), { '#': { fill: 'currentColor' } }, i * advance, 0);
+  });
+  return node;
+}
+
 /** The summit flag, for the top of the climb gauge. */
 const FLAG: readonly string[] = ['.p....', '.pfff.', '.pffff', '.pfff.', '.p....', '.p....'];
 

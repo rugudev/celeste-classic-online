@@ -15,7 +15,7 @@ import { SUMMIT_LEVEL } from './game/constants.ts';
 import { CART_TYPES } from './game/objects/index.ts';
 import { NO_INPUT } from './game/types.ts';
 import { World } from './game/world.ts';
-import { drawGhosts } from './ghosts/render.ts';
+import { drawGhosts, ghostOpacityStencil } from './ghosts/render.ts';
 import { BroadcastTransport } from './net/broadcast.ts';
 import { Session } from './net/session.ts';
 import { makeRoomCode, type Transport, type Unsubscribe } from './net/transport.ts';
@@ -27,9 +27,13 @@ import {
   type ErrorDetail,
   type TransportMode,
 } from './ui/overlay.ts';
+import { Attract } from './ui/attract.ts';
+import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
+import { loadRoutes, preferRoutes } from './ui/routes.ts';
 import { HeightBar, type PeerClimber } from './ui/height-bar.ts';
 import { bestLevel, loadRuns, saveRun } from './ui/runs.ts';
-import { loadSettings, saveSettings, suggestName } from './ui/settings.ts';
+import { loadSettings, saveSettings, suggestName, type Preferences } from './ui/settings.ts';
+import { SettingsMenu, type MenuContext } from './ui/settings-menu.ts';
 import { TouchControls } from './ui/touch.ts';
 
 /** Everyone but us, as the climb gauge wants them. */
@@ -85,7 +89,18 @@ function updateUrlHash(code: string | null): void {
 }
 
 async function boot(): Promise<void> {
-  const assets = await loadCartAssets();
+  const assetBase = `${import.meta.env.BASE_URL}assets/`;
+  const [assets, recordedRoutes, searchedRoutes] = await Promise.all([
+    loadCartAssets(),
+    loadRoutes(`${assetBase}routes.json`),
+    loadRoutes(`${assetBase}routes-searched.json`),
+  ]);
+  // People's play, with the search's routes only where nobody has recorded
+  // a room yet. `?race=searched` shows the search's instead, to compare.
+  const routes =
+    new URLSearchParams(location.search).get('race') === 'searched'
+      ? preferRoutes(searchedRoutes, recordedRoutes)
+      : preferRoutes(recordedRoutes, searchedRoutes);
   const gfx = new Gfx(assets);
   const { ctx } = createDisplay(canvas, stage);
 
@@ -101,11 +116,36 @@ async function boot(): Promise<void> {
   // auto-assigned colour in particular - and it should stay put from now on.
   saveSettings(settings);
 
-  const audio = new Pico8Audio(assets.audio, { muted: settings.muted });
+  const audio = new Pico8Audio(assets.audio, {
+    muted: settings.muted,
+    volume: settings.volume,
+  });
   // Browsers block audio until the page has been interacted with.
   audio.attach(window);
 
   let world = makeWorld(assets, audio);
+  /**
+   * The race that plays itself behind the title screens. Without routes the
+   * cart's own title screen shows there instead, as it always did.
+   */
+  const cartMap = {
+    tiles: assets.tiles,
+    flags: assets.flags,
+    width: assets.mapWidth,
+    height: assets.mapHeight,
+  };
+  const attract = Attract.hasRoutes(routes) ? new Attract(cartMap, routes) : null;
+
+  /**
+   * Development only: `?record=21` plays rooms to record routes for the
+   * title screen's race (see `recorder.ts`). Never reachable in a build.
+   */
+  const recordList = import.meta.env.DEV
+    ? parseLevelList(new URLSearchParams(location.search).get('record') ?? '')
+    : [];
+  let recorder = recordList.length > 0 ? new RouteRecorder(cartMap, recordList) : null;
+  // It plays unless turned off in the settings menu.
+  attract?.holdStill(!settings.titleRace);
   let session: Session | null = null;
   let transport: Transport | null = null;
   let sessionUnsubs: Unsubscribe[] = [];
@@ -183,12 +223,14 @@ async function boot(): Promise<void> {
   }
 
   function exitPlay(): void {
+    if (recorder) finishRecording();
     finishSoloRun();
     tearDownSession();
     if (hosting) {
       updateUrlHash(null);
       hosting = false;
     }
+    menu.close();
     touch.reset();
     input.reset();
     world.titleScreen();
@@ -345,11 +387,55 @@ async function boot(): Promise<void> {
     }, JOIN_TIMEOUT_MS);
   }
 
-  function toggleMute(): void {
-    audio.setMuted(!audio.muted);
-    settings.muted = audio.muted;
+  /** Applies, saves and shows a change to the player's preferences. */
+  function applyPreferences(patch: Partial<Preferences>): void {
+    Object.assign(settings, patch);
+    if (patch.muted !== undefined) {
+      audio.setMuted(settings.muted);
+      overlay.setMuted(settings.muted);
+    }
+    if (patch.volume !== undefined) audio.setVolume(settings.volume);
+    if (patch.titleRace !== undefined) attract?.holdStill(!settings.titleRace);
     saveSettings(settings);
-    overlay.setMuted(audio.muted);
+    menu.sync(settings);
+  }
+
+  function toggleMute(): void {
+    applyPreferences({ muted: !settings.muted });
+  }
+
+  /** Where the menu can be opened from: wherever there is a game or a menu. */
+  function menuContext(): MenuContext | null {
+    switch (overlay.current) {
+      case 'title':
+      case 'invite':
+        return 'title';
+      case 'solo':
+        return 'solo';
+      case 'playing':
+        return 'room';
+      default:
+        return null;
+    }
+  }
+
+  /**
+   * Keys and touches held when the menu opens or closes are dropped, so that
+   * nothing pressed to work the menu carries on into the game, or back again.
+   */
+  function openSettings(): void {
+    const context = menuContext();
+    if (!context) return;
+    touch.reset();
+    input.reset();
+    menu.open(settings, context);
+  }
+
+  function closeSettings(): void {
+    if (!menu.isOpen) return;
+    menu.close();
+    touch.reset();
+    input.reset();
   }
 
   const overlay = new Overlay(stage, topbar, hud, {
@@ -375,6 +461,12 @@ async function boot(): Promise<void> {
       session?.setIdentity(name, settings.colour);
     },
     onToggleMute: () => toggleMute(),
+    onOpenSettings: () => (menu.isOpen ? closeSettings() : openSettings()),
+  });
+
+  const menu = new SettingsMenu(stage, {
+    onChange: (patch) => applyPreferences(patch),
+    onClose: () => closeSettings(),
   });
 
   const touch = new TouchControls(
@@ -386,6 +478,35 @@ async function boot(): Promise<void> {
 
   overlay.setName(settings.name);
   overlay.setMuted(audio.muted);
+
+  /** Saves whatever has been recorded, and stops recording. */
+  function finishRecording(): void {
+    const done = recorder;
+    if (!done) return;
+    recorder = null;
+    if (done.recorded === 0) return;
+    const blob = new Blob([`${JSON.stringify(done.toFile())}\n`], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'routes-recorded.json';
+    link.click();
+    URL.revokeObjectURL(link.href);
+  }
+
+  function recordingNotice(event: string): void {
+    if (!recorder) return;
+    const { at, of } = recorder.position;
+    const where = `recording room ${recorder.level} (${at} of ${of})`;
+    if (event === 'kept') overlay.setNotice(`kept! now ${where}`);
+    else if (event === 'restarted' || event === 'start')
+      overlay.setNotice(`${where}: reach the top; dying starts it over`);
+  }
+
+  if (recorder) {
+    world = recorder.world;
+    overlay.show('solo');
+    recordingNotice('start');
+  }
 
   const invite = inviteFromHash();
   if (invite) overlay.setInvite(invite);
@@ -401,6 +522,16 @@ async function boot(): Promise<void> {
 
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    // Escape closes the menu wherever focus is, but only opens it from the
+    // page itself: in a text field it belongs to the field.
+    if (e.key === 'Escape') {
+      if (menu.isOpen) closeSettings();
+      else if (!isEditableTarget(e.target)) openSettings();
+      e.preventDefault();
+      return;
+    }
+
     if (isEditableTarget(e.target)) return;
 
     if (e.key.toLowerCase() === 'm') {
@@ -412,8 +543,31 @@ async function boot(): Promise<void> {
   startLoop({
     update: () => {
       if (overlay.inGame) {
-        input.update();
-        world.update(input);
+        // Solo pauses behind the menu. A room cannot: everyone else is still
+        // racing, so the climb runs on, just without anyone at the controls.
+        if (menu.isOpen && !session) return;
+        if (recorder) {
+          input.update();
+          const event = recorder.tick(input.btnBits());
+          if (event === 'finished') {
+            const count = recorder.recorded;
+            finishRecording();
+            overlay.setNotice(
+              `recorded ${count} rooms: routes-recorded.json downloaded. ` +
+                'run: npm run routes -- --import <that file>',
+            );
+          } else {
+            world = recorder.world;
+            recordingNotice(event);
+          }
+          return;
+        }
+        if (menu.isOpen) {
+          world.update(NO_INPUT);
+        } else {
+          input.update();
+          world.update(input);
+        }
         session?.tick(world, tickCount);
         tickCount++;
 
@@ -426,6 +580,7 @@ async function boot(): Promise<void> {
         }
       } else {
         world.update(NO_INPUT);
+        attract?.tick();
       }
     },
 
@@ -440,9 +595,14 @@ async function boot(): Promise<void> {
       }
       overlay.setHeldButtons(overlay.inGame ? input.btnBits() : 0);
 
-      world.draw(gfx);
-      if (overlay.inGame && !world.isFrozen && session) {
-        drawGhosts(gfx, session.visibleGhosts(), world.levelIndex());
+      if (!overlay.inGame && attract) attract.draw(gfx);
+      else world.draw(gfx);
+      if (overlay.inGame && !world.isFrozen && session && settings.showGhosts) {
+        drawGhosts(gfx, session.visibleGhosts(), world.levelIndex(), {
+          dither: ghostOpacityStencil(settings.ghostOpacity),
+          showName: settings.showNames,
+          dashEffects: settings.dashEffects,
+        });
       }
       gfx.present(ctx);
     },

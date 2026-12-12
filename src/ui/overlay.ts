@@ -11,20 +11,9 @@ import { BTN_DASH, BTN_DOWN, BTN_JUMP, BTN_LEFT, BTN_RIGHT, BTN_UP } from '../en
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import type { PeerView } from '../net/session.ts';
 import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
-import { arrowKey, letterKey } from './icons.ts';
+import { arrowKey, letterKey, pixelText } from './icons.ts';
 
 export type ScreenName = 'title' | 'invite' | 'connecting' | 'solo' | 'playing' | 'error';
-
-/**
- * How far into the "play with friends" choice the title screen is.
- *
- * The landing screen offers three things and asks for nothing. Only once
- * someone has said how they want to play does it ask for what that needs -
- * a nickname either way, and a code for joining. Typing a code is the rare
- * path now that a share link opens its own screen, so keeping the field out
- * of the way until it is wanted costs almost nothing.
- */
-type TitleStep = 'choose' | 'host' | 'join';
 
 /**
  * A share link that has been opened: the room, and who sent it.
@@ -52,6 +41,7 @@ export interface OverlayCallbacks {
   onLeave(): void;
   onNameChange(name: string): void;
   onToggleMute(): void;
+  onOpenSettings(): void;
 }
 
 /**
@@ -101,10 +91,6 @@ export class Overlay {
   private readonly nameInput = el('input', 'field');
   private readonly codeInput = el('input', 'field code');
   private readonly joinHint = el('p', 'hint');
-  private readonly codeRow = el('label', 'row');
-  private readonly chooseRow = el('div', 'row actions');
-  private readonly actionsRow = el('div', 'row actions');
-  private readonly confirmButton = button('primary', 'join room', () => this.confirm());
 
   /**
    * Who you are, as one widget rather than a field that appears for
@@ -134,6 +120,18 @@ export class Overlay {
   /** Tappable audio toggle for touch devices, where there is no keyboard. */
   private readonly topbarToggles = el('div', 'topbar-toggles');
   private readonly muteButton = button('tiny', 'sound', () => this.callbacks.onToggleMute());
+  /** Beside the way out: both are about the session rather than the game. */
+  private readonly settingsButton = button('tiny', 'settings', () =>
+    this.callbacks.onOpenSettings(),
+  );
+  /** The project's name, at the left of the top bar outside a game. */
+  private readonly wordmark = el('span', 'wordmark');
+  /** The cart's credit, which its own title screen is no longer shown to say. */
+  private readonly creditLine = el(
+    'div',
+    'credit',
+    'Celeste Classic by Maddy Thorson & Noel Berry · a fan-made racing mode',
+  );
   private readonly noticeLine = el('div', 'notice');
   private readonly controlsLine = el('div', 'controls');
   /** Keycaps by the button they stand for, for the held-key highlight. */
@@ -142,7 +140,6 @@ export class Overlay {
   private soundLabel: HTMLElement | null = null;
 
   private screen: ScreenName = 'title';
-  private titleStep: TitleStep = 'choose';
   /** The room the error screen's "try again" would rejoin, if any. */
   private retryCode: string | null = null;
   private muted = false;
@@ -162,12 +159,21 @@ export class Overlay {
     this.buildError();
     this.buildControls();
     this.topbarToggles.append(this.muteButton);
+    this.settingsButton.title = 'settings (Esc)';
 
     this.panel.append(this.titleView, this.inviteView, this.connectingView, this.errorView);
     this.host.append(this.panel);
     // The controls hint comes first, so the keys are always directly under the
     // canvas instead of after however much room and roster happens to be there.
-    this.footer.replaceChildren(this.controlsLine, this.roomLine, this.roster, this.noticeLine);
+    this.footer.replaceChildren(
+      this.controlsLine,
+      this.roomLine,
+      this.roster,
+      this.noticeLine,
+      this.creditLine,
+    );
+    this.wordmark.setAttribute('aria-label', 'Celeste Classic Online');
+    this.wordmark.append(pixelText('celeste classic online', 2));
 
     this.show('title');
   }
@@ -175,77 +181,54 @@ export class Overlay {
   // -- construction --------------------------------------------------------
 
   /**
-   * Playing alone needs nothing but the button, so it sits at the top on its
-   * own. Below the rule are the two ways to play together, and nothing else
-   * until one of them is chosen.
+   * Lobby first: the title is about racing friends. Hosting is the one loud
+   * button, the code field is always there so joining is a single step, and
+   * solo is a quiet link underneath. Every field is visible from the start,
+   * so choosing never moves the card around under the pointer.
    */
   private buildTitle(): void {
-    const heading = el('h1', 'logo', 'celeste classic online');
-    const sub = el('p', 'hint', 'climb the mountain, alone or together');
-
-    const soloButton = button('primary', 'play solo', () => {
-      this.callbacks.onSolo();
-    });
-
-    const rule = el('div', 'rule', 'play with friends');
-
-    this.chooseRow.append(
-      button('', 'host', () => this.setTitleStep('host')),
-      button('', 'join', () => this.setTitleStep('join')),
+    const heading = el('h1', 'headline');
+    heading.append(el('span', 'sr-only', 'race to the summit'), pixelText('race to the summit', 3));
+    const sub = el(
+      'p',
+      'lede',
+      'Climb Celeste Classic with friends, live, in your browser. No account, no install.',
     );
 
     this.buildIdentity();
+
+    const hostButton = button('primary', 'host a room', () => this.callbacks.onHost(this.name));
 
     this.codeInput.type = 'text';
     this.codeInput.maxLength = CODE_LENGTH;
     this.codeInput.placeholder = 'room code';
     this.codeInput.setAttribute('aria-label', 'room code');
+    this.codeInput.autocomplete = 'off';
     this.codeInput.addEventListener('input', () => {
       this.codeInput.value = this.codeInput.value.toUpperCase();
       this.joinHint.textContent = '';
     });
     this.codeInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') this.confirm();
+      if (e.key === 'Enter') this.tryJoin();
     });
-    this.codeRow.append(el('span', 'label', 'code'), this.codeInput);
-
-    this.actionsRow.append(
-      this.confirmButton,
-      button('', 'back', () => this.setTitleStep('choose')),
+    const joinRow = el('div', 'row join');
+    joinRow.append(
+      this.codeInput,
+      button('', 'join', () => this.tryJoin()),
     );
 
+    const solo = button('link', 'or climb solo →', () => this.callbacks.onSolo());
+
+    this.titleView.classList.add('lobby');
     this.titleView.append(
       heading,
       sub,
-      soloButton,
-      rule,
-      this.chooseRow,
       this.titleIdentity,
-      this.codeRow,
-      this.actionsRow,
+      hostButton,
+      joinRow,
       this.joinHint,
+      solo,
     );
-  }
-
-  /** Shows only what the chosen way of playing together actually needs. */
-  private setTitleStep(step: TitleStep): void {
-    this.titleStep = step;
-    const choosing = step === 'choose';
-
-    this.chooseRow.classList.toggle('hidden', !choosing);
-    this.identityRow.classList.toggle('hidden', choosing);
-    this.codeRow.classList.toggle('hidden', step !== 'join');
-    this.actionsRow.classList.toggle('hidden', choosing);
-    this.confirmButton.textContent = step === 'host' ? 'create room' : 'join room';
-    this.joinHint.textContent = '';
-
-    if (step === 'join') this.codeInput.focus();
-    else if (step === 'host') this.nameInput.focus();
-  }
-
-  private confirm(): void {
-    if (this.titleStep === 'host') this.callbacks.onHost(this.name);
-    else if (this.titleStep === 'join') this.tryJoin();
   }
 
   /** The nickname field, shared between the title and invite screens. */
@@ -257,9 +240,10 @@ export class Overlay {
     this.nameInput.addEventListener('input', () => this.callbacks.onNameChange(this.name));
     this.nameInput.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
-      // On an invitation there is only one thing Enter can mean.
-      if (this.screen === 'invite') this.tryJoin();
-      else this.confirm();
+      // On an invitation there is only one thing Enter can mean. On the title
+      // a typed code says which of the two the player is after.
+      if (this.screen === 'invite' || this.codeInput.value.trim()) this.tryJoin();
+      else this.callbacks.onHost(this.name);
     });
     this.identityRow.append(el('span', 'label', 'name'), this.nameInput);
   }
@@ -455,9 +439,10 @@ export class Overlay {
     const hasRoom = this.roomLine.childElementCount > 0;
     const hasRoster = this.roster.childElementCount > 0;
     const hasNotice = !this.noticeLine.classList.contains('hidden');
+    const hasCredit = !this.creditLine.classList.contains('hidden');
     this.footer.classList.toggle(
       'hidden',
-      !controlsVisible && !hasRoom && !hasRoster && !hasNotice,
+      !controlsVisible && !hasRoom && !hasRoster && !hasNotice && !hasCredit,
     );
   }
 
@@ -473,6 +458,8 @@ export class Overlay {
     const inGame = isInGame(screen);
 
     this.panel.classList.toggle('hidden', inGame);
+    // The landing screens let the room behind them show through.
+    this.panel.classList.toggle('landing', screen === 'title' || screen === 'invite');
     this.titleView.classList.toggle('hidden', screen !== 'title');
     this.inviteView.classList.toggle('hidden', screen !== 'invite');
     this.connectingView.classList.toggle('hidden', screen !== 'connecting');
@@ -485,14 +472,20 @@ export class Overlay {
     // One nickname field, moved to whichever screen is asking for it.
     if (screen === 'title') {
       this.titleIdentity.append(this.identityRow);
-      this.setTitleStep('choose');
+      this.joinHint.textContent = '';
     } else if (screen === 'invite') {
       this.inviteIdentity.append(this.identityRow);
-      this.identityRow.classList.remove('hidden');
     }
-    // Left empty rather than hidden when there is nowhere to leave to: an empty
-    // bar collapses, so the title screens keep the height for the mountain.
-    this.topbar.replaceChildren(...(inGame ? [this.leaveButton, this.topbarToggles] : []));
+    // In a game: the way out, then settings and the toggles. Anywhere else:
+    // the project's name, and settings wherever settings can be opened.
+    const canSet = screen === 'title' || screen === 'invite';
+    this.topbar.replaceChildren(
+      ...(inGame
+        ? [this.leaveButton, this.settingsButton, this.topbarToggles]
+        : [this.wordmark, ...(canSet ? [this.settingsButton] : [])]),
+    );
+    this.topbar.classList.toggle('shell', !inGame);
+    this.creditLine.classList.toggle('hidden', inGame);
 
     if (screen === 'connecting') this.connectingText.textContent = detail || 'connecting...';
     if (!inGame) {
@@ -506,6 +499,11 @@ export class Overlay {
   /** Whether the game is running and should be taking input. */
   get inGame(): boolean {
     return isInGame(this.screen);
+  }
+
+  /** The screen showing right now. */
+  get current(): ScreenName {
+    return this.screen;
   }
 
   /** The room code line, with a share link people can copy. */

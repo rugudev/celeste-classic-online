@@ -27,6 +27,8 @@ Project: a browser-based, serverless P2P racing mode for Celeste Classic. See PL
 
 ## Commands
 - `npm run extract`: regenerate `public/assets` from `reference/celeste.p8`
+- `npm run routes -- --import <file>`: add recorded title-race routes to `public/assets/routes.json` (record with `?record=0-29` in dev)
+- `npm run routes`: search for routes into `public/assets/routes-searched.json` (slow; frame-perfect, used only for unrecorded rooms, or with `?race=searched`)
 - `npm run dev`: dev server
 - `npm run build`: production build to `dist/`
 - `npm test` / `npm run typecheck` / `npm run lint`

@@ -13,6 +13,8 @@ import {
   drawGhosts,
   ghostColour,
   GHOST_COLOURS,
+  GHOST_OPACITIES,
+  ghostOpacityStencil,
   DASH_FRAMES,
   onCrescent,
   resetGhostHair,
@@ -488,5 +490,60 @@ describe('a dash in smoke and heat', () => {
 
     expect(before).toBe(11);
     expect(at(44, 44)).toBe(7);
+  });
+});
+
+describe('ghost display preferences', () => {
+  /** A ghost one frame into a dash: hot, with smoke and a crescent. */
+  function dashingGhost(): ReturnType<typeof createGhost> {
+    const ghost = createGhost('a', '', 11);
+    ghost.state = state({ djump: 1 });
+    updateGhostDash(ghost);
+    ghost.state = state({ dashing: true, djump: 0 });
+    updateGhostDash(ghost);
+    resetGhostHair(ghost);
+    return ghost;
+  }
+
+  const countBody = (): number => {
+    let drawn = 0;
+    for (let y = 40; y < 48; y++) for (let x = 40; x < 48; x++) if (at(x, y) !== 0) drawn++;
+    return drawn;
+  };
+
+  it('maps each opacity to a stencil that draws that share of the ghost', () => {
+    for (const opacity of GHOST_OPACITIES) {
+      gfx.cls(0);
+      const ghost = createGhost('a', '', 12);
+      ghost.state = state();
+      drawGhost(gfx, ghost, { showName: false, dither: ghostOpacityStencil(opacity) });
+      expect(countBody()).toBe((64 * opacity) / 100);
+    }
+  });
+
+  it('draws a dash white, with smoke, by default', () => {
+    const ghost = dashingGhost();
+    drawGhost(gfx, ghost, { showName: false });
+    expect(gfx.screen.some((v) => v === 7)).toBe(true);
+  });
+
+  it('draws a dashing ghost in its own colour, without smoke, when effects are off', () => {
+    const ghost = dashingGhost();
+    expect(ghost.puffs.length).toBeGreaterThan(0);
+    drawGhost(gfx, ghost, { showName: false, dashEffects: false });
+    const colours = new Set(gfx.screen.filter((v) => v !== 0));
+    expect(colours).toEqual(new Set([11]));
+  });
+
+  it('fades the smoke along with the ghost', () => {
+    const ghost = dashingGhost();
+    ghost.dash = null; // just the smoke and the body
+    ghost.heat = 0;
+    drawGhost(gfx, ghost, { showName: false, dither: DITHER_HALF });
+    const smoke = gfx.screen.filter((v) => v === 7).length;
+    const solid = new Gfx(makeAssets());
+    solid.cls(0);
+    drawGhost(solid, ghost, { showName: false });
+    expect(smoke).toBeLessThan(solid.screen.filter((v) => v === 7).length);
   });
 });

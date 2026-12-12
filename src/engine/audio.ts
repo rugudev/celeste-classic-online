@@ -74,14 +74,19 @@ function resetChannel(channel: Channel): void {
 }
 
 export interface Pico8AudioOptions {
-  /** Master volume, 0 to 1. */
+  /** Master volume, 0 to 1, where 1 is the cart's normal loudness. */
   volume?: number;
   muted?: boolean;
 }
 
+function clampVolume(volume: number): number {
+  return Number.isFinite(volume) ? Math.min(1, Math.max(0, volume)) : 1;
+}
+
 export class Pico8Audio implements AudioSink {
   private readonly data: CartAudio;
-  private readonly volume: number;
+  /** The player's chosen volume, 0 to 1, before headroom is applied. */
+  private level: number;
 
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -115,7 +120,7 @@ export class Pico8Audio implements AudioSink {
 
   constructor(data: CartAudio, options: Pico8AudioOptions = {}) {
     this.data = data;
-    this.volume = options.volume ?? DEFAULT_VOLUME;
+    this.level = clampVolume(options.volume ?? 1);
     this.isMuted = options.muted ?? false;
   }
 
@@ -168,7 +173,7 @@ export class Pico8Audio implements AudioSink {
 
       this.ctx = ctx;
       this.master = ctx.createGain();
-      this.master.gain.value = this.isMuted ? 0 : this.volume;
+      this.master.gain.value = this.isMuted ? 0 : this.gain;
       this.master.connect(ctx.destination);
 
       this.sfxGain = ctx.createGain();
@@ -203,13 +208,32 @@ export class Pico8Audio implements AudioSink {
     if (!ctx || !master) return;
 
     master.gain.cancelScheduledValues(ctx.currentTime);
-    master.gain.value = muted ? 0 : this.volume;
+    master.gain.value = muted ? 0 : this.gain;
 
     if (muted) {
       void ctx.suspend().catch(() => {});
     } else if (ctx.state === 'suspended') {
       void ctx.resume().catch(() => {});
     }
+  }
+
+  /** The player's volume, 0 to 1. */
+  get volume(): number {
+    return this.level;
+  }
+
+  /** Sets the volume, 0 to 1. Takes effect at once, and is kept while muted. */
+  setVolume(volume: number): void {
+    this.level = clampVolume(volume);
+    const { ctx, master } = this;
+    if (!ctx || !master || this.isMuted) return;
+    master.gain.cancelScheduledValues(ctx.currentTime);
+    master.gain.value = this.gain;
+  }
+
+  /** The master gain: the player's volume, scaled down to leave headroom. */
+  private get gain(): number {
+    return this.level * DEFAULT_VOLUME;
   }
 
   /** Silences everything and forgets the current song. */

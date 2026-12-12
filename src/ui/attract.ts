@@ -1,0 +1,343 @@
+/**
+ * The title screen's backdrop: a race up the mountain, playing itself.
+ * Our own code (MIT).
+ *
+ * Nothing here is faked. Every racer is a real world running the cart's
+ * rules, fed a recorded route through each room (see `routes.ts`). The one
+ * on screen is "you", the red-haired climber; the others are drawn the way
+ * the race draws other players, as ghosts in their own colours. Now and then
+ * a racer fumbles a few inputs, which is all it takes in this game to miss a
+ * ledge or land on spikes, so the order changes from room to room: someone
+ * is ahead of you, then behind, then gone back to the start of the room.
+ *
+ * It only runs on the title screens, never in a race, and makes no sound.
+ */
+
+import { TICK_HZ } from '../engine/loop.ts';
+import type { Gfx } from '../engine/gfx.ts';
+import { K_DASH, K_JUMP, K_LEFT, K_RIGHT, K_UP, SUMMIT_LEVEL } from '../game/constants.ts';
+import type { MapData } from '../game/types.ts';
+import type { World } from '../game/world.ts';
+import {
+  clearGhostDash,
+  createGhost,
+  drawGhosts,
+  resetGhostHair,
+  updateGhostDash,
+  updateGhostHair,
+  type Ghost,
+} from '../ghosts/render.ts';
+import { captureSnapshot } from '../ghosts/snapshot.ts';
+import { BitsInput, roomWorld, varyRoute, type RouteBook } from './routes.ts';
+
+/** The racers' colours: green, pink and yellow, against your red. */
+export const RACER_COLOURS: readonly number[] = [11, 14, 10];
+
+/**
+ * How often a run through a room is retimed (see `varyRoute`), so racers on
+ * the same recording still come out of the room at different moments.
+ */
+export const VARY_CHANCE = 0.8;
+
+/** How often a run through a room has a slip in it. */
+export const PLAYER_SLIP_CHANCE = 0.08;
+export const RACER_SLIP_CHANCE = 0.3;
+
+/** Ticks to watch a death before the room starts again: the cart's own delay. */
+const DEATH_TICKS = 16;
+/** Ticks past the end of a route before a racer who never left gives up. */
+const STUCK_TICKS = 2 * TICK_HZ;
+/** How long the summit is shown before the race starts again. */
+export const SUMMIT_TICKS = 6 * TICK_HZ;
+
+/** The most a racer waits before setting off up the mountain, in ticks. */
+const START_STAGGER = 40;
+
+/** Frames into a room before a still frame is worth showing, and the limit. */
+const PREROLL_MIN = 45;
+const MAX_PREROLL = 20 * TICK_HZ;
+
+/** What a fumble presses: a wrong direction, a jump or dash at the wrong time. */
+const SLIP_INPUTS: readonly number[] = [
+  0,
+  1 << K_LEFT,
+  1 << K_RIGHT,
+  1 << K_JUMP,
+  (1 << K_DASH) | (1 << K_UP),
+  (1 << K_DASH) | (1 << K_LEFT),
+  (1 << K_DASH) | (1 << K_RIGHT),
+];
+
+/** One climber: a world of their own, and where they are in the route. */
+export class Racer {
+  world: World;
+  level: number;
+  /** Frames into the route through this room. */
+  frame = 0;
+  /** Rooms cleared since the race began, for keeping the pack together. */
+  progress = 0;
+  deaths = 0;
+  private route: Uint8Array = new Uint8Array(0);
+  private dying = 0;
+  /** Ticks before this racer comes into the room, so the pack is spread out. */
+  private wait = 0;
+  private readonly input = new BitsInput();
+  private readonly map: MapData;
+  private readonly book: RouteBook;
+  private readonly random: () => number;
+  private readonly slipChance: number;
+  /** How the racer is drawn; null for the one the screen follows. */
+  readonly ghost: Ghost | null;
+
+  constructor(
+    map: MapData,
+    book: RouteBook,
+    random: () => number,
+    slipChance: number,
+    ghost: Ghost | null,
+    level: number,
+  ) {
+    this.map = map;
+    this.book = book;
+    this.random = random;
+    this.slipChance = slipChance;
+    this.ghost = ghost;
+    this.level = level;
+    this.world = roomWorld(map, level);
+    this.enter(level);
+  }
+
+  /** Starts `level` afresh, with a route through it - fumbled, sometimes. */
+  enter(level: number, maySlip = true, wait = 0): void {
+    this.level = level;
+    this.world = roomWorld(this.map, level);
+    this.frame = 0;
+    this.dying = 0;
+    // A room always starts fresh, so starting it late cannot spoil a route.
+    this.wait = wait;
+
+    const routes = this.book.get(level);
+    if (!routes || routes.length === 0) {
+      // The summit, or a room with no known way through: just be there.
+      this.route = new Uint8Array(0);
+    } else {
+      let route = routes[Math.floor(this.random() * routes.length)];
+      if (this.random() < VARY_CHANCE) route = varyRoute(this.map, level, route, this.random);
+      this.route = maySlip && this.random() < this.slipChance ? this.slip(route) : route;
+    }
+    if (this.ghost) {
+      this.syncGhost();
+      resetGhostHair(this.ghost);
+      clearGhostDash(this.ghost);
+    }
+  }
+
+  /** Whether there is a way out of this room to follow. */
+  get hasRoute(): boolean {
+    return this.route.length > 0;
+  }
+
+  /**
+   * One simulation tick. Returns the level just reached when the racer
+   * leaves the room, so the race can decide where they go next.
+   */
+  tick(): number | null {
+    if (this.wait > 0) {
+      this.wait--;
+      this.syncGhost();
+      return null;
+    }
+    if (this.dying > 0) {
+      this.input.bits = 0;
+      this.world.update(this.input);
+      if (++this.dying >= DEATH_TICKS) this.enter(this.level, false);
+      else this.syncGhost();
+      return null;
+    }
+
+    this.input.bits = this.frame < this.route.length ? this.route[this.frame] : 0;
+    this.frame++;
+    this.world.update(this.input);
+
+    let left: number | null = null;
+    if (this.world.levelIndex() !== this.level) {
+      left = this.world.levelIndex();
+    } else if (this.world.deaths > 0) {
+      this.deaths++;
+      this.dying = 1;
+    } else if (this.hasRoute && this.frame > this.route.length + STUCK_TICKS) {
+      // A slip that left them stranded rather than dead: back to the start.
+      this.enter(this.level, false);
+      return null;
+    }
+    this.syncGhost();
+    return left;
+  }
+
+  /** Whether the racer is in the room and alive: something to see. */
+  get inPlay(): boolean {
+    return this.wait === 0 && this.world.objects.some((o) => o.isPlayer);
+  }
+
+  private syncGhost(): void {
+    if (!this.ghost) return;
+    const s = captureSnapshot(this.world, 0);
+    // Not here yet: still finishing the room before, as far as anyone knows.
+    if (this.wait > 0) s.dead = true;
+    this.ghost.state = {
+      room: s.room,
+      x: s.x,
+      y: s.y,
+      spr: s.spr,
+      flipX: s.flipX,
+      djump: s.djump,
+      dashing: s.dashing,
+      dead: s.dead,
+    };
+    updateGhostHair(this.ghost);
+    updateGhostDash(this.ghost);
+  }
+
+  /** A copy of the route with a few frames of the wrong buttons in it. */
+  private slip(route: Uint8Array): Uint8Array {
+    const out = route.slice();
+    const length = 3 + Math.floor(this.random() * 8);
+    const at = Math.floor(this.random() * Math.max(1, out.length - length));
+    const bits = SLIP_INPUTS[Math.floor(this.random() * SLIP_INPUTS.length)];
+    out.fill(bits, at, at + length);
+    return out;
+  }
+}
+
+export class Attract {
+  /** The climber the screen follows. */
+  readonly player: Racer;
+  readonly racers: Racer[];
+  /** Set by `holdStill`: the race stays on one frame. */
+  private still = false;
+  private readonly levels: number[];
+  private summitTicks = 0;
+  private readonly random: () => number;
+
+  /** Needs at least one route; check `hasRoutes` first. */
+  constructor(map: MapData, book: RouteBook, random: () => number = Math.random) {
+    this.random = random;
+    this.levels = [...book.keys()].filter((l) => l < SUMMIT_LEVEL).sort((a, b) => a - b);
+    if (this.levels.length === 0) throw new Error('the attract mode needs at least one route');
+    const first = this.levels[0];
+    this.player = new Racer(map, book, random, PLAYER_SLIP_CHANCE, null, first);
+    this.racers = RACER_COLOURS.map(
+      (colour, i) =>
+        new Racer(
+          map,
+          book,
+          random,
+          RACER_SLIP_CHANCE,
+          createGhost(`racer-${i}`, '', colour),
+          first,
+        ),
+    );
+    this.start();
+  }
+
+  /** Whether a route book has anything in it to race through. */
+  static hasRoutes(book: RouteBook): boolean {
+    return [...book.keys()].some((l) => l < SUMMIT_LEVEL);
+  }
+
+  /** The world on screen. */
+  get world(): World {
+    return this.player.world;
+  }
+
+  /**
+   * For players who turn the race off in the settings menu: it stops on one
+   * frame. Not
+   * its first, which is an empty room with everyone still on their way in,
+   * but a moment a little way into a room with you and others in it.
+   */
+  holdStill(still: boolean): void {
+    if (still && !this.still) {
+      for (let i = 0; i < MAX_PREROLL && !this.picture(); i++) this.tick();
+    }
+    this.still = still;
+  }
+
+  /** Whether this frame shows a race: you, and at least two others, in play. */
+  private picture(): boolean {
+    const you = this.player.world.objects.find((o) => o.isPlayer);
+    if (this.player.frame < PREROLL_MIN || !you) return false;
+    const apart = this.racers.filter((r) => {
+      const them =
+        r.inPlay && r.level === this.player.level
+          ? r.world.objects.find((o) => o.isPlayer)
+          : undefined;
+      return them !== undefined && Math.abs(them.x - you.x) + Math.abs(them.y - you.y) >= 12;
+    });
+    return apart.length >= 2;
+  }
+
+  /** Everyone back to the bottom of the mountain. */
+  start(): void {
+    this.summitTicks = 0;
+    this.player.progress = 0;
+    this.player.enter(this.levels[0]);
+    for (const racer of this.racers) {
+      racer.progress = 0;
+      racer.enter(this.levels[0], true, this.stagger());
+    }
+  }
+
+  /** One simulation tick of the whole race. */
+  tick(): void {
+    if (this.still) return;
+
+    if (this.player.level === SUMMIT_LEVEL) {
+      this.player.tick();
+      if (++this.summitTicks >= SUMMIT_TICKS) this.start();
+      return;
+    }
+
+    const reached = this.player.tick();
+    if (reached !== null) this.advance(this.player, reached);
+
+    for (const racer of this.racers) {
+      const next = racer.tick();
+      if (next !== null) this.advance(racer, next);
+      // Nobody gets more than a room away, or the screen would be empty.
+      if (Math.abs(racer.progress - this.player.progress) > 1) {
+        racer.progress = this.player.progress;
+        racer.enter(this.player.level, false, this.stagger());
+      }
+    }
+  }
+
+  /** Paints the room you are in, and everyone else who is in it too. */
+  draw(g: Gfx): void {
+    const world = this.player.world;
+    world.draw(g);
+    // A freeze frame leaves the last one on screen; drawing on it would smear.
+    if (world.isFrozen) return;
+    g.camera(0, 0);
+    g.pal();
+    drawGhosts(
+      g,
+      this.racers.flatMap((r) => (r.ghost ? [r.ghost] : [])),
+      world.levelIndex(),
+      { showName: false },
+    );
+  }
+
+  /** Where a racer goes after leaving a room: the next one with a way through. */
+  private advance(racer: Racer, reached: number): void {
+    racer.progress++;
+    const next = this.levels.find((l) => l >= reached);
+    // The one you are watching goes straight in; the others take a moment.
+    racer.enter(next ?? SUMMIT_LEVEL, true, racer === this.player ? 0 : this.stagger(12));
+  }
+
+  /** A random delay before a racer comes in, in ticks. */
+  private stagger(most = START_STAGGER): number {
+    return Math.floor(this.random() * (most + 1));
+  }
+}
