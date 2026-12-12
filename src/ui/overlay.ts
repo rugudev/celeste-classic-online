@@ -180,7 +180,7 @@ export class Overlay {
    * until one of them is chosen.
    */
   private buildTitle(): void {
-    const heading = el('h1', 'logo', 'celeste online');
+    const heading = el('h1', 'logo', 'celeste classic online');
     const sub = el('p', 'hint', 'climb the mountain, alone or together');
 
     const soloButton = button('primary', 'play solo', () => {
