@@ -11,21 +11,17 @@ import { BTN_DASH, BTN_DOWN, BTN_JUMP, BTN_LEFT, BTN_RIGHT, BTN_UP } from '../en
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import type { PeerView } from '../net/session.ts';
 import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
+import { button, el } from './dom.ts';
 import {
   IDLE_CLIMBER_SPRITE,
   KEY_SPRITE,
   SUMMIT_FLAG_SPRITE,
   arrowKey,
-  backIcon,
-  branchIcon,
   climberGroupIcon,
-  gearIcon,
   letterKey,
   pixelText,
-  questionIcon,
-  soundOffIcon,
-  soundOnIcon,
   spriteIcon,
+  uiIcon,
 } from './icons.ts';
 
 const GITHUB_URL = 'https://github.com/rugudev/celeste-online';
@@ -84,35 +80,27 @@ export interface ErrorDetail {
   retryCode?: string | undefined;
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
-function button(className: string, text: string, onClick: () => void): HTMLButtonElement {
-  const node = el('button', className, text);
-  node.type = 'button';
-  node.addEventListener('click', onClick);
-  return node;
-}
-
 export class Overlay {
   private readonly panel = el('div', 'overlay');
   private readonly titleView = el('div', 'screen');
-  private readonly titleChoose = el('div', 'title-body title-choose');
-  private readonly titleTogether = el('div', 'title-body title-together hidden');
+  private readonly titleChoose = el('div', 'title-body');
+  private readonly titleTogether = el('div', 'title-body hidden');
   private readonly titleTools = el('div', 'card-tools');
-  private readonly backButton = el('button', 'tool-btn tool-back hidden');
-  private readonly cardMuteButton = el('button', 'tool-btn');
+  private readonly backButton = button('tool-btn tool-back hidden', undefined, () =>
+    this.setTitleStep('choose'),
+  );
+  private readonly cardMuteButton = button('tool-btn', undefined, () =>
+    this.callbacks.onToggleMute(),
+  );
   private readonly inviteView = el('div', 'screen');
   private readonly connectingView = el('div', 'screen');
   private readonly errorView = el('div', 'screen');
+  private readonly views: Readonly<Partial<Record<ScreenName, HTMLElement>>> = {
+    title: this.titleView,
+    invite: this.inviteView,
+    connecting: this.connectingView,
+    error: this.errorView,
+  };
 
   private readonly nameInput = el('input', 'field');
   private readonly codeInput = el('input', 'field code');
@@ -145,7 +133,9 @@ export class Overlay {
   private readonly leaveButton = button('tiny', 'leave', () => this.callbacks.onLeave());
   /** Right-aligned topbar actions (sound toggle while playing; settings + sound on invite). */
   private readonly topbarToggles = el('div', 'topbar-toggles');
-  private readonly muteButton = el('button', 'topbar-sound');
+  private readonly muteButton = button('topbar-sound', undefined, () =>
+    this.callbacks.onToggleMute(),
+  );
   /** Beside the way out: both are about the session rather than the game. */
   private readonly settingsButton = button('tiny', 'settings', () =>
     this.callbacks.onOpenSettings(),
@@ -156,7 +146,7 @@ export class Overlay {
   private readonly controlsLine = el('div', 'controls');
   /** Keycaps by the button they stand for, for the held-key highlight. */
   private readonly capsByButton = new Map<number, SVGSVGElement[]>();
-  private readonly keyGroups = new Map<string, HTMLElement>();
+  private soundGroup: HTMLElement | null = null;
   private soundLabel: HTMLElement | null = null;
 
   private screen: ScreenName = 'title';
@@ -181,9 +171,8 @@ export class Overlay {
     this.buildConnecting();
     this.buildError();
     this.buildControls();
-    this.muteButton.type = 'button';
-    this.muteButton.addEventListener('click', () => this.callbacks.onToggleMute());
     this.settingsButton.title = 'settings (Esc)';
+    this.refreshControls();
 
     this.panel.append(this.titleView, this.inviteView, this.connectingView, this.errorView);
     this.host.append(this.panel);
@@ -218,12 +207,10 @@ export class Overlay {
       label: string,
       onClick: () => void,
     ): HTMLButtonElement => {
-      const btn = el('button', 'mode-choice');
-      btn.type = 'button';
+      const btn = button('mode-choice', undefined, onClick);
       const slot = el('span', 'mode-slot');
       slot.append(icon);
       btn.append(slot, el('span', '', label));
-      btn.addEventListener('click', onClick);
       return btn;
     };
 
@@ -246,13 +233,13 @@ export class Overlay {
     togetherBadge.append(climberGroupIcon(this.sprites, TOGETHER_COLOURS, 3));
     togetherHead.append(togetherBadge, el('span', 'together-title', 'CLIMB TOGETHER'));
 
-    const hostButton = el('button', 'primary icon-btn');
-    hostButton.type = 'button';
+    const hostButton = button('primary icon-btn', undefined, () =>
+      this.callbacks.onHost(this.name),
+    );
     hostButton.append(
       spriteIcon(this.sprites, SUMMIT_FLAG_SPRITE, 3),
       el('span', '', 'HOST A ROOM'),
     );
-    hostButton.addEventListener('click', () => this.callbacks.onHost(this.name));
 
     this.codeInput.type = 'text';
     this.codeInput.maxLength = CODE_LENGTH;
@@ -266,21 +253,17 @@ export class Overlay {
     this.codeInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') this.tryJoin();
     });
-    const joinButton = el('button', 'icon-btn');
-    joinButton.type = 'button';
+    const joinButton = button('icon-btn', undefined, () => this.tryJoin());
     joinButton.append(spriteIcon(this.sprites, KEY_SPRITE, 3), el('span', '', 'JOIN'));
-    joinButton.addEventListener('click', () => this.tryJoin());
 
     const joinRow = el('div', 'row join');
     joinRow.append(this.codeInput, joinButton);
 
     this.titleTogether.append(togetherHead, this.titleIdentity, hostButton, joinRow, this.joinHint);
 
-    this.backButton.type = 'button';
     this.backButton.setAttribute('aria-label', 'Back');
     this.backButton.title = 'Back';
-    this.backButton.append(backIcon(2));
-    this.backButton.addEventListener('click', () => this.setTitleStep('choose'));
+    this.backButton.append(uiIcon('back'));
 
     const toolLink = (href: string, label: string, icon: SVGSVGElement): HTMLAnchorElement => {
       const link = el('a', 'tool-btn');
@@ -293,20 +276,15 @@ export class Overlay {
       return link;
     };
 
-    this.cardMuteButton.type = 'button';
-    this.cardMuteButton.addEventListener('click', () => this.callbacks.onToggleMute());
-
-    const cardSettings = el('button', 'tool-btn');
-    cardSettings.type = 'button';
+    const cardSettings = button('tool-btn', undefined, () => this.callbacks.onOpenSettings());
     cardSettings.setAttribute('aria-label', 'Settings');
     cardSettings.title = 'Settings (Esc)';
-    cardSettings.append(gearIcon(2));
-    cardSettings.addEventListener('click', () => this.callbacks.onOpenSettings());
+    cardSettings.append(uiIcon('gear'));
 
     this.titleTools.append(
       this.backButton,
-      toolLink(GITHUB_URL, 'Source code on GitHub', branchIcon(2)),
-      toolLink(HOW_IT_WORKS_URL, 'How it works', questionIcon(2)),
+      toolLink(GITHUB_URL, 'Source code on GitHub', uiIcon('branch')),
+      toolLink(HOW_IT_WORKS_URL, 'How it works', uiIcon('question')),
       this.cardMuteButton,
       cardSettings,
     );
@@ -447,12 +425,11 @@ export class Overlay {
    */
   private buildControls(): void {
     const group = (
-      id: string,
       label: string,
       aria: string,
       keys: readonly { cap: SVGSVGElement; button?: number }[],
       onClick?: () => void,
-    ): HTMLElement => {
+    ): { root: HTMLElement; text: HTMLElement } => {
       const root = el('span', onClick ? 'kgroup clickable' : 'kgroup');
       root.setAttribute('aria-label', aria);
       if (onClick) {
@@ -468,29 +445,31 @@ export class Overlay {
       }
       const text = el('span', 'klabel', label);
       root.append(text);
-      this.keyGroups.set(id, root);
-      if (id === 'sound') this.soundLabel = text;
-      return root;
+      return { root, text };
     };
 
+    const sound = group('sound', 'M to mute or unmute', [{ cap: letterKey('m') }], () =>
+      this.callbacks.onToggleMute(),
+    );
+    this.soundGroup = sound.root;
+    this.soundLabel = sound.text;
+
     this.controlsLine.replaceChildren(
-      group('move', 'move', 'arrow keys to move', [
+      group('move', 'arrow keys to move', [
         { cap: arrowKey('left'), button: BTN_LEFT },
         { cap: arrowKey('up'), button: BTN_UP },
         { cap: arrowKey('down'), button: BTN_DOWN },
         { cap: arrowKey('right'), button: BTN_RIGHT },
-      ]),
-      group('jump', 'jump', 'Z or C to jump', [
+      ]).root,
+      group('jump', 'Z or C to jump', [
         { cap: letterKey('z'), button: BTN_JUMP },
         { cap: letterKey('c'), button: BTN_JUMP },
-      ]),
-      group('dash', 'dash', 'X or V to dash', [
+      ]).root,
+      group('dash', 'X or V to dash', [
         { cap: letterKey('x'), button: BTN_DASH },
         { cap: letterKey('v'), button: BTN_DASH },
-      ]),
-      group('sound', 'sound', 'M to mute or unmute', [{ cap: letterKey('m') }], () =>
-        this.callbacks.onToggleMute(),
-      ),
+      ]).root,
+      sound.root,
     );
   }
 
@@ -521,17 +500,18 @@ export class Overlay {
   /** Syncs the footer's sound hint, card toggle and topbar button with mute state. */
   private refreshControls(): void {
     const soundText = this.muted ? 'muted' : 'sound';
-    this.keyGroups.get('sound')?.classList.toggle('off', this.muted);
+    this.soundGroup?.classList.toggle('off', this.muted);
     if (this.soundLabel) this.soundLabel.textContent = soundText;
 
     const label = this.muted ? 'Unmute sound' : 'Mute sound';
     const title = `${label} (M)`;
+    const iconName = this.muted ? 'soundOff' : 'soundOn';
     for (const btn of [this.cardMuteButton, this.muteButton]) {
       btn.setAttribute('aria-label', label);
       btn.setAttribute('aria-pressed', String(this.muted));
       btn.title = title;
       btn.classList.toggle('off', this.muted);
-      btn.replaceChildren(this.muted ? soundOffIcon(2) : soundOnIcon(2));
+      btn.replaceChildren(uiIcon(iconName));
     }
   }
 
@@ -562,14 +542,12 @@ export class Overlay {
     this.panel.classList.toggle('hidden', inGame);
     // The landing screens let the room behind them show through.
     this.panel.classList.toggle('landing', screen === 'title' || screen === 'invite');
-    this.titleView.classList.toggle('hidden', screen !== 'title');
-    this.inviteView.classList.toggle('hidden', screen !== 'invite');
-    this.connectingView.classList.toggle('hidden', screen !== 'connecting');
-    this.errorView.classList.toggle('hidden', screen !== 'error');
+    for (const [name, view] of Object.entries(this.views)) {
+      view.classList.toggle('hidden', name !== screen);
+    }
     // The footer HUD only shows during a climb; the landing screens give the
     // full stage height to the mountain, card and race.
     this.controlsLine.classList.toggle('hidden', !inGame);
-    this.refreshControls();
     // One nickname field, moved to whichever screen is asking for it.
     if (screen === 'title') {
       this.titleIdentity.append(this.identityRow);
@@ -625,9 +603,7 @@ export class Overlay {
 
   /** The card on show, to lay the page out around, or null in a game. */
   get card(): HTMLElement | null {
-    if (this.panel.classList.contains('hidden')) return null;
-    const views = [this.titleView, this.inviteView, this.connectingView, this.errorView];
-    return views.find((view) => !view.classList.contains('hidden')) ?? null;
+    return this.views[this.screen] ?? null;
   }
 
   /** The room code line, with a share link people can copy. */

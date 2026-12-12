@@ -155,7 +155,7 @@ export class Pico8Audio implements AudioSink {
    * Brings the audio context up, creating it the first time. Safe to call as
    * often as you like; browsers only honour it inside a gesture.
    */
-  unlock(): void {
+  private unlock(): void {
     if (!this.ctx) {
       const Ctor: typeof AudioContext | undefined =
         window.AudioContext ??
@@ -217,11 +217,6 @@ export class Pico8Audio implements AudioSink {
     }
   }
 
-  /** The player's volume, 0 to 1. */
-  get volume(): number {
-    return this.level;
-  }
-
   /** Sets the volume, 0 to 1. Takes effect at once, and is kept while muted. */
   setVolume(volume: number): void {
     this.level = clampVolume(volume);
@@ -234,27 +229,6 @@ export class Pico8Audio implements AudioSink {
   /** The master gain: the player's volume, scaled down to leave headroom. */
   private get gain(): number {
     return this.level * DEFAULT_VOLUME;
-  }
-
-  /** Silences everything and forgets the current song. */
-  stop(): void {
-    this.stopMusic();
-    for (const channel of this.channels) {
-      this.releaseChannel(channel);
-    }
-  }
-
-  dispose(): void {
-    this.detach?.();
-    this.stop();
-    this.cache.clear();
-    this.cachedSamples = 0;
-    const ctx = this.ctx;
-    this.ctx = null;
-    this.master = null;
-    this.sfxGain = null;
-    this.musicGain = null;
-    if (ctx) void ctx.close().catch(() => {});
   }
 
   // -------------------------------------------------------------------------
@@ -279,7 +253,6 @@ export class Pico8Audio implements AudioSink {
     if (!buffer) return;
 
     const channel = this.pickChannel(n, ctx.currentTime);
-    if (channel === null) return;
 
     // PICO-8 never lets the same sfx sound twice at once.
     for (const other of this.channels) {
@@ -312,7 +285,7 @@ export class Pico8Audio implements AudioSink {
    * `music(n, 0, 7)` and keeps the fourth for effects, so there is never any
    * contention to resolve.
    */
-  private pickChannel(n: number, now: number): Channel | null {
+  private pickChannel(n: number, now: number): Channel {
     const reserved = this.musicMask | this.musicChannels;
     let candidates = this.channels.filter((_, i) => (reserved & (1 << i)) === 0);
     if (candidates.length === 0) candidates = this.channels;
@@ -320,7 +293,7 @@ export class Pico8Audio implements AudioSink {
     const idle = candidates.find((c) => c.source === null || c.endsAt <= now || c.sfx === n);
     if (idle) return idle;
 
-    let best: Channel | null = null;
+    let best = candidates[0];
     let bestSpeed = Infinity;
     for (const channel of candidates) {
       const sfx = this.data.sfx[channel.sfx];

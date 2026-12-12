@@ -33,11 +33,7 @@ interface MapJson {
   tiles: number[];
 }
 
-function reversePalette(): Map<number, number> {
-  const rev = new Map<number, number>();
-  PICO8_PALETTE.forEach((colour, index) => rev.set(colour, index));
-  return rev;
-}
+const REVERSE_PALETTE = new Map(PICO8_PALETTE.map((colour, index) => [colour, index]));
 
 /**
  * Turns the bytes of sprites.png into palette indices. The PNG is decoded
@@ -50,11 +46,10 @@ export async function decodeSpriteSheet(bytes: Uint8Array): Promise<Uint8Array> 
     throw new Error(`sprites.png should be ${SHEET_W}x${SHEET_H}, got ${width}x${height}`);
   }
 
-  const rev = reversePalette();
   const sprites = new Uint8Array(SHEET_W * SHEET_H);
   for (let i = 0; i < sprites.length; i++) {
     const colour = (data[i * 4] << 16) | (data[i * 4 + 1] << 8) | data[i * 4 + 2];
-    const index = rev.get(colour);
+    const index = REVERSE_PALETTE.get(colour);
     if (index === undefined) {
       throw new Error(
         `sprites.png pixel ${i} is #${colour.toString(16).padStart(6, '0')}, ` +
@@ -66,27 +61,26 @@ export async function decodeSpriteSheet(bytes: Uint8Array): Promise<Uint8Array> 
   return sprites;
 }
 
-/** Fetches sprites.png and reads it back into palette indices. */
-export async function loadSpriteSheet(url: string): Promise<Uint8Array> {
+async function fetchOk(url: string): Promise<Response> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`failed to load ${url} (HTTP ${res.status})`);
-  return decodeSpriteSheet(new Uint8Array(await res.arrayBuffer()));
-}
-
-async function fetchJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`failed to load ${url} (HTTP ${res.status})`);
-  return (await res.json()) as T;
+  return res;
 }
 
 export async function loadCartAssets(
   base = `${import.meta.env.BASE_URL}assets/`,
 ): Promise<CartAssets> {
+  const [spritesRes, mapRes, flagsRes, audioRes] = await Promise.all([
+    fetchOk(`${base}sprites.png`),
+    fetchOk(`${base}map.json`),
+    fetchOk(`${base}flags.json`),
+    fetchOk(`${base}sfx.json`),
+  ]);
   const [sprites, mapJson, flagsJson, audio] = await Promise.all([
-    loadSpriteSheet(`${base}sprites.png`),
-    fetchJson<MapJson>(`${base}map.json`),
-    fetchJson<number[]>(`${base}flags.json`),
-    fetchJson<CartAudio>(`${base}sfx.json`),
+    spritesRes.arrayBuffer().then((buf) => decodeSpriteSheet(new Uint8Array(buf))),
+    mapRes.json() as Promise<MapJson>,
+    flagsRes.json() as Promise<number[]>,
+    audioRes.json() as Promise<CartAudio>,
   ]);
 
   return {

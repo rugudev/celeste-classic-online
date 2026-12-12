@@ -27,6 +27,7 @@ import {
   updateGhostHair,
   type Ghost,
 } from '../ghosts/render.ts';
+import { snapshotToState } from '../ghosts/interp.ts';
 import { captureSnapshot } from '../ghosts/snapshot.ts';
 import { BitsInput, roomWorld, varyRoute, type RouteBook } from './routes.ts';
 
@@ -70,7 +71,7 @@ const SLIP_INPUTS: readonly number[] = [
 
 /** One climber: a world of their own, and where they are in the route. */
 export class Racer {
-  world: World;
+  world!: World;
   level: number;
   /** Frames into the route through this room. */
   frame = 0;
@@ -103,7 +104,6 @@ export class Racer {
     this.slipChance = slipChance;
     this.ghost = ghost;
     this.level = level;
-    this.world = roomWorld(map, level);
     this.enter(level);
   }
 
@@ -184,16 +184,7 @@ export class Racer {
     const s = captureSnapshot(this.world, 0);
     // Not here yet: still finishing the room before, as far as anyone knows.
     if (this.wait > 0) s.dead = true;
-    this.ghost.state = {
-      room: s.room,
-      x: s.x,
-      y: s.y,
-      spr: s.spr,
-      flipX: s.flipX,
-      djump: s.djump,
-      dashing: s.dashing,
-      dead: s.dead,
-    };
+    this.ghost.state = snapshotToState(s);
     updateGhostHair(this.ghost);
     updateGhostDash(this.ghost);
   }
@@ -213,6 +204,7 @@ export class Attract {
   /** The climber the screen follows. */
   readonly player: Racer;
   readonly racers: Racer[];
+  private readonly ghosts: Ghost[];
   /** Set by `holdStill`: the race stays on one frame. */
   private still = false;
   private readonly levels: number[];
@@ -237,6 +229,7 @@ export class Attract {
           first,
         ),
     );
+    this.ghosts = this.racers.flatMap((r) => (r.ghost ? [r.ghost] : []));
     this.start();
   }
 
@@ -320,12 +313,7 @@ export class Attract {
     if (world.isFrozen) return;
     g.camera(0, 0);
     g.pal();
-    drawGhosts(
-      g,
-      this.racers.flatMap((r) => (r.ghost ? [r.ghost] : [])),
-      world.levelIndex(),
-      { showName: false },
-    );
+    drawGhosts(g, this.ghosts, world.levelIndex(), { showName: false });
   }
 
   /** Where a racer goes after leaving a room: the next one with a way through. */

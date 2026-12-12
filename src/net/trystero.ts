@@ -14,15 +14,8 @@
  */
 
 import { joinRoom, type MessageAction, type Room, type RoomError } from 'trystero';
-import { isProtocolMessage, type ProtocolMessage } from './protocol.ts';
-import {
-  ALL,
-  BaseTransport,
-  TransportError,
-  type PeerId,
-  type Target,
-  type TransportErrorCode,
-} from './transport.ts';
+import type { ProtocolMessage } from './protocol.ts';
+import { ALL, BaseTransport, TransportError, type PeerId, type Target } from './transport.ts';
 
 /**
  * Namespaces our rooms on the public relay network.
@@ -37,33 +30,28 @@ export const APP_ID = 'celeste-online.p2p/racing-v1';
 const ACTION_MESSAGE = 'ce-msg';
 const ACTION_SNAPSHOT = 'ce-snap';
 
-/** Maps Trystero's error codes onto ours, keeping the ones we can explain. */
-function mapErrorCode(code: RoomError['code']): TransportErrorCode {
-  switch (code) {
-    case 'peer-connect-failed':
-      return 'peer-connect-failed';
-    case 'relay-failed':
-      return 'relay-failed';
-    case 'room-full':
-      return 'room-full';
-    default:
-      return 'internal';
-  }
-}
-
-function describe(error: RoomError): string {
+/** Maps Trystero's errors onto ours, keeping the ones we can explain. */
+function toTransportError(error: RoomError): TransportError {
   switch (error.code) {
     case 'peer-connect-failed':
-      return error.turnConfigured
-        ? 'Could not connect to that player.'
-        : 'Could not connect to that player. One of you is probably behind a ' +
-            'network that blocks direct connections, which this game cannot work around.';
+      return new TransportError(
+        'peer-connect-failed',
+        error.turnConfigured
+          ? 'Could not connect to that player.'
+          : 'Could not connect to that player. One of you is probably behind a ' +
+              'network that blocks direct connections, which this game cannot work around.',
+        { cause: error },
+      );
     case 'relay-failed':
-      return 'Could not reach any signalling relay. Check your connection and try again.';
+      return new TransportError(
+        'relay-failed',
+        'Could not reach any signalling relay. Check your connection and try again.',
+        { cause: error },
+      );
     case 'room-full':
-      return 'That room is full.';
+      return new TransportError('room-full', 'That room is full.', { cause: error });
     default:
-      return error.message;
+      return new TransportError('internal', error.message, { cause: error });
   }
 }
 
@@ -76,7 +64,6 @@ export interface TrysteroOptions {
 export class TrysteroTransport extends BaseTransport {
   private room: Room | null = null;
   private id: PeerId = '';
-  private readonly knownPeers = new Set<PeerId>();
   private readonly appId: string;
   private readonly rtcConfig: RTCConfiguration | undefined;
 
@@ -91,10 +78,6 @@ export class TrysteroTransport extends BaseTransport {
 
   get selfId(): PeerId {
     return this.id;
-  }
-
-  get peers(): readonly PeerId[] {
-    return [...this.knownPeers];
   }
 
   get connected(): boolean {
@@ -129,24 +112,19 @@ export class TrysteroTransport extends BaseTransport {
 
     room.onError((error) => {
       if (this.room !== room) return;
-      this.errors.emit(
-        new TransportError(mapErrorCode(error.code), describe(error), { cause: error }),
-      );
+      this.errors.emit(toTransportError(error));
     });
 
     // Identify peers by peerId, not userId: two tabs of the same browser
     // profile share a userId, and our model is one player per tab.
     room.onPeerJoin(({ peerId }) => {
       if (this.room !== room) return;
-      if (this.knownPeers.has(peerId)) return;
-      this.knownPeers.add(peerId);
-      this.joins.emit(peerId);
+      this.addPeer(peerId);
     });
 
     room.onPeerLeave(({ peerId }) => {
       if (this.room !== room) return;
-      if (!this.knownPeers.delete(peerId)) return;
-      this.leaves.emit(peerId);
+      this.removePeer(peerId);
     });
 
     const messageAction = room.makeAction<ProtocolMessage>(ACTION_MESSAGE);
@@ -155,16 +133,13 @@ export class TrysteroTransport extends BaseTransport {
     messageAction.onMessage((data, { peerId }) => {
       if (this.room !== room) return;
       // Untrusted: it crossed a network from a build we do not control.
-      if (!isProtocolMessage(data)) return;
-      this.messages.emit(data, peerId);
+      this.emitMessage(data, peerId);
     });
 
     snapshotAction.onMessage((data, { peerId }) => {
       if (this.room !== room) return;
       // Trystero hands binary back as a Uint8Array regardless of what was sent.
-      const bytes: unknown = data;
-      if (!(bytes instanceof Uint8Array)) return;
-      this.snapshots.emit(bytes, peerId);
+      this.emitSnapshot(data, peerId);
     });
 
     this.sendMessage = messageAction.send;

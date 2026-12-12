@@ -17,9 +17,9 @@ export interface DecodedPng {
 
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-async function inflate(data: Uint8Array): Promise<Uint8Array> {
+async function inflate(chunks: readonly Uint8Array[]): Promise<Uint8Array> {
   // PNG's IDAT stream is zlib-wrapped, which is what 'deflate' means here.
-  const stream = new Blob([data as BlobPart])
+  const stream = new Blob(chunks.map((c) => c as BlobPart))
     .stream()
     .pipeThrough(new DecompressionStream('deflate'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
@@ -70,13 +70,7 @@ export async function decodePng(bytes: Uint8Array): Promise<DecodedPng> {
   }
   if (channels === 0) throw new Error('PNG has no IHDR chunk');
 
-  const compressed = new Uint8Array(idat.reduce((n, c) => n + c.length, 0));
-  let offset = 0;
-  for (const c of idat) {
-    compressed.set(c, offset);
-    offset += c.length;
-  }
-  const raw = await inflate(compressed);
+  const raw = await inflate(idat);
 
   const stride = width * channels;
   if (raw.length < height * (stride + 1)) throw new Error('PNG image data is truncated');

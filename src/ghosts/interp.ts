@@ -38,16 +38,7 @@ const MAX_BUFFERED_ENTRIES = 256;
  */
 const TELEPORT_PX = 48;
 
-export interface GhostState {
-  room: number;
-  x: number;
-  y: number;
-  spr: number;
-  flipX: boolean;
-  djump: number;
-  dashing: boolean;
-  dead: boolean;
-}
+export type GhostState = Omit<Snapshot, 'frame'>;
 
 interface Entry {
   /** Sender's generation time, in the local clock's frame of reference. */
@@ -55,17 +46,10 @@ interface Entry {
   snap: Snapshot;
 }
 
-function toState(s: Snapshot): GhostState {
-  return {
-    room: s.room,
-    x: s.x,
-    y: s.y,
-    spr: s.spr,
-    flipX: s.flipX,
-    djump: s.djump,
-    dashing: s.dashing,
-    dead: s.dead,
-  };
+export function snapshotToState(s: Snapshot): GhostState {
+  const { frame: _frame, ...state } = s;
+  void _frame;
+  return state;
 }
 
 /**
@@ -100,17 +84,8 @@ export class SnapshotBuffer {
    */
   push(snap: Snapshot, t: number): void {
     const entry: Entry = { t, snap };
-    const last = this.entries[this.entries.length - 1];
-
-    if (!last || t > last.t) {
-      if (last && last.snap.frame === snap.frame) return;
-      this.entries.push(entry);
-      if (this.entries.length > MAX_BUFFERED_ENTRIES) this.prune(t);
-      return;
-    }
-
-    // Out of order: find where it belongs, newest-first since a late packet
-    // is usually only one or two behind.
+    // Scan newest-first: in-order arrivals break on the first iteration, and
+    // late packets are usually only one or two behind.
     let i = this.entries.length - 1;
     while (i >= 0) {
       const e = this.entries[i];
@@ -118,7 +93,8 @@ export class SnapshotBuffer {
       if (e.t < t) break;
       i--;
     }
-    this.entries.splice(i + 1, 0, entry);
+    if (i + 1 === this.entries.length) this.entries.push(entry);
+    else this.entries.splice(i + 1, 0, entry);
     if (this.entries.length > MAX_BUFFERED_ENTRIES) {
       this.prune(this.entries[this.entries.length - 1].t);
     }
@@ -143,28 +119,27 @@ export class SnapshotBuffer {
     this.prune(target);
 
     const first = this.entries[0];
-    if (target <= first.t) return toState(first.snap);
+    if (target <= first.t) return snapshotToState(first.snap);
 
     const last = this.entries[this.entries.length - 1];
     // Past the newest snapshot: hold position rather than extrapolate.
     // Guessing ahead in a platformer overshoots walls and looks worse than
     // a brief pause, and the sender is about to tell us the truth anyway.
-    if (target >= last.t) return toState(last.snap);
+    if (target >= last.t) return snapshotToState(last.snap);
 
     for (let i = this.entries.length - 2; i >= 0; i--) {
       const a = this.entries[i];
       const b = this.entries[i + 1];
       if (a.t <= target && target < b.t) {
-        if (shouldSnap(a.snap, b.snap)) return toState(a.snap);
-        const span = b.t - a.t;
-        const alpha = span > 0 ? (target - a.t) / span : 0;
-        const state = toState(a.snap);
+        if (shouldSnap(a.snap, b.snap)) return snapshotToState(a.snap);
+        const alpha = (target - a.t) / (b.t - a.t);
+        const state = snapshotToState(a.snap);
         state.x = a.snap.x + (b.snap.x - a.snap.x) * alpha;
         state.y = a.snap.y + (b.snap.y - a.snap.y) * alpha;
         return state;
       }
     }
 
-    return toState(last.snap);
+    return snapshotToState(last.snap);
   }
 }

@@ -9,6 +9,7 @@
  */
 
 import { GHOST_OPACITIES, type GhostOpacity } from '../ghosts/render.ts';
+import { button, el } from './dom.ts';
 import type { Preferences } from './settings.ts';
 
 /** Where the menu was opened from, which decides what it says about the game. */
@@ -17,17 +18,6 @@ export type MenuContext = 'title' | 'solo' | 'room';
 export interface SettingsMenuCallbacks {
   onChange(patch: Partial<Preferences>): void;
   onClose(): void;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className?: string,
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
 }
 
 /**
@@ -47,10 +37,8 @@ class Segmented<T> {
     this.root.setAttribute('role', 'radiogroup');
     this.root.setAttribute('aria-label', label);
     for (const { value, text } of options) {
-      const node = el('button', '', text);
-      node.type = 'button';
+      const node = button('', text, () => onPick(value));
       node.setAttribute('role', 'radio');
-      node.addEventListener('click', () => onPick(value));
       this.buttons.push({ value, node });
       this.root.append(node);
     }
@@ -136,9 +124,7 @@ export class SettingsMenu {
       return node;
     };
 
-    const done = el('button', 'primary', 'done');
-    done.type = 'button';
-    done.addEventListener('click', () => this.callbacks.onClose());
+    const done = button('primary', 'done', () => this.callbacks.onClose());
 
     this.panel.setAttribute('role', 'dialog');
     this.panel.setAttribute('aria-modal', 'true');
@@ -165,14 +151,6 @@ export class SettingsMenu {
     this.root.addEventListener('click', (e) => {
       if (e.target === this.root) this.callbacks.onClose();
     });
-    // Handled here rather than by the page's own Escape handler, because the
-    // volume slider is an input, and the page ignores keys aimed at inputs.
-    this.root.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      e.stopPropagation();
-      this.callbacks.onClose();
-    });
     host.append(this.root);
   }
 
@@ -188,10 +166,8 @@ export class SettingsMenu {
         : context === 'room'
           ? 'the climb carries on while this is open'
           : '';
-    this.status.classList.toggle('hidden', context === 'title');
     this.playersHint.textContent =
       context === 'solo' ? 'these apply when you play with friends' : '';
-    this.playersHint.classList.toggle('hidden', context !== 'solo');
 
     if (!this.opened) {
       const active = document.activeElement;

@@ -61,11 +61,6 @@ export class Input {
     this.bindings = { ...bindings };
   }
 
-  setBindings(bindings: Record<string, number>): void {
-    this.bindings = { ...bindings };
-    this.reset();
-  }
-
   /** Releases all held keys, e.g. when switching between overlay and gameplay. */
   reset(): void {
     this.held.fill(0);

@@ -347,18 +347,16 @@ export function resetGhostHair(ghost: Ghost): void {
 export const GHOST_OPACITIES = [100, 75, 50, 25] as const;
 export type GhostOpacity = (typeof GHOST_OPACITIES)[number];
 
+const OPACITY_STENCILS: Readonly<Record<GhostOpacity, number>> = {
+  100: 0,
+  75: DITHER_THREE_QUARTERS,
+  50: DITHER_HALF,
+  25: DITHER_QUARTER,
+};
+
 /** The dither stencil that draws a ghost at the given opacity. */
 export function ghostOpacityStencil(opacity: GhostOpacity): number {
-  switch (opacity) {
-    case 100:
-      return 0;
-    case 75:
-      return DITHER_THREE_QUARTERS;
-    case 50:
-      return DITHER_HALF;
-    case 25:
-      return DITHER_QUARTER;
-  }
+  return OPACITY_STENCILS[opacity];
 }
 
 export interface GhostDrawOptions {
@@ -375,7 +373,7 @@ export interface GhostDrawOptions {
 /** The cart's smoke, drawn under the ghost and in its own colours. */
 function drawPuffs(g: Gfx, ghost: Ghost, dither: number): void {
   g.dither(dither);
-  for (const p of ghost.puffs) g.spr(flr(p.spr), p.x, p.y, 1, 1, p.flipX, p.flipY);
+  for (const p of ghost.puffs) g.spr(p.spr, p.x, p.y, 1, 1, p.flipX, p.flipY);
   g.dither();
 }
 

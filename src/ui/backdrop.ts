@@ -125,7 +125,7 @@ export function paintBackdrop(layout: BackdropLayout, seed = 7): Backdrop {
   }
 
   /** Heights of a ridge through `pts`, one per column, with a little crag. */
-  const ridge = (pts: readonly (readonly [number, number])[], rough: boolean): number[] => {
+  const ridge = (pts: readonly (readonly [number, number])[]): number[] => {
     const tops: number[] = [];
     let noise = 0;
     for (let x = 0; x < cols; x++) {
@@ -134,7 +134,7 @@ export function paintBackdrop(layout: BackdropLayout, seed = 7): Backdrop {
       const [x0, y0] = pts[i];
       const [x1, y1] = pts[i + 1];
       const t = x1 === x0 ? 0 : Math.min(1, Math.max(0, (x - x0) / (x1 - x0)));
-      if (x % 4 === 0 && rnd() < 0.5) noise = rough ? Math.floor(rnd() * 3) - 1 : 0;
+      if (x % 4 === 0 && rnd() < 0.5) noise = Math.floor(rnd() * 3) - 1;
       const nearPoint = pts.some(([px0]) => Math.abs(x - px0) < 6);
       tops.push(Math.round(y0 + (y1 - y0) * t) + (nearPoint ? 0 : noise));
     }
@@ -149,7 +149,7 @@ export function paintBackdrop(layout: BackdropLayout, seed = 7): Backdrop {
       const height = 0.47 - 0.12 * i + (k % 2 ? 0.16 + rnd() * 0.16 : rnd() * 0.06);
       pts.push([Math.round((k / n) * (cols - 1)), Math.round(rows * (1 - height))]);
     }
-    const tops = ridge(pts, true);
+    const tops = ridge(pts);
     for (let x = 0; x < cols; x++) add(x, tops[x], 1, rows - tops[x], colour);
     if (i === 0) {
       for (const [kx, ky] of pts.filter((_, k) => k % 2)) {
@@ -163,23 +163,20 @@ export function paintBackdrop(layout: BackdropLayout, seed = 7): Backdrop {
 
   // The ramp: up from the left, over the summit, gently down to the right.
   const rw = race.width;
-  const ramp = ridge(
+  const ramp = ridge([
+    [0, foot],
+    [Math.round(cols * 0.3), Math.round(rows * 0.45)],
+    // Through the gap below the moon, so none of it is hidden.
     [
-      [0, foot],
-      [Math.round(cols * 0.3), Math.round(rows * 0.45)],
-      // Through the gap below the moon, so none of it is hidden.
-      [
-        gapMid,
-        Math.max(Math.round(summit.y + (foot - summit.y) * 0.35), moon ? moon.y + moon.r + 3 : 0),
-      ],
-      [race.left + Math.round(rw * 0.15), summit.y + Math.round(rw * 0.055)],
-      [summit.x, summit.y],
-      [race.left + Math.round(rw * 0.45), summit.y + Math.round(rw * 0.096)],
-      [race.left + Math.round(rw * 0.78), summit.y + Math.round(rw * 0.26)],
-      [cols - 1, summit.y + Math.round(rw * 0.4)],
+      gapMid,
+      Math.max(Math.round(summit.y + (foot - summit.y) * 0.35), moon ? moon.y + moon.r + 3 : 0),
     ],
-    true,
-  );
+    [race.left + Math.round(rw * 0.15), summit.y + Math.round(rw * 0.055)],
+    [summit.x, summit.y],
+    [race.left + Math.round(rw * 0.45), summit.y + Math.round(rw * 0.096)],
+    [race.left + Math.round(rw * 0.78), summit.y + Math.round(rw * 0.26)],
+    [cols - 1, summit.y + Math.round(rw * 0.4)],
+  ]);
   const summitHeight = rows - summit.y;
   for (let x = 0; x < cols; x++) {
     const y = ramp[x];

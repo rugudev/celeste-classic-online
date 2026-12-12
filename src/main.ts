@@ -6,7 +6,7 @@
  * play (Phase 4 lobby), and disconnect/error screens.
  */
 
-import { loadCartAssets, type CartAssets } from './assets.ts';
+import { loadCartAssets } from './assets.ts';
 import { Pico8Audio } from './engine/audio.ts';
 import { Gfx, SCREEN_W, createDisplay } from './engine/gfx.ts';
 import { BackdropCanvas, type Box } from './ui/backdrop.ts';
@@ -14,7 +14,7 @@ import { Input, isEditableTarget } from './engine/input.ts';
 import { startLoop } from './engine/loop.ts';
 import { SUMMIT_LEVEL } from './game/constants.ts';
 import { CART_TYPES } from './game/objects/index.ts';
-import { NO_INPUT } from './game/types.ts';
+import { NO_INPUT, type MapData } from './game/types.ts';
 import { World } from './game/world.ts';
 import { drawGhosts, ghostOpacityStencil } from './ghosts/render.ts';
 import { BroadcastTransport } from './net/broadcast.ts';
@@ -54,16 +54,8 @@ const topbar = requireEl<HTMLElement>('#topbar');
 const stage = requireEl<HTMLElement>('#stage');
 const touchRoot = requireEl<HTMLElement>('#touch');
 
-function makeWorld(assets: CartAssets, audio: Pico8Audio): World {
-  return new World(
-    {
-      tiles: assets.tiles,
-      flags: assets.flags,
-      width: assets.mapWidth,
-      height: assets.mapHeight,
-    },
-    { ...CART_TYPES, seed: Math.floor(Math.random() * 0x7fffffff), audio },
-  );
+function makeWorld(map: MapData, audio: Pico8Audio): World {
+  return new World(map, { ...CART_TYPES, seed: Math.floor(Math.random() * 0x7fffffff), audio });
 }
 
 function makeTransport(mode: TransportMode): Transport {
@@ -148,17 +140,17 @@ async function boot(): Promise<void> {
   // Browsers block audio until the page has been interacted with.
   audio.attach(window);
 
-  let world = makeWorld(assets, audio);
-  /**
-   * The race that plays itself behind the title screens. Without routes the
-   * cart's own title screen shows there instead, as it always did.
-   */
-  const cartMap = {
+  const cartMap: MapData = {
     tiles: assets.tiles,
     flags: assets.flags,
     width: assets.mapWidth,
     height: assets.mapHeight,
   };
+  let world = makeWorld(cartMap, audio);
+  /**
+   * The race that plays itself behind the title screens. Without routes the
+   * cart's own title screen shows there instead, as it always did.
+   */
   const attract = Attract.hasRoutes(routes) ? new Attract(cartMap, routes) : null;
 
   /**
@@ -211,12 +203,16 @@ async function boot(): Promise<void> {
     if (oldTransport) void oldTransport.leave();
   }
 
-  function beginClimb(): void {
-    world = makeWorld(assets, audio);
-    world.beginGame();
-    tickCount = 0;
+  function resetControls(): void {
     touch.reset();
     input.reset();
+  }
+
+  function beginClimb(): void {
+    world = makeWorld(cartMap, audio);
+    world.beginGame();
+    tickCount = 0;
+    resetControls();
   }
 
   /**
@@ -256,8 +252,7 @@ async function boot(): Promise<void> {
       hosting = false;
     }
     menu.close();
-    touch.reset();
-    input.reset();
+    resetControls();
     world.titleScreen();
   }
 
@@ -451,16 +446,14 @@ async function boot(): Promise<void> {
   function openSettings(): void {
     const context = menuContext();
     if (!context) return;
-    touch.reset();
-    input.reset();
+    resetControls();
     menu.open(settings, context);
   }
 
   function closeSettings(): void {
     if (!menu.isOpen) return;
     menu.close();
-    touch.reset();
-    input.reset();
+    resetControls();
   }
 
   const overlay = new Overlay(
@@ -505,7 +498,6 @@ async function boot(): Promise<void> {
     (button, down) => input.setHeld(button, down),
     () => overlay.setTouchMode(true),
   );
-  if (touch.isEnabled) overlay.setTouchMode(true);
 
   overlay.setName(settings.name);
   overlay.setMuted(audio.muted);
@@ -582,12 +574,12 @@ async function boot(): Promise<void> {
       landingWide = wide;
       resize();
     }
-    stage.style.setProperty('--race-size', canvas.style.width);
-    const card = overlay.card;
-    if (!wide || !card) {
+    const card = wide ? overlay.card : null;
+    if (!card) {
       backdrop.show(null);
       return;
     }
+    stage.style.setProperty('--race-size', canvas.style.width);
     const origin = stage.getBoundingClientRect();
     const box = (rect: DOMRect): Box => ({
       left: rect.left - origin.left,

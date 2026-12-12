@@ -322,11 +322,10 @@ export function spriteIcon(
   sprites: Uint8Array,
   index: number,
   scale = 3,
-  swap?: Readonly<Record<number, number>>,
   className = 'px',
 ): SVGSVGElement {
   const node = pixelSvg(8, 8, scale, className);
-  paintSprite(node, sprites, index, 0, 0, swap);
+  paintSprite(node, sprites, index);
   return node;
 }
 
@@ -354,128 +353,99 @@ export function climberGroupIcon(
 
 const UI_ICON_INK: Ink = { '#': { fill: 'currentColor' } };
 
-const BRANCH_ICON: readonly string[] = [
-  '..##....##..',
-  '.#..#..#..#.',
-  '.#..#..#..#.',
-  '..##....##..',
-  '...#.....#..',
-  '...#.....#..',
-  '...#....#...',
-  '...#..##....',
-  '...###......',
-  '..##........',
-  '.#..#.......',
-  '..##........',
-];
+const UI_ICONS = {
+  branch: [
+    '..##....##..',
+    '.#..#..#..#.',
+    '.#..#..#..#.',
+    '..##....##..',
+    '...#.....#..',
+    '...#.....#..',
+    '...#....#...',
+    '...#..##....',
+    '...###......',
+    '..##........',
+    '.#..#.......',
+    '..##........',
+  ],
+  question: [
+    '...######...',
+    '..##....##..',
+    '..##....##..',
+    '........##..',
+    '.......##...',
+    '......##....',
+    '.....##.....',
+    '.....##.....',
+    '............',
+    '.....##.....',
+    '.....##.....',
+    '............',
+  ],
+  gear: [
+    '.....##.....',
+    '.##..##..##.',
+    '.##########.',
+    '..###..###..',
+    '..##....##..',
+    '###......###',
+    '###......###',
+    '..##....##..',
+    '..###..###..',
+    '.##########.',
+    '.##..##..##.',
+    '.....##.....',
+  ],
+  back: [
+    '............',
+    '...##.......',
+    '...##.......',
+    '.##.........',
+    '.##.........',
+    '.##########.',
+    '.##########.',
+    '.##.........',
+    '.##.........',
+    '...##.......',
+    '...##.......',
+    '............',
+  ],
+  soundOn: [
+    '............',
+    '....#.......',
+    '...##...#...',
+    '..###....#..',
+    '#####.#...#.',
+    '#####..#...#',
+    '#####..#...#',
+    '#####.#...#.',
+    '..###....#..',
+    '...##...#...',
+    '....#.......',
+    '............',
+  ],
+  soundOff: [
+    '............',
+    '....#.......',
+    '...##.......',
+    '..###.#....#',
+    '#####..#..#.',
+    '#####...##..',
+    '#####...##..',
+    '#####..#..#.',
+    '..###.#....#',
+    '...##.......',
+    '....#.......',
+    '............',
+  ],
+} as const satisfies Record<string, readonly string[]>;
 
-const QUESTION_ICON: readonly string[] = [
-  '...######...',
-  '..##....##..',
-  '..##....##..',
-  '........##..',
-  '.......##...',
-  '......##....',
-  '.....##.....',
-  '.....##.....',
-  '............',
-  '.....##.....',
-  '.....##.....',
-  '............',
-];
+export type UiIconName = keyof typeof UI_ICONS;
 
-const GEAR_ICON: readonly string[] = [
-  '.....##.....',
-  '.##..##..##.',
-  '.##########.',
-  '..###..###..',
-  '..##....##..',
-  '###......###',
-  '###......###',
-  '..##....##..',
-  '..###..###..',
-  '.##########.',
-  '.##..##..##.',
-  '.....##.....',
-];
-
-const BACK_ICON: readonly string[] = [
-  '............',
-  '...##.......',
-  '...##.......',
-  '.##.........',
-  '.##.........',
-  '.##########.',
-  '.##########.',
-  '.##.........',
-  '.##.........',
-  '...##.......',
-  '...##.......',
-  '............',
-];
-
-const SOUND_ON_ICON: readonly string[] = [
-  '............',
-  '....#.......',
-  '...##...#...',
-  '..###....#..',
-  '#####.#...#.',
-  '#####..#...#',
-  '#####..#...#',
-  '#####.#...#.',
-  '..###....#..',
-  '...##...#...',
-  '....#.......',
-  '............',
-];
-
-const SOUND_OFF_ICON: readonly string[] = [
-  '............',
-  '....#.......',
-  '...##.......',
-  '..###.#....#',
-  '#####..#..#.',
-  '#####...##..',
-  '#####...##..',
-  '#####..#..#.',
-  '..###.#....#',
-  '...##.......',
-  '....#.......',
-  '............',
-];
-
-function uiIcon(rows: readonly string[], scale: number, className: string): SVGSVGElement {
+/** A 12x12 monochrome pixel UI icon painted in `currentColor`. */
+export function uiIcon(name: UiIconName, scale = 2, className = 'ui-icon'): SVGSVGElement {
+  const rows = UI_ICONS[name];
   const node = pixelSvg(rows[0].length, rows.length, scale, className);
   paint(node, rows, UI_ICON_INK);
   return node;
-}
-
-/** Git-branch icon for the source link. */
-export function branchIcon(scale = 2, className = 'ui-icon'): SVGSVGElement {
-  return uiIcon(BRANCH_ICON, scale, className);
-}
-
-/** Question-mark icon for the "how it works" link. */
-export function questionIcon(scale = 2, className = 'ui-icon'): SVGSVGElement {
-  return uiIcon(QUESTION_ICON, scale, className);
-}
-
-/** Gear icon for settings. */
-export function gearIcon(scale = 2, className = 'ui-icon'): SVGSVGElement {
-  return uiIcon(GEAR_ICON, scale, className);
-}
-
-/** Left arrow icon for going back in the title card. */
-export function backIcon(scale = 2, className = 'ui-icon'): SVGSVGElement {
-  return uiIcon(BACK_ICON, scale, className);
-}
-
-/** Speaker icon with sound waves (audio on). */
-export function soundOnIcon(scale = 2, className = 'ui-icon'): SVGSVGElement {
-  return uiIcon(SOUND_ON_ICON, scale, className);
-}
-
-/** Speaker icon with a cross (audio muted). */
-export function soundOffIcon(scale = 2, className = 'ui-icon'): SVGSVGElement {
-  return uiIcon(SOUND_OFF_ICON, scale, className);
 }

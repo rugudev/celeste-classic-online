@@ -228,7 +228,7 @@ function frac(v: number): number {
  * this cart predates them, and the header byte it does use (the sfx editor's
  * view mode) decodes to "no filters" regardless.
  */
-export function instrumentSample(
+function instrumentSample(
   instrument: number,
   phase: number,
   key: number,

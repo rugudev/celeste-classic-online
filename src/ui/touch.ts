@@ -22,6 +22,7 @@ import {
   BTN_UP,
   BUTTON_COUNT,
 } from '../engine/input.ts';
+import { el } from './dom.ts';
 import { svgNode } from './icons.ts';
 
 const BIT_LEFT = 1 << BTN_LEFT;
@@ -127,13 +128,6 @@ function zoneFromElement(button: number, el: HTMLElement): ButtonZone {
   };
 }
 
-function div(className: string, text?: string): HTMLDivElement {
-  const node = document.createElement('div');
-  node.className = className;
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
-
 interface DpadVisual {
   svg: SVGSVGElement;
   disc: SVGGElement;
@@ -203,19 +197,18 @@ function buildDpadSvg(): DpadVisual {
 }
 
 export class TouchControls {
-  private readonly leftZone = div('tc-zone tc-zone-left');
+  private readonly leftZone = el('div', 'tc-zone tc-zone-left');
   private readonly dpad: DpadVisual;
 
-  private readonly rightZone = div('tc-zone tc-zone-right');
-  private readonly jumpBtn = div('tc-btn tc-jump', 'jump');
-  private readonly dashBtn = div('tc-btn tc-dash', 'dash');
+  private readonly rightZone = el('div', 'tc-zone tc-zone-right');
+  private readonly jumpBtn = el('div', 'tc-btn', 'jump');
+  private readonly dashBtn = el('div', 'tc-btn tc-dash', 'dash');
 
   /** Active pointers on each zone -> the bitmask that pointer currently holds. */
   private readonly pointers = new Map<number, { kind: 'dpad' | 'action'; mask: number }>();
   private heldMask = 0;
   private enabled = false;
   private visible = false;
-  private readonly cleanups: (() => void)[] = [];
 
   constructor(
     private readonly root: HTMLElement,
@@ -225,7 +218,7 @@ export class TouchControls {
     this.dpad = buildDpadSvg();
     this.leftZone.append(this.dpad.svg);
 
-    const actions = div('tc-actions');
+    const actions = el('div', 'tc-actions');
     actions.append(this.jumpBtn, this.dashBtn);
     this.rightZone.append(actions);
 
@@ -239,32 +232,21 @@ export class TouchControls {
     this.root.addEventListener('contextmenu', prevent);
     this.root.addEventListener('touchmove', prevent, { passive: false });
 
-    const onReset = (): void => this.reset();
-    const onVisibility = (): void => {
+    window.addEventListener('blur', () => this.reset());
+    document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.reset();
-    };
-    window.addEventListener('blur', onReset);
-    document.addEventListener('visibilitychange', onVisibility);
+    });
 
     // Enable immediately on coarse-pointer devices, or on the first real touch.
-    const onFirstTouch = (e: PointerEvent): void => {
-      if (e.pointerType === 'touch') this.enable();
-    };
-    window.addEventListener('pointerdown', onFirstTouch, { passive: true });
-
-    this.cleanups.push(
-      () => this.root.removeEventListener('contextmenu', prevent),
-      () => this.root.removeEventListener('touchmove', prevent),
-      () => window.removeEventListener('blur', onReset),
-      () => document.removeEventListener('visibilitychange', onVisibility),
-      () => window.removeEventListener('pointerdown', onFirstTouch),
+    window.addEventListener(
+      'pointerdown',
+      (e: PointerEvent) => {
+        if (e.pointerType === 'touch') this.enable();
+      },
+      { passive: true },
     );
 
     if (isCoarsePointer()) this.enable();
-  }
-
-  get isEnabled(): boolean {
-    return this.enabled;
   }
 
   private enable(): void {
@@ -290,12 +272,6 @@ export class TouchControls {
     if (this.pointers.size === 0 && this.heldMask === 0) return;
     this.pointers.clear();
     this.applyMask(0);
-  }
-
-  dispose(): void {
-    this.reset();
-    for (const off of this.cleanups) off();
-    this.cleanups.length = 0;
   }
 
   private bindZone(zone: HTMLElement, kind: 'dpad' | 'action'): void {
@@ -327,14 +303,6 @@ export class TouchControls {
     zone.addEventListener('pointerup', onUp);
     zone.addEventListener('pointercancel', onUp);
     zone.addEventListener('lostpointercapture', onUp);
-
-    this.cleanups.push(
-      () => zone.removeEventListener('pointerdown', onDown),
-      () => zone.removeEventListener('pointermove', onMove),
-      () => zone.removeEventListener('pointerup', onUp),
-      () => zone.removeEventListener('pointercancel', onUp),
-      () => zone.removeEventListener('lostpointercapture', onUp),
-    );
   }
 
   private updatePointer(id: number, kind: 'dpad' | 'action', x: number, y: number): void {
@@ -362,13 +330,12 @@ export class TouchControls {
 
   private applyMask(nextMask: number): void {
     const changed = nextMask ^ this.heldMask;
-    if (changed !== 0) {
-      for (let btn = 0; btn < BUTTON_COUNT; btn++) {
-        const bit = 1 << btn;
-        if ((changed & bit) !== 0) this.onButton(btn, (nextMask & bit) !== 0);
-      }
-      this.heldMask = nextMask;
+    if (changed === 0) return;
+    for (let btn = 0; btn < BUTTON_COUNT; btn++) {
+      const bit = 1 << btn;
+      if ((changed & bit) !== 0) this.onButton(btn, (nextMask & bit) !== 0);
     }
+    this.heldMask = nextMask;
 
     const oct = octantForMask(nextMask);
     for (let i = 0; i < OCTANTS.length; i++) {

@@ -27,6 +27,7 @@
 import { cssColour } from '../engine/palette.ts';
 import { SUMMIT_LEVEL, TITLE_LEVEL } from '../game/constants.ts';
 import { ghostColour } from '../ghosts/render.ts';
+import { el } from './dom.ts';
 import { CLIMBER, climberIcon, flagIcon, svgNode } from './icons.ts';
 import { formatAltitude } from './runs.ts';
 
@@ -307,10 +308,10 @@ export interface PeerClimber {
 // -- the gauge ---------------------------------------------------------------
 
 export class HeightBar {
-  private readonly root = div('heightbar hidden');
-  private readonly track = div('hb-track');
-  private readonly climbers = div('hb-climbers');
-  private readonly best = div('hb-best hidden');
+  private readonly root = el('div', 'heightbar hidden');
+  private readonly track = el('div', 'hb-track');
+  private readonly climbers = el('div');
+  private readonly best = el('div', 'hb-best hidden');
 
   private canvas: HTMLCanvasElement | null = null;
   private lineRopeLit: SVGRectElement | null = null;
@@ -322,7 +323,6 @@ export class HeightBar {
   private shown = '';
   private visible = false;
   private height = 0;
-  private readonly observer: ResizeObserver | null;
 
   /**
    * `host` is the element the gauge is positioned inside, and `screen` the
@@ -335,7 +335,7 @@ export class HeightBar {
   ) {
     // The flag says "summit" on its own; the word would only be the caption
     // of a picture nobody needs captioned.
-    const cap = div('hb-cap');
+    const cap = el('div', 'hb-cap');
     cap.append(flagIcon(2));
 
     this.track.append(this.best, this.climbers);
@@ -344,13 +344,9 @@ export class HeightBar {
     host.append(this.root);
 
     this.measure();
-    this.observer =
-      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.measure());
-    this.observer?.observe(host);
-  }
-
-  dispose(): void {
-    this.observer?.disconnect();
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => this.measure()).observe(host);
+    }
   }
 
   setVisible(visible: boolean): void {
@@ -531,15 +527,15 @@ export class HeightBar {
         : (): number => Math.round(spec.width / 2);
 
     const nodes = layoutClimbers(list, this.height, xAt).map((mark) => {
-      const node = div(mark.isSelf ? 'hb-climber hb-self' : 'hb-climber');
+      const node = el('div', mark.isSelf ? 'hb-climber hb-self' : 'hb-climber');
       node.style.left = `${limit(mark.t, mark.x) - CLIMBER.anchorX * SCALE}px`;
       node.style.bottom = `${mark.t * this.height - CLIMBER.anchorBelow * SCALE}px`;
       if (mark.showName && spec.showNames) {
-        const label = span('hb-label', mark.label);
+        const label = el('span', 'hb-label', mark.label);
         if (!mark.isSelf) label.style.color = mark.hair;
         node.append(label);
       }
-      node.append(climberIcon(mark.hair, SCALE, 'hb-icon'));
+      node.append(climberIcon(mark.hair, SCALE));
       return node;
     });
     // Drawn highest-first, so a climber lower down overlaps the one above.
@@ -549,17 +545,4 @@ export class HeightBar {
 
 function peerKey(peer: PeerClimber): string {
   return `${peer.id}:${peer.level ?? ''}:${peer.colour}:${peer.name}`;
-}
-
-function div(className: string): HTMLDivElement {
-  const node = document.createElement('div');
-  node.className = className;
-  return node;
-}
-
-function span(className: string, text: string): HTMLSpanElement {
-  const node = document.createElement('span');
-  node.className = className;
-  node.textContent = text;
-  return node;
 }

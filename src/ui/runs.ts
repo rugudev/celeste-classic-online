@@ -98,42 +98,11 @@ export function saveRun(run: RunRecord): RunRecord[] {
   return runs;
 }
 
-export function clearRuns(): void {
-  try {
-    localStorage.removeItem(KEY);
-  } catch {
-    // Nothing to do; it was not readable in the first place.
-  }
-}
-
-/**
- * The run worth bragging about: the fastest finish, or - before the mountain
- * has ever been finished - whichever attempt got highest.
- */
-export function bestRun(runs: readonly RunRecord[]): RunRecord | null {
-  if (runs.length === 0) return null;
-  return runs.reduce((best, run) => {
-    if (run.completed !== best.completed) return run.completed ? run : best;
-    if (!run.completed && run.level !== best.level) return run.level > best.level ? run : best;
-    return run.seconds < best.seconds ? run : best;
-  });
-}
-
 /** The highest level ever reached, for the height bar's best-ever marker. */
 export function bestLevel(runs: readonly RunRecord[]): number {
   let best = 0;
   for (const run of runs) best = Math.max(best, run.completed ? SUMMIT_LEVEL : run.level);
   return best;
-}
-
-/** `h:mm:ss`, dropping the hours until there are some. */
-export function formatDuration(totalSeconds: number): string {
-  const total = Math.max(0, Math.floor(totalSeconds));
-  const seconds = total % 60;
-  const minutes = Math.floor(total / 60) % 60;
-  const hours = Math.floor(total / 3600);
-  const pad = (n: number): string => (n < 10 ? `0${n}` : `${n}`);
-  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`;
 }
 
 /**
@@ -143,18 +112,4 @@ export function formatDuration(totalSeconds: number): string {
 export function formatAltitude(level: number, completed = false): string {
   if (completed || level >= SUMMIT_LEVEL) return 'summit';
   return `${(clamp(level, 0, SUMMIT_LEVEL) + 1) * 100} m`;
-}
-
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-
-/** A rough "when", which is all anyone wants from a run log. */
-export function formatWhen(startedAt: number, now: number = Date.now()): string {
-  const ago = now - startedAt;
-  if (ago < MINUTE) return 'just now';
-  if (ago < HOUR) return `${Math.floor(ago / MINUTE)}m ago`;
-  if (ago < DAY) return `${Math.floor(ago / HOUR)}h ago`;
-  if (ago < 7 * DAY) return `${Math.floor(ago / DAY)}d ago`;
-  return new Date(startedAt).toISOString().slice(0, 10);
 }

@@ -15,7 +15,7 @@
  */
 
 import { ALL, BaseTransport, TransportError, type PeerId, type Target } from './transport.ts';
-import { isProtocolMessage, type ProtocolMessage } from './protocol.ts';
+import type { ProtocolMessage } from './protocol.ts';
 
 const CHANNEL_PREFIX = 'celeste-online';
 
@@ -24,8 +24,6 @@ export interface BroadcastOptions {
   heartbeatMs?: number;
   /** How long a peer may go unheard before it is dropped. */
   timeoutMs?: number;
-  /** Overridable so tests can use fake ids. */
-  makeId?: () => PeerId;
 }
 
 type Envelope =
@@ -56,13 +54,9 @@ export class BroadcastTransport extends BaseTransport {
 
   constructor(options: BroadcastOptions = {}) {
     super();
-    this.selfId = (options.makeId ?? randomId)();
+    this.selfId = randomId();
     this.heartbeatMs = options.heartbeatMs ?? 1000;
     this.timeoutMs = options.timeoutMs ?? 4000;
-  }
-
-  get peers(): readonly PeerId[] {
-    return [...this.lastSeen.keys()];
   }
 
   get connected(): boolean {
@@ -99,6 +93,7 @@ export class BroadcastTransport extends BaseTransport {
     this.channel.close();
     this.channel = null;
     this.lastSeen.clear();
+    this.knownPeers.clear();
     return Promise.resolve();
   }
 
@@ -116,7 +111,7 @@ export class BroadcastTransport extends BaseTransport {
     for (const [id, seen] of [...this.lastSeen]) {
       if (now - seen > this.timeoutMs) {
         this.lastSeen.delete(id);
-        this.leaves.emit(id);
+        this.removePeer(id);
       }
     }
     this.post({ k: 'beat', from: this.selfId });
@@ -133,9 +128,8 @@ export class BroadcastTransport extends BaseTransport {
 
   private touch(id: PeerId): void {
     if (id === this.selfId) return;
-    const known = this.lastSeen.has(id);
     this.lastSeen.set(id, Date.now());
-    if (!known) this.joins.emit(id);
+    this.addPeer(id);
   }
 
   private receive(raw: unknown): void {
@@ -163,22 +157,16 @@ export class BroadcastTransport extends BaseTransport {
         break;
 
       case 'gone':
-        if (this.lastSeen.delete(envelope.from)) this.leaves.emit(envelope.from);
+        this.lastSeen.delete(envelope.from);
+        this.removePeer(envelope.from);
         break;
 
-      case 'msg': {
-        if (envelope.to !== ALL && envelope.to !== this.selfId) return;
-        this.touch(envelope.from);
-        if (!isProtocolMessage(envelope.payload)) return;
-        this.messages.emit(envelope.payload, envelope.from);
-        break;
-      }
-
+      case 'msg':
       case 'snap': {
         if (envelope.to !== ALL && envelope.to !== this.selfId) return;
         this.touch(envelope.from);
-        if (!(envelope.payload instanceof Uint8Array)) return;
-        this.snapshots.emit(envelope.payload, envelope.from);
+        if (envelope.k === 'msg') this.emitMessage(envelope.payload, envelope.from);
+        else this.emitSnapshot(envelope.payload, envelope.from);
         break;
       }
     }

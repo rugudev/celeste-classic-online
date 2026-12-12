@@ -69,8 +69,7 @@ export class Gfx {
   /** 4x4 screen-space stencil; a set bit skips that pixel. 0 draws all. */
   private ditherMask = 0;
 
-  private imageData: ImageData | null = null;
-  private imagePixels: Uint32Array | null = null;
+  private surface: { imageData: ImageData; pixels: Uint32Array } | null = null;
 
   constructor(assets: GfxAssets) {
     this.assets = assets;
@@ -83,9 +82,8 @@ export class Gfx {
     for (let i = 0; i < 16; i++) {
       this.drawPal[i] = i;
       this.dispPal[i] = i;
-      this.transparent[i] = 0;
     }
-    this.transparent[0] = 1;
+    this.palt();
     this.ditherMask = 0;
   }
 
@@ -119,7 +117,7 @@ export class Gfx {
   /** `palt()` restores the default (only colour 0 transparent). */
   palt(c?: number, t?: boolean): void {
     if (c === undefined) {
-      for (let i = 0; i < 16; i++) this.transparent[i] = 0;
+      this.transparent.fill(0);
       this.transparent[0] = 1;
       return;
     }
@@ -170,19 +168,22 @@ export class Gfx {
     for (let x = from; x <= to; x++) this.plot(x, y, colour);
   }
 
+  private box(x0: number, y0: number, x1: number, y1: number): [number, number, number, number] {
+    return [
+      flr(x0 < x1 ? x0 : x1),
+      flr(x0 < x1 ? x1 : x0),
+      flr(y0 < y1 ? y0 : y1),
+      flr(y0 < y1 ? y1 : y0),
+    ];
+  }
+
   rectfill(x0: number, y0: number, x1: number, y1: number, colour: number): void {
-    const left = flr(x0 < x1 ? x0 : x1);
-    const right = flr(x0 < x1 ? x1 : x0);
-    const top = flr(y0 < y1 ? y0 : y1);
-    const bottom = flr(y0 < y1 ? y1 : y0);
+    const [left, right, top, bottom] = this.box(x0, y0, x1, y1);
     for (let y = top; y <= bottom; y++) this.hline(left, right, y, colour);
   }
 
   rect(x0: number, y0: number, x1: number, y1: number, colour: number): void {
-    const left = flr(x0 < x1 ? x0 : x1);
-    const right = flr(x0 < x1 ? x1 : x0);
-    const top = flr(y0 < y1 ? y0 : y1);
-    const bottom = flr(y0 < y1 ? y1 : y0);
+    const [left, right, top, bottom] = this.box(x0, y0, x1, y1);
     this.hline(left, right, top, colour);
     this.hline(left, right, bottom, colour);
     for (let y = top + 1; y < bottom; y++) {
@@ -385,16 +386,15 @@ export class Gfx {
 
   /** Expands the index buffer through the display palette and blits it. */
   present(ctx: CanvasRenderingContext2D): void {
-    if (!this.imageData) {
-      this.imageData = ctx.createImageData(SCREEN_W, SCREEN_H);
-      this.imagePixels = new Uint32Array(this.imageData.data.buffer);
+    if (!this.surface) {
+      const imageData = ctx.createImageData(SCREEN_W, SCREEN_H);
+      this.surface = { imageData, pixels: new Uint32Array(imageData.data.buffer) };
     }
-    const pixels = this.imagePixels;
-    if (!pixels) return;
+    const { imageData, pixels } = this.surface;
     for (let i = 0; i < this.screen.length; i++) {
       pixels[i] = PICO8_PALETTE_ABGR[this.dispPal[this.screen[i]]];
     }
-    ctx.putImageData(this.imageData, 0, 0);
+    ctx.putImageData(imageData, 0, 0);
   }
 }
 
@@ -413,7 +413,7 @@ export function displaySize(width: number, height: number): number {
   const pad = minSide >= SCREEN_W * 4 ? 16 : 0;
   const avail = Math.max(SCREEN_W, minSide - pad);
   if (avail < SCREEN_W * 3) return flr(avail);
-  return SCREEN_W * Math.max(1, flr(avail / SCREEN_W));
+  return SCREEN_W * flr(avail / SCREEN_W);
 }
 
 /**

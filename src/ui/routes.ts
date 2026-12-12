@@ -167,7 +167,7 @@ export function varyRoute(
     const picked = new Set<number>();
     const edits = 1 + Math.floor(random() * 2);
     for (let e = 0; e < edits; e++) picked.add(Math.floor(random() * pauses.length));
-    let frames = [...route];
+    const frames = [...route];
     for (const index of [...picked].sort((a, b) => b - a)) {
       const { start, length } = pauses[index];
       if (length > 2 && random() < 0.5) {
@@ -175,11 +175,7 @@ export function varyRoute(
         frames.splice(start, cut);
       } else {
         const wait = 2 + Math.floor(random() * 17);
-        frames = [
-          ...frames.slice(0, start),
-          ...new Array<number>(wait).fill(0),
-          ...frames.slice(start),
-        ];
+        frames.splice(start, 0, ...new Array<number>(wait).fill(0));
       }
     }
     const candidate = Uint8Array.from(frames);

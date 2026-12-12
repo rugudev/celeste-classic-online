@@ -15,7 +15,7 @@ import {
   type PeerId,
   type Target,
 } from './transport.ts';
-import { isProtocolMessage, type ProtocolMessage } from './protocol.ts';
+import type { ProtocolMessage } from './protocol.ts';
 
 /** The shared bus every MemoryTransport in a test connects through. */
 export class MemoryNetwork {
@@ -60,17 +60,12 @@ export class MemoryTransport extends BaseTransport {
   readonly selfId: PeerId;
 
   private readonly network: MemoryNetwork;
-  private readonly knownPeers = new Set<PeerId>();
   private room: string | null = null;
 
   constructor(network: MemoryNetwork, id?: PeerId) {
     super();
     this.network = network;
     this.selfId = id ?? `mem-${++counter}`;
-  }
-
-  get peers(): readonly PeerId[] {
-    return [...this.knownPeers];
   }
 
   get connected(): boolean {
@@ -82,10 +77,7 @@ export class MemoryTransport extends BaseTransport {
       return Promise.reject(new TransportError('join-failed', 'already joined a room'));
     }
     this.room = roomCode;
-    for (const id of this.network.join(roomCode, this)) {
-      this.knownPeers.add(id);
-      this.joins.emit(id);
-    }
+    for (const id of this.network.join(roomCode, this)) this.addPeer(id);
     return Promise.resolve();
   }
 
@@ -102,37 +94,25 @@ export class MemoryTransport extends BaseTransport {
     // Round-trip through JSON so tests cannot accidentally share mutable
     // state between "peers" the way a real transport never would.
     const wire: unknown = JSON.parse(JSON.stringify(msg));
-    this.network.deliver(this.room, this.selfId, to, (m) => m.receiveMessage(wire, this.selfId));
+    this.network.deliver(this.room, this.selfId, to, (m) => m.emitMessage(wire, this.selfId));
   }
 
   sendSnapshot(to: Target, data: ArrayBuffer): void {
     if (this.room === null) return;
-    const copy = new Uint8Array(data.slice(0));
+    const view = new Uint8Array(data);
     this.network.deliver(this.room, this.selfId, to, (m) =>
-      m.receiveSnapshot(new Uint8Array(copy), this.selfId),
+      m.emitSnapshot(view.slice(), this.selfId),
     );
   }
 
   // -- called by the network ------------------------------------------------
 
   acceptPeer(id: PeerId): void {
-    if (this.knownPeers.has(id)) return;
-    this.knownPeers.add(id);
-    this.joins.emit(id);
+    this.addPeer(id);
   }
 
   dropPeer(id: PeerId): void {
-    if (!this.knownPeers.delete(id)) return;
-    this.leaves.emit(id);
-  }
-
-  private receiveMessage(wire: unknown, from: PeerId): void {
-    if (!isProtocolMessage(wire)) return;
-    this.messages.emit(wire, from);
-  }
-
-  private receiveSnapshot(data: Uint8Array, from: PeerId): void {
-    this.snapshots.emit(data, from);
+    this.removePeer(id);
   }
 }
 

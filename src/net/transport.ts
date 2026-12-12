@@ -7,7 +7,7 @@
  * to exactly one implementation file.
  */
 
-import type { ProtocolMessage } from './protocol.ts';
+import { isProtocolMessage, type ProtocolMessage } from './protocol.ts';
 
 /**
  * Identifies one *tab*, not one person.
@@ -95,22 +95,47 @@ export class Emitter<Args extends unknown[]> {
   }
 }
 
-/** Shared listener plumbing for every `Transport` implementation. */
+/** Shared listener, peer-set and validation plumbing for every `Transport`. */
 export abstract class BaseTransport implements Transport {
   abstract readonly selfId: PeerId;
-  abstract readonly peers: readonly PeerId[];
   abstract readonly connected: boolean;
 
+  protected readonly knownPeers = new Set<PeerId>();
   protected readonly messages = new Emitter<[ProtocolMessage, PeerId]>();
   protected readonly snapshots = new Emitter<[Uint8Array, PeerId]>();
   protected readonly joins = new Emitter<[PeerId]>();
   protected readonly leaves = new Emitter<[PeerId]>();
   protected readonly errors = new Emitter<[TransportError]>();
 
+  get peers(): readonly PeerId[] {
+    return [...this.knownPeers];
+  }
+
   abstract join(roomCode: string): Promise<void>;
   abstract leave(): Promise<void>;
   abstract send(to: Target, msg: ProtocolMessage): void;
   abstract sendSnapshot(to: Target, data: ArrayBuffer): void;
+
+  protected addPeer(id: PeerId): void {
+    if (this.knownPeers.has(id)) return;
+    this.knownPeers.add(id);
+    this.joins.emit(id);
+  }
+
+  protected removePeer(id: PeerId): void {
+    if (!this.knownPeers.delete(id)) return;
+    this.leaves.emit(id);
+  }
+
+  protected emitMessage(raw: unknown, from: PeerId): void {
+    if (!isProtocolMessage(raw)) return;
+    this.messages.emit(raw, from);
+  }
+
+  protected emitSnapshot(raw: unknown, from: PeerId): void {
+    if (!(raw instanceof Uint8Array)) return;
+    this.snapshots.emit(raw, from);
+  }
 
   onMessage(cb: (msg: ProtocolMessage, from: PeerId) => void): Unsubscribe {
     return this.messages.on(cb);
