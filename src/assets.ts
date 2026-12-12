@@ -9,6 +9,7 @@
 
 import { SHEET_H, SHEET_W } from './engine/gfx.ts';
 import { PICO8_PALETTE } from './engine/palette.ts';
+import { decodePng } from './engine/png.ts';
 import type { CartAudio } from './engine/synth.ts';
 
 export { SHEET_H, SHEET_W };
@@ -38,29 +39,16 @@ function reversePalette(): Map<number, number> {
   return rev;
 }
 
-async function loadImage(url: string): Promise<HTMLImageElement> {
-  const img = new Image();
-  img.src = url;
-  await img.decode();
-  return img;
-}
-
-/** Reads sprites.png back into palette indices. */
-export async function loadSpriteSheet(url: string): Promise<Uint8Array> {
-  const img = await loadImage(url);
-  if (img.naturalWidth !== SHEET_W || img.naturalHeight !== SHEET_H) {
-    throw new Error(
-      `sprites.png should be ${SHEET_W}x${SHEET_H}, got ${img.naturalWidth}x${img.naturalHeight}`,
-    );
+/**
+ * Turns the bytes of sprites.png into palette indices. The PNG is decoded
+ * directly rather than through a canvas, because browsers with fingerprinting
+ * protection (e.g. Brave Shields) add noise to canvas readback.
+ */
+export async function decodeSpriteSheet(bytes: Uint8Array): Promise<Uint8Array> {
+  const { width, height, rgba: data } = await decodePng(bytes);
+  if (width !== SHEET_W || height !== SHEET_H) {
+    throw new Error(`sprites.png should be ${SHEET_W}x${SHEET_H}, got ${width}x${height}`);
   }
-
-  const canvas = document.createElement('canvas');
-  canvas.width = SHEET_W;
-  canvas.height = SHEET_H;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) throw new Error('could not get a 2D context to read the spritesheet');
-  ctx.drawImage(img, 0, 0);
-  const { data } = ctx.getImageData(0, 0, SHEET_W, SHEET_H);
 
   const rev = reversePalette();
   const sprites = new Uint8Array(SHEET_W * SHEET_H);
@@ -76,6 +64,13 @@ export async function loadSpriteSheet(url: string): Promise<Uint8Array> {
     sprites[i] = index;
   }
   return sprites;
+}
+
+/** Fetches sprites.png and reads it back into palette indices. */
+export async function loadSpriteSheet(url: string): Promise<Uint8Array> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`failed to load ${url} (HTTP ${res.status})`);
+  return decodeSpriteSheet(new Uint8Array(await res.arrayBuffer()));
 }
 
 async function fetchJson<T>(url: string): Promise<T> {

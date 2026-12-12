@@ -34,7 +34,7 @@ export const DEFAULT_BINDINGS: Readonly<Record<string, number>> = {
   KeyN: BTN_JUMP,
   KeyX: BTN_DASH,
   KeyV: BTN_DASH,
-  KeyM: BTN_DASH,
+  // No KeyM: M toggles mute (see main.ts), so it must not also dash.
 };
 
 export function isEditableTarget(target: EventTarget | null): boolean {
