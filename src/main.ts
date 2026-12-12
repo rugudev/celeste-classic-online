@@ -463,31 +463,37 @@ async function boot(): Promise<void> {
     input.reset();
   }
 
-  const overlay = new Overlay(stage, topbar, hud, {
-    onSolo: () => startSolo(),
-    onHost: (name) => {
-      // Reuse the last room: a host who reloads would otherwise come back
-      // under a new code, silently killing every link they had already sent.
-      // Doing it silently is the point: whether this room is new or
-      // the same one as last time is our business, not something to label a
-      // button with. The code shows up in the room, next to the share link.
-      const code = settings.room || makeRoomCode();
-      settings.room = code;
-      saveSettings(settings);
-      void enterRoom(code, name, settings.colour, transportMode, true);
+  const overlay = new Overlay(
+    stage,
+    topbar,
+    hud,
+    {
+      onSolo: () => startSolo(),
+      onHost: (name) => {
+        // Reuse the last room: a host who reloads would otherwise come back
+        // under a new code, silently killing every link they had already sent.
+        // Doing it silently is the point: whether this room is new or
+        // the same one as last time is our business, not something to label a
+        // button with. The code shows up in the room, next to the share link.
+        const code = settings.room || makeRoomCode();
+        settings.room = code;
+        saveSettings(settings);
+        void enterRoom(code, name, settings.colour, transportMode, true);
+      },
+      onJoin: (code, name) => {
+        void enterRoom(code, name, settings.colour, transportMode, false);
+      },
+      onLeave: () => leaveToTitle(),
+      onNameChange: (name) => {
+        settings.name = name;
+        saveSettings(settings);
+        session?.setIdentity(name, settings.colour);
+      },
+      onToggleMute: () => toggleMute(),
+      onOpenSettings: () => (menu.isOpen ? closeSettings() : openSettings()),
     },
-    onJoin: (code, name) => {
-      void enterRoom(code, name, settings.colour, transportMode, false);
-    },
-    onLeave: () => leaveToTitle(),
-    onNameChange: (name) => {
-      settings.name = name;
-      saveSettings(settings);
-      session?.setIdentity(name, settings.colour);
-    },
-    onToggleMute: () => toggleMute(),
-    onOpenSettings: () => (menu.isOpen ? closeSettings() : openSettings()),
-  });
+    assets.sprites,
+  );
 
   const menu = new SettingsMenu(stage, {
     onChange: (patch) => applyPreferences(patch),

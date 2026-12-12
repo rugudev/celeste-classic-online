@@ -11,7 +11,26 @@ import { BTN_DASH, BTN_DOWN, BTN_JUMP, BTN_LEFT, BTN_RIGHT, BTN_UP } from '../en
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import type { PeerView } from '../net/session.ts';
 import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
-import { arrowKey, letterKey, pixelText } from './icons.ts';
+import {
+  IDLE_CLIMBER_SPRITE,
+  KEY_SPRITE,
+  SUMMIT_FLAG_SPRITE,
+  arrowKey,
+  backIcon,
+  branchIcon,
+  climberGroupIcon,
+  gearIcon,
+  letterKey,
+  pixelText,
+  questionIcon,
+  spriteIcon,
+} from './icons.ts';
+
+const GITHUB_URL = 'https://github.com/rugudev/celeste-online';
+/** Placeholder until the write-up is published; swap in the blog post URL here. */
+const HOW_IT_WORKS_URL = 'https://github.com/rugudev/celeste-online#readme';
+/** Red (you), green and pink: the climbers shown on the multiplayer buttons. */
+const TOGETHER_COLOURS = [8, 11, 14] as const;
 
 export type ScreenName = 'title' | 'invite' | 'connecting' | 'solo' | 'playing' | 'error';
 
@@ -84,6 +103,10 @@ function button(className: string, text: string, onClick: () => void): HTMLButto
 export class Overlay {
   private readonly panel = el('div', 'overlay');
   private readonly titleView = el('div', 'screen');
+  private readonly titleChoose = el('div', 'title-body title-choose');
+  private readonly titleTogether = el('div', 'title-body title-together hidden');
+  private readonly titleTools = el('div', 'card-tools');
+  private readonly backButton = el('button', 'tool-btn tool-back hidden');
   private readonly inviteView = el('div', 'screen');
   private readonly connectingView = el('div', 'screen');
   private readonly errorView = el('div', 'screen');
@@ -140,6 +163,8 @@ export class Overlay {
   private soundLabel: HTMLElement | null = null;
 
   private screen: ScreenName = 'title';
+  /** Which half of the title card is on show: mode choice or multiplayer lobby. */
+  private titleStep: 'choose' | 'together' = 'choose';
   /** The room the error screen's "try again" would rejoin, if any. */
   private retryCode: string | null = null;
   private muted = false;
@@ -152,6 +177,7 @@ export class Overlay {
     private readonly topbar: HTMLElement,
     private readonly footer: HTMLElement,
     private readonly callbacks: OverlayCallbacks,
+    private readonly sprites: Uint8Array,
   ) {
     this.buildTitle();
     this.buildInvite();
@@ -181,10 +207,10 @@ export class Overlay {
   // -- construction --------------------------------------------------------
 
   /**
-   * Lobby first: the title is about racing friends. Hosting is the one loud
-   * button, the code field is always there so joining is a single step, and
-   * solo is a quiet link underneath. Every field is visible from the start,
-   * so choosing never moves the card around under the pointer.
+   * Two-step title card: pick solo or multiplayer up front, then host or join
+   * a room on the second view without leaving the card. Source, write-up and
+   * settings sit as pixel-icon buttons at the foot of the card, with the back
+   * arrow opposite them on the bottom left (Back B) when in Climb Together.
    */
   private buildTitle(): void {
     const heading = el('h1', 'headline');
@@ -195,14 +221,51 @@ export class Overlay {
       'Climb Celeste Classic with friends, live, in your browser. No account, no install.',
     );
 
+    const modeButton = (
+      icon: SVGSVGElement,
+      label: string,
+      onClick: () => void,
+    ): HTMLButtonElement => {
+      const btn = el('button', 'mode-choice');
+      btn.type = 'button';
+      const slot = el('span', 'mode-slot');
+      slot.append(icon);
+      btn.append(slot, el('span', '', label));
+      btn.addEventListener('click', onClick);
+      return btn;
+    };
+
+    const soloChoice = modeButton(
+      spriteIcon(this.sprites, IDLE_CLIMBER_SPRITE, 3),
+      'CLIMB SOLO',
+      () => this.callbacks.onSolo(),
+    );
+    const togetherChoice = modeButton(
+      climberGroupIcon(this.sprites, TOGETHER_COLOURS, 3),
+      'CLIMB TOGETHER',
+      () => this.setTitleStep('together'),
+    );
+    this.titleChoose.append(sub, soloChoice, togetherChoice);
+
     this.buildIdentity();
 
-    const hostButton = button('primary', 'host a room', () => this.callbacks.onHost(this.name));
+    const togetherHead = el('div', 'together-head');
+    const togetherBadge = el('span', 'together-badge');
+    togetherBadge.append(climberGroupIcon(this.sprites, TOGETHER_COLOURS, 3));
+    togetherHead.append(togetherBadge, el('span', 'together-title', 'CLIMB TOGETHER'));
+
+    const hostButton = el('button', 'primary icon-btn');
+    hostButton.type = 'button';
+    hostButton.append(
+      spriteIcon(this.sprites, SUMMIT_FLAG_SPRITE, 3),
+      el('span', '', 'HOST A ROOM'),
+    );
+    hostButton.addEventListener('click', () => this.callbacks.onHost(this.name));
 
     this.codeInput.type = 'text';
     this.codeInput.maxLength = CODE_LENGTH;
-    this.codeInput.placeholder = 'room code';
-    this.codeInput.setAttribute('aria-label', 'room code');
+    this.codeInput.placeholder = 'ROOM CODE';
+    this.codeInput.setAttribute('aria-label', 'Room code');
     this.codeInput.autocomplete = 'off';
     this.codeInput.addEventListener('input', () => {
       this.codeInput.value = this.codeInput.value.toUpperCase();
@@ -211,24 +274,59 @@ export class Overlay {
     this.codeInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') this.tryJoin();
     });
-    const joinRow = el('div', 'row join');
-    joinRow.append(
-      this.codeInput,
-      button('', 'join', () => this.tryJoin()),
-    );
+    const joinButton = el('button', 'icon-btn');
+    joinButton.type = 'button';
+    joinButton.append(spriteIcon(this.sprites, KEY_SPRITE, 3), el('span', '', 'JOIN'));
+    joinButton.addEventListener('click', () => this.tryJoin());
 
-    const solo = button('link', 'or climb solo →', () => this.callbacks.onSolo());
+    const joinRow = el('div', 'row join');
+    joinRow.append(this.codeInput, joinButton);
+
+    this.titleTogether.append(togetherHead, this.titleIdentity, hostButton, joinRow, this.joinHint);
+
+    this.backButton.type = 'button';
+    this.backButton.setAttribute('aria-label', 'Back');
+    this.backButton.title = 'Back';
+    this.backButton.append(backIcon(2));
+    this.backButton.addEventListener('click', () => this.setTitleStep('choose'));
+
+    const toolLink = (href: string, label: string, icon: SVGSVGElement): HTMLAnchorElement => {
+      const link = el('a', 'tool-btn');
+      link.href = href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.setAttribute('aria-label', label);
+      link.title = label;
+      link.append(icon);
+      return link;
+    };
+
+    const cardSettings = el('button', 'tool-btn');
+    cardSettings.type = 'button';
+    cardSettings.setAttribute('aria-label', 'Settings');
+    cardSettings.title = 'Settings (Esc)';
+    cardSettings.append(gearIcon(2));
+    cardSettings.addEventListener('click', () => this.callbacks.onOpenSettings());
+
+    this.titleTools.append(
+      this.backButton,
+      toolLink(GITHUB_URL, 'Source code on GitHub', branchIcon(2)),
+      toolLink(HOW_IT_WORKS_URL, 'How it works', questionIcon(2)),
+      cardSettings,
+    );
 
     this.titleView.classList.add('lobby');
-    this.titleView.append(
-      heading,
-      sub,
-      this.titleIdentity,
-      hostButton,
-      joinRow,
-      this.joinHint,
-      solo,
-    );
+    this.titleView.append(heading, this.titleChoose, this.titleTogether, this.titleTools);
+  }
+
+  private setTitleStep(step: 'choose' | 'together'): void {
+    this.titleStep = step;
+    const together = step === 'together';
+    this.titleChoose.classList.toggle('hidden', together);
+    this.titleTogether.classList.toggle('hidden', !together);
+    this.backButton.classList.toggle('hidden', !together);
+    this.titleTools.classList.toggle('compact', together);
+    if (!together) this.joinHint.textContent = '';
   }
 
   /** The nickname field, shared between the title and invite screens. */
@@ -454,6 +552,7 @@ export class Overlay {
   }
 
   show(screen: ScreenName, detail = ''): void {
+    const prev = this.screen;
     this.screen = screen;
     const inGame = isInGame(screen);
 
@@ -473,16 +572,24 @@ export class Overlay {
     if (screen === 'title') {
       this.titleIdentity.append(this.identityRow);
       this.joinHint.textContent = '';
+      // Cancelling or backing out of an error lands back on the multiplayer
+      // form so a prefilled room code is still right there; everything else
+      // starts at the mode choice.
+      this.setTitleStep(
+        (prev === 'connecting' || prev === 'error') && this.titleStep === 'together'
+          ? 'together'
+          : 'choose',
+      );
     } else if (screen === 'invite') {
       this.inviteIdentity.append(this.identityRow);
     }
-    // In a game: the way out, then settings and the toggles. Anywhere else:
-    // the project's name, and settings wherever settings can be opened.
-    const canSet = screen === 'title' || screen === 'invite';
+    // In a game: the way out, then settings and the toggles. On the title
+    // screen settings lives on the card itself; invite keeps it in the bar.
+    const barSettings = screen === 'invite';
     this.topbar.replaceChildren(
       ...(inGame
         ? [this.leaveButton, this.settingsButton, this.topbarToggles]
-        : [this.wordmark, ...(canSet ? [this.settingsButton] : [])]),
+        : [this.wordmark, ...(barSettings ? [this.settingsButton] : [])]),
     );
     this.topbar.classList.toggle('shell', !inGame);
     this.creditLine.classList.toggle('hidden', inGame);

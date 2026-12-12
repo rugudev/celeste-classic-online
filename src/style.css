@@ -8,6 +8,8 @@
   --muted: #83769c;
   --accent: #ff004d;
   --accent-hover: #ff336f;
+  --accent-active: #d90042;
+  --accent-deep: #7e2553;
   --warn: #ffa300;
 }
 
@@ -211,8 +213,9 @@ body:not(.touch-mode) .topbar-toggles {
 }
 
 .field:focus {
-  outline: 1px solid var(--fg);
-  border-color: var(--fg);
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .field.code {
@@ -233,19 +236,36 @@ button {
 }
 
 button:hover {
-  border-color: var(--fg);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
+button:active {
+  background: var(--accent-active);
+  border-color: var(--accent-active);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--fg);
   font-weight: 600;
 }
 
 button.primary:hover {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
+}
+
+button.primary:active {
+  background: var(--accent-active);
+  border-color: var(--accent-active);
 }
 
 button.tiny {
@@ -258,7 +278,9 @@ button:disabled {
   cursor: default;
 }
 
-button:disabled:hover {
+button:disabled:hover,
+button:disabled:active {
+  background: var(--surface);
   border-color: var(--border);
 }
 
@@ -361,9 +383,16 @@ button:disabled:hover {
     height: 25px;
   }
 
-  .overlay.landing .screen button.primary {
-    min-height: 52px;
-    font-size: 14px;
+  .overlay.landing .title-body {
+    gap: 16px;
+  }
+
+  .overlay.landing .card-tools {
+    margin-top: 40px;
+  }
+
+  .overlay.landing .card-tools.compact {
+    margin-top: 8px;
   }
 }
 
@@ -385,15 +414,72 @@ button:disabled:hover {
   }
 }
 
+.px,
+.ui-icon {
+  display: block;
+  flex: none;
+  image-rendering: pixelated;
+}
+
 .headline {
   margin: 0;
 }
 
+.title-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .lede {
-  margin: 0;
+  margin: 0 0 8px;
   font-size: 12px;
   line-height: 1.6;
   color: #c2c3c7;
+}
+
+.mode-choice {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 52px;
+  padding: 0 16px 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-align: left;
+}
+
+.mode-slot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 80px;
+  height: 40px;
+  background: #000;
+  border-radius: 2px;
+}
+
+.together-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.together-badge {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 4px 6px;
+  background: var(--surface);
+  border-radius: 2px;
+}
+
+.together-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
 }
 
 /* The join hint only takes room when it has something to say. */
@@ -401,28 +487,117 @@ button:disabled:hover {
   display: none;
 }
 
-.row.join .field {
-  letter-spacing: 0.2em;
+.screen.lobby .row {
+  gap: 12px;
 }
 
-.row.join button {
-  flex: none;
-  width: 84px;
+.screen.lobby .label {
+  width: 58px;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.screen.lobby .field {
+  height: 38px;
+  padding: 0 10px;
+}
+
+.screen.lobby .icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
 }
 
 .screen.lobby button.primary {
-  min-height: 44px;
+  height: 52px;
+  padding: 0 16px;
+  font-size: 14px;
+  color: var(--fg);
+  border: 0;
   box-shadow: 0 4px 0 #7e2553;
 }
 
-button.link {
-  align-self: center;
-  padding: 4px 8px;
-  background: none;
-  border: 0;
-  color: #ffccaa;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.screen.lobby .row.join {
+  align-items: stretch;
+  gap: 10px;
+}
+
+.screen.lobby .row.join .field {
+  height: 48px;
+  letter-spacing: 0.2em;
+}
+
+.screen.lobby .row.join button {
+  flex: none;
+  width: 112px;
+  gap: 10px;
+  padding: 0 12px;
+}
+
+.card-tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.card-tools.compact {
+  margin-top: 8px;
+}
+
+.tool-btn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  color: #c2c3c7;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tool-btn:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
+.tool-btn:active {
+  background: var(--accent-active);
+  border-color: var(--accent-active);
+  color: var(--fg);
+}
+
+.tool-btn:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tool-back {
+  margin-right: auto;
+}
+
+@media (max-width: 380px) {
+  .card-tools {
+    gap: 8px;
+  }
+
+  .tool-btn {
+    width: 48px;
+    height: 48px;
+  }
 }
 
 .credit {
@@ -458,7 +633,14 @@ button.link {
   border-radius: 0 3px 3px 0;
 }
 
-.seg button[aria-checked='true'] {
+.seg button:hover {
+  background: var(--accent-deep);
+  border-color: var(--accent-deep);
+  color: var(--fg);
+}
+
+.seg button[aria-checked='true'],
+.seg button[aria-checked='true']:hover {
   position: relative;
   background: var(--accent);
   border-color: var(--accent);

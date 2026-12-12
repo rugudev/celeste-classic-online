@@ -10,6 +10,7 @@
  */
 
 import { GLYPH_H, GLYPH_W, glyph } from '../engine/font.ts';
+import { SHEET_W } from '../engine/gfx.ts';
 import { cssColour } from '../engine/palette.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -263,4 +264,178 @@ export function letterKey(ch: string, scale = 2): SVGSVGElement {
 /** An arrow key. */
 export function arrowKey(direction: Direction, scale = 2): SVGSVGElement {
   return keycap(ARROWS[direction], scale);
+}
+
+// -- cart sprites as DOM icons ---------------------------------------------
+
+/** The cart's idle climber sprite, and the red hair index inside it. */
+export const IDLE_CLIMBER_SPRITE = 1;
+const CLIMBER_HAIR_COLOUR = 8;
+/** The golden key and green summit flag sprites from the cart. */
+export const KEY_SPRITE = 8;
+export const SUMMIT_FLAG_SPRITE = 118;
+
+/** Paints one 8x8 sprite from the sheet into `parent`, skipping index 0. */
+function paintSprite(
+  parent: SVGElement,
+  sprites: Uint8Array,
+  index: number,
+  originX = 0,
+  originY = 0,
+  swap?: Readonly<Record<number, number>>,
+): void {
+  const sx = (index % 16) * 8;
+  const sy = Math.floor(index / 16) * 8;
+  for (let y = 0; y < 8; y++) {
+    let x = 0;
+    while (x < 8) {
+      const raw = sprites[(sy + y) * SHEET_W + (sx + x)];
+      if (raw === 0) {
+        x++;
+        continue;
+      }
+      const colour = swap?.[raw] ?? raw;
+      let run = 1;
+      while (x + run < 8) {
+        const nextRaw = sprites[(sy + y) * SHEET_W + (sx + x + run)];
+        if (nextRaw === 0) break;
+        const nextColour = swap?.[nextRaw] ?? nextRaw;
+        if (nextColour !== colour) break;
+        run++;
+      }
+      parent.append(
+        svgNode('rect', {
+          x: originX + x,
+          y: originY + y,
+          width: run,
+          height: 1,
+          fill: cssColour(colour),
+        }),
+      );
+      x += run;
+    }
+  }
+}
+
+/** One 8x8 cart sprite rendered as a crisp pixel SVG. */
+export function spriteIcon(
+  sprites: Uint8Array,
+  index: number,
+  scale = 3,
+  swap?: Readonly<Record<number, number>>,
+  className = 'px',
+): SVGSVGElement {
+  const node = pixelSvg(8, 8, scale, className);
+  paintSprite(node, sprites, index, 0, 0, swap);
+  return node;
+}
+
+/**
+ * Climbers standing shoulder to shoulder (7px apart), each with their own hair
+ * colour. Used on the title card to stand for racing together.
+ */
+export function climberGroupIcon(
+  sprites: Uint8Array,
+  hairColours: readonly number[],
+  scale = 3,
+  className = 'px',
+): SVGSVGElement {
+  const step = 7;
+  const width = Math.max(8, (hairColours.length - 1) * step + 8);
+  const node = pixelSvg(width, 8, scale, className);
+  hairColours.forEach((colour, i) => {
+    const swap = colour === CLIMBER_HAIR_COLOUR ? undefined : { [CLIMBER_HAIR_COLOUR]: colour };
+    paintSprite(node, sprites, IDLE_CLIMBER_SPRITE, i * step, 0, swap);
+  });
+  return node;
+}
+
+// -- 12x12 monochrome UI icons ---------------------------------------------
+
+const UI_ICON_INK: Ink = { '#': { fill: 'currentColor' } };
+
+const BRANCH_ICON: readonly string[] = [
+  '..##....##..',
+  '.#..#..#..#.',
+  '.#..#..#..#.',
+  '..##....##..',
+  '...#.....#..',
+  '...#.....#..',
+  '...#....#...',
+  '...#..##....',
+  '...###......',
+  '..##........',
+  '.#..#.......',
+  '..##........',
+];
+
+const QUESTION_ICON: readonly string[] = [
+  '...######...',
+  '..##....##..',
+  '..##....##..',
+  '........##..',
+  '.......##...',
+  '......##....',
+  '.....##.....',
+  '.....##.....',
+  '............',
+  '.....##.....',
+  '.....##.....',
+  '............',
+];
+
+const GEAR_ICON: readonly string[] = [
+  '.....##.....',
+  '.##..##..##.',
+  '.##########.',
+  '..###..###..',
+  '..##....##..',
+  '###......###',
+  '###......###',
+  '..##....##..',
+  '..###..###..',
+  '.##########.',
+  '.##..##..##.',
+  '.....##.....',
+];
+
+const BACK_ICON: readonly string[] = [
+  '............',
+  '...##.......',
+  '...##.......',
+  '.##.........',
+  '.##.........',
+  '.##########.',
+  '.##########.',
+  '.##.........',
+  '.##.........',
+  '...##.......',
+  '...##.......',
+  '............',
+];
+
+function uiIcon(rows: readonly string[], scale: number, className: string): SVGSVGElement {
+  const node = pixelSvg(rows[0].length, rows.length, scale, className);
+  paint(node, rows, UI_ICON_INK);
+  return node;
+}
+
+/** Git-branch icon for the source link. */
+export function branchIcon(scale = 2, className = 'ui-icon'): SVGSVGElement {
+  return uiIcon(BRANCH_ICON, scale, className);
+}
+
+/** Question-mark icon for the "how it works" link. */
+export function questionIcon(scale = 2, className = 'ui-icon'): SVGSVGElement {
+  return uiIcon(QUESTION_ICON, scale, className);
+}
+
+/** Gear icon for settings. */
+export function gearIcon(scale = 2, className = 'ui-icon'): SVGSVGElement {
+  return uiIcon(GEAR_ICON, scale, className);
+}
+
+/** Left arrow icon for going back in the title card. */
+export function backIcon(scale = 2, className = 'ui-icon'): SVGSVGElement {
+  return uiIcon(BACK_ICON, scale, className);
 }
