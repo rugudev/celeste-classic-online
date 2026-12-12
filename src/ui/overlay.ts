@@ -23,6 +23,8 @@ import {
   letterKey,
   pixelText,
   questionIcon,
+  soundOffIcon,
+  soundOnIcon,
   spriteIcon,
 } from './icons.ts';
 
@@ -107,6 +109,7 @@ export class Overlay {
   private readonly titleTogether = el('div', 'title-body title-together hidden');
   private readonly titleTools = el('div', 'card-tools');
   private readonly backButton = el('button', 'tool-btn tool-back hidden');
+  private readonly cardMuteButton = el('button', 'tool-btn');
   private readonly inviteView = el('div', 'screen');
   private readonly connectingView = el('div', 'screen');
   private readonly errorView = el('div', 'screen');
@@ -140,21 +143,15 @@ export class Overlay {
    * behind the room code and the player list.
    */
   private readonly leaveButton = button('tiny', 'leave', () => this.callbacks.onLeave());
-  /** Tappable audio toggle for touch devices, where there is no keyboard. */
+  /** Right-aligned topbar actions (sound toggle while playing; settings + sound on invite). */
   private readonly topbarToggles = el('div', 'topbar-toggles');
-  private readonly muteButton = button('tiny', 'sound', () => this.callbacks.onToggleMute());
+  private readonly muteButton = el('button', 'topbar-sound');
   /** Beside the way out: both are about the session rather than the game. */
   private readonly settingsButton = button('tiny', 'settings', () =>
     this.callbacks.onOpenSettings(),
   );
   /** The project's name, at the left of the top bar outside a game. */
   private readonly wordmark = el('span', 'wordmark');
-  /** The cart's credit, which its own title screen is no longer shown to say. */
-  private readonly creditLine = el(
-    'div',
-    'credit',
-    'Celeste Classic by Maddy Thorson & Noel Berry · a fan-made racing mode',
-  );
   private readonly noticeLine = el('div', 'notice');
   private readonly controlsLine = el('div', 'controls');
   /** Keycaps by the button they stand for, for the held-key highlight. */
@@ -184,20 +181,15 @@ export class Overlay {
     this.buildConnecting();
     this.buildError();
     this.buildControls();
-    this.topbarToggles.append(this.muteButton);
+    this.muteButton.type = 'button';
+    this.muteButton.addEventListener('click', () => this.callbacks.onToggleMute());
     this.settingsButton.title = 'settings (Esc)';
 
     this.panel.append(this.titleView, this.inviteView, this.connectingView, this.errorView);
     this.host.append(this.panel);
     // The controls hint comes first, so the keys are always directly under the
     // canvas instead of after however much room and roster happens to be there.
-    this.footer.replaceChildren(
-      this.controlsLine,
-      this.roomLine,
-      this.roster,
-      this.noticeLine,
-      this.creditLine,
-    );
+    this.footer.replaceChildren(this.controlsLine, this.roomLine, this.roster, this.noticeLine);
     this.wordmark.setAttribute('aria-label', 'Celeste Classic Online');
     this.wordmark.append(pixelText('celeste classic online', 2));
 
@@ -301,6 +293,9 @@ export class Overlay {
       return link;
     };
 
+    this.cardMuteButton.type = 'button';
+    this.cardMuteButton.addEventListener('click', () => this.callbacks.onToggleMute());
+
     const cardSettings = el('button', 'tool-btn');
     cardSettings.type = 'button';
     cardSettings.setAttribute('aria-label', 'Settings');
@@ -312,6 +307,7 @@ export class Overlay {
       this.backButton,
       toolLink(GITHUB_URL, 'Source code on GitHub', branchIcon(2)),
       toolLink(HOW_IT_WORKS_URL, 'How it works', questionIcon(2)),
+      this.cardMuteButton,
       cardSettings,
     );
 
@@ -522,25 +518,32 @@ export class Overlay {
     this.refreshFooter();
   }
 
-  /** Syncs the footer's sound hint and touch topbar button with mute state. */
+  /** Syncs the footer's sound hint, card toggle and topbar button with mute state. */
   private refreshControls(): void {
     const soundText = this.muted ? 'muted' : 'sound';
     this.keyGroups.get('sound')?.classList.toggle('off', this.muted);
     if (this.soundLabel) this.soundLabel.textContent = soundText;
-    this.muteButton.textContent = soundText;
-    this.muteButton.classList.toggle('off', this.muted);
+
+    const label = this.muted ? 'Unmute sound' : 'Mute sound';
+    const title = `${label} (M)`;
+    for (const btn of [this.cardMuteButton, this.muteButton]) {
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('aria-pressed', String(this.muted));
+      btn.title = title;
+      btn.classList.toggle('off', this.muted);
+      btn.replaceChildren(this.muted ? soundOffIcon(2) : soundOnIcon(2));
+    }
   }
 
-  /** Collapses the footer when nothing inside it is shown (e.g. solo on phone). */
+  /** Collapses the footer when nothing inside it is shown (e.g. landing or solo on phone). */
   private refreshFooter(): void {
     const controlsVisible = !this.touchMode && !this.controlsLine.classList.contains('hidden');
     const hasRoom = this.roomLine.childElementCount > 0;
     const hasRoster = this.roster.childElementCount > 0;
     const hasNotice = !this.noticeLine.classList.contains('hidden');
-    const hasCredit = !this.creditLine.classList.contains('hidden');
     this.footer.classList.toggle(
       'hidden',
-      !controlsVisible && !hasRoom && !hasRoster && !hasNotice && !hasCredit,
+      !controlsVisible && !hasRoom && !hasRoster && !hasNotice,
     );
   }
 
@@ -563,10 +566,9 @@ export class Overlay {
     this.inviteView.classList.toggle('hidden', screen !== 'invite');
     this.connectingView.classList.toggle('hidden', screen !== 'connecting');
     this.errorView.classList.toggle('hidden', screen !== 'error');
-    // Shown while choosing as well as while playing: the keys are the clearest
-    // explanation of the game anywhere in the UI, and hiding them until after
-    // the first click left a new player to guess them.
-    this.controlsLine.classList.toggle('hidden', screen === 'connecting' || screen === 'error');
+    // The footer HUD only shows during a climb; the landing screens give the
+    // full stage height to the mountain, card and race.
+    this.controlsLine.classList.toggle('hidden', !inGame);
     this.refreshControls();
     // One nickname field, moved to whichever screen is asking for it.
     if (screen === 'title') {
@@ -583,16 +585,19 @@ export class Overlay {
     } else if (screen === 'invite') {
       this.inviteIdentity.append(this.identityRow);
     }
-    // In a game: the way out, then settings and the toggles. On the title
-    // screen settings lives on the card itself; invite keeps it in the bar.
-    const barSettings = screen === 'invite';
-    this.topbar.replaceChildren(
-      ...(inGame
-        ? [this.leaveButton, this.settingsButton, this.topbarToggles]
-        : [this.wordmark, ...(barSettings ? [this.settingsButton] : [])]),
-    );
+    // In a game: leave and settings on the left, speaker icon on the right.
+    // On the title screen sound and settings live inside the card; invite
+    // keeps both in the top bar.
+    if (inGame) {
+      this.topbarToggles.replaceChildren(this.muteButton);
+      this.topbar.replaceChildren(this.leaveButton, this.settingsButton, this.topbarToggles);
+    } else if (screen === 'invite') {
+      this.topbarToggles.replaceChildren(this.settingsButton, this.muteButton);
+      this.topbar.replaceChildren(this.wordmark, this.topbarToggles);
+    } else {
+      this.topbar.replaceChildren(this.wordmark);
+    }
     this.topbar.classList.toggle('shell', !inGame);
-    this.creditLine.classList.toggle('hidden', inGame);
 
     if (screen === 'connecting') this.connectingText.textContent = detail || 'connecting...';
     if (!inGame) {

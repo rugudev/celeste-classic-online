@@ -414,6 +414,36 @@ const BACK_ICON: readonly string[] = [
   '............',
 ];
 
+const SOUND_ON_ICON: readonly string[] = [
+  '............',
+  '....#.......',
+  '...##...#...',
+  '..###....#..',
+  '#####.#...#.',
+  '#####..#...#',
+  '#####..#...#',
+  '#####.#...#.',
+  '..###....#..',
+  '...##...#...',
+  '....#.......',
+  '............',
+];
+
+const SOUND_OFF_ICON: readonly string[] = [
+  '............',
+  '....#.......',
+  '...##.......',
+  '..###.#....#',
+  '#####..#..#.',
+  '#####...##..',
+  '#####...##..',
+  '#####..#..#.',
+  '..###.#....#',
+  '...##.......',
+  '....#.......',
+  '............',
+];
+
 function uiIcon(rows: readonly string[], scale: number, className: string): SVGSVGElement {
   const node = pixelSvg(rows[0].length, rows.length, scale, className);
   paint(node, rows, UI_ICON_INK);
@@ -438,4 +468,14 @@ export function gearIcon(scale = 2, className = 'ui-icon'): SVGSVGElement {
 /** Left arrow icon for going back in the title card. */
 export function backIcon(scale = 2, className = 'ui-icon'): SVGSVGElement {
   return uiIcon(BACK_ICON, scale, className);
+}
+
+/** Speaker icon with sound waves (audio on). */
+export function soundOnIcon(scale = 2, className = 'ui-icon'): SVGSVGElement {
+  return uiIcon(SOUND_ON_ICON, scale, className);
+}
+
+/** Speaker icon with a cross (audio muted). */
+export function soundOffIcon(scale = 2, className = 'ui-icon'): SVGSVGElement {
+  return uiIcon(SOUND_OFF_ICON, scale, className);
 }

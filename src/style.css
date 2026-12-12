@@ -68,12 +68,23 @@ body {
   gap: 6px;
 }
 
-body:not(.touch-mode) .topbar-toggles {
-  display: none;
+#topbar button.topbar-sound {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 28px;
+  padding: 0;
+  color: #c2c3c7;
 }
 
-.topbar-toggles button.off {
-  opacity: 0.45;
+#topbar button.topbar-sound.off {
+  color: var(--muted);
+}
+
+#topbar button.topbar-sound:hover,
+#topbar button.topbar-sound:focus-visible {
+  color: var(--fg);
 }
 
 #stage {
@@ -388,11 +399,17 @@ button:disabled:active {
   }
 
   .overlay.landing .card-tools {
+    gap: 12px;
     margin-top: 40px;
   }
 
   .overlay.landing .card-tools.compact {
     margin-top: 8px;
+  }
+
+  .overlay.landing .tool-btn {
+    width: 56px;
+    height: 56px;
   }
 }
 
@@ -541,7 +558,7 @@ button:disabled:active {
 .card-tools {
   display: flex;
   justify-content: flex-end;
-  gap: 12px;
+  gap: 8px;
   margin-top: 24px;
 }
 
@@ -554,8 +571,8 @@ button:disabled:active {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 56px;
-  height: 56px;
+  width: 48px;
+  height: 48px;
   padding: 0;
   color: #c2c3c7;
   background: var(--surface);
@@ -563,6 +580,10 @@ button:disabled:active {
   border-radius: 3px;
   text-decoration: none;
   cursor: pointer;
+}
+
+.tool-btn.off {
+  color: var(--muted);
 }
 
 .tool-btn:hover {
@@ -589,21 +610,15 @@ button:disabled:active {
   margin-right: auto;
 }
 
-@media (max-width: 380px) {
+@media (max-width: 350px) {
   .card-tools {
-    gap: 8px;
+    gap: 6px;
   }
 
   .tool-btn {
-    width: 48px;
-    height: 48px;
+    width: 44px;
+    height: 44px;
   }
-}
-
-.credit {
-  font-size: 10px;
-  color: var(--muted);
-  text-align: center;
 }
 
 .seg {
