@@ -506,6 +506,18 @@ export class Overlay {
     return this.screen;
   }
 
+  /** Whether a landing screen (title or invite) is up. */
+  get landing(): boolean {
+    return this.screen === 'title' || this.screen === 'invite';
+  }
+
+  /** The card on show, to lay the page out around, or null in a game. */
+  get card(): HTMLElement | null {
+    if (this.panel.classList.contains('hidden')) return null;
+    const views = [this.titleView, this.inviteView, this.connectingView, this.errorView];
+    return views.find((view) => !view.classList.contains('hidden')) ?? null;
+  }
+
   /** The room code line, with a share link people can copy. */
   setRoom(code: string, mode: TransportMode): void {
     const query = mode === 'broadcast' ? '?transport=local' : '';

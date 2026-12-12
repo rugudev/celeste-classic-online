@@ -8,7 +8,8 @@
 
 import { loadCartAssets, type CartAssets } from './assets.ts';
 import { Pico8Audio } from './engine/audio.ts';
-import { Gfx, createDisplay } from './engine/gfx.ts';
+import { Gfx, SCREEN_W, createDisplay } from './engine/gfx.ts';
+import { BackdropCanvas, type Box } from './ui/backdrop.ts';
 import { Input, isEditableTarget } from './engine/input.ts';
 import { startLoop } from './engine/loop.ts';
 import { SUMMIT_LEVEL } from './game/constants.ts';
@@ -79,6 +80,18 @@ function makeTransport(mode: TransportMode): Transport {
  */
 const JOIN_TIMEOUT_MS = 10_000;
 
+/** From this window width the title screens lay out side by side (style.css). */
+const WIDE_LANDING = 1100;
+/** Room the card wants beside the race: its own width and a gap for the moon. */
+const CARD_COLUMN = 640;
+/** The race leaves at least this much of the height for the mountain above it. */
+const LANDING_RACE_HEIGHT = 0.8;
+
+/** The race's distance from the right edge, as `margin-right` in style.css. */
+function raceMargin(width: number): number {
+  return Math.max(32, width * 0.06);
+}
+
 function updateUrlHash(code: string | null): void {
   try {
     const base = `${location.pathname}${location.search}`;
@@ -102,7 +115,19 @@ async function boot(): Promise<void> {
       ? preferRoutes(searchedRoutes, recordedRoutes)
       : preferRoutes(recordedRoutes, searchedRoutes);
   const gfx = new Gfx(assets);
-  const { ctx } = createDisplay(canvas, stage);
+  // On a wide window the title screens put the card on the left and the race
+  // on the right, with the mountain behind both. The race gives up a size
+  // there if it would otherwise crowd the card and the gap beside it.
+  let landingWide = false;
+  const { ctx, resize } = createDisplay(canvas, stage, () =>
+    landingWide
+      ? Math.min(
+          stage.clientWidth - raceMargin(stage.clientWidth) - CARD_COLUMN,
+          stage.clientHeight * LANDING_RACE_HEIGHT,
+        )
+      : null,
+  );
+  const backdrop = new BackdropCanvas(stage);
 
   const input = new Input();
   input.attach(window);
@@ -540,6 +565,40 @@ async function boot(): Promise<void> {
     }
   });
 
+  /**
+   * Keeps the wide title layout in step with the window and the screen: the
+   * race's size, the card's column beside it, and the mountain behind. Run
+   * every frame; it measures, and only repaints when something moved.
+   */
+  const layoutLanding = (): void => {
+    const wide = overlay.landing && stage.clientWidth >= WIDE_LANDING;
+    if (wide !== landingWide) {
+      landingWide = wide;
+      resize();
+    }
+    stage.style.setProperty('--race-size', canvas.style.width);
+    const card = overlay.card;
+    if (!wide || !card) {
+      backdrop.show(null);
+      return;
+    }
+    const origin = stage.getBoundingClientRect();
+    const box = (rect: DOMRect): Box => ({
+      left: rect.left - origin.left,
+      top: rect.top - origin.top,
+      width: rect.width,
+      height: rect.height,
+    });
+    const race = box(canvas.getBoundingClientRect());
+    backdrop.show({
+      width: origin.width,
+      height: origin.height,
+      scale: race.width / SCREEN_W,
+      race,
+      card: box(card.getBoundingClientRect()),
+    });
+  };
+
   startLoop({
     update: () => {
       if (overlay.inGame) {
@@ -585,6 +644,7 @@ async function boot(): Promise<void> {
     },
 
     render: () => {
+      layoutLanding();
       const now = performance.now();
       session?.sample(now);
 

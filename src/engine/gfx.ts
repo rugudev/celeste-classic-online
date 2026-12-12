@@ -417,13 +417,25 @@ export function displaySize(width: number, height: number): number {
 }
 
 /**
+ * `displaySize`, held to at most `limit` CSS pixels: the largest whole
+ * multiple of 128 that fits, never under 3x. No limit, no change.
+ */
+export function limitedDisplaySize(width: number, height: number, limit: number | null): number {
+  const size = displaySize(width, height);
+  if (limit === null || size <= limit) return size;
+  return Math.min(size, SCREEN_W * Math.max(3, flr(limit / SCREEN_W)));
+}
+
+/**
  * Sizes a canvas so the 128x128 screen fits its container cleanly with no
- * smoothing. Returns a disposer.
+ * smoothing. `limit`, asked on every resize, can hold it smaller than the
+ * container allows. Returns `resize`, to apply a changed limit, and a disposer.
  */
 export function createDisplay(
   canvas: HTMLCanvasElement,
   container: HTMLElement,
-): { ctx: CanvasRenderingContext2D; dispose: () => void } {
+  limit: () => number | null = () => null,
+): { ctx: CanvasRenderingContext2D; resize: () => void; dispose: () => void } {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('could not get a 2D context for the screen');
   ctx.imageSmoothingEnabled = false;
@@ -431,7 +443,7 @@ export function createDisplay(
   canvas.height = SCREEN_H;
 
   const resize = (): void => {
-    const size = displaySize(container.clientWidth, container.clientHeight);
+    const size = limitedDisplaySize(container.clientWidth, container.clientHeight, limit());
     canvas.style.width = `${size}px`;
     canvas.style.height = `${size}px`;
   };
@@ -442,6 +454,7 @@ export function createDisplay(
   observer?.observe(container);
   return {
     ctx,
+    resize,
     dispose: () => {
       window.removeEventListener('resize', resize);
       observer?.disconnect();

@@ -83,6 +83,7 @@ body:not(.touch-mode) .topbar-toggles {
 }
 
 #screen {
+  position: relative;
   display: block;
   /* Nearest-neighbour upscaling: PICO-8 pixels must stay square and hard-edged. */
   image-rendering: pixelated;
@@ -94,6 +95,17 @@ body:not(.touch-mode) .topbar-toggles {
 
 .hidden {
   display: none !important;
+}
+
+/* The mountain behind the wide title screens (ui/backdrop.ts). */
+#backdrop {
+  position: absolute;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+#stage:has(#backdrop:not(.hidden)) {
+  overflow: hidden;
 }
 
 /* -- overlay -------------------------------------------------------------- */
@@ -314,11 +326,44 @@ button:disabled:hover {
   }
 }
 
-/* Wider still, the race moves right so the card covers none of it. */
+/*
+ * Wider still, the race moves right so the card covers none of it, and the
+ * card sits in the middle of what is left, over the mountain. Keep the width
+ * and margin in step with WIDE_LANDING and raceMargin in main.ts.
+ */
 @media (min-width: 1100px) {
   #stage:has(.overlay.landing) #screen {
     justify-self: end;
     margin-right: max(32px, 6vw);
+  }
+
+  /* Framed like the card. An outline, not a border, so the canvas keeps its
+     exact size and the mountain's blocks stay on the race's pixel grid. */
+  #stage:has(.overlay.landing) #screen {
+    outline: 2px solid var(--fg);
+    box-shadow: 8px 8px 0 #7e2553;
+  }
+
+  .overlay.landing {
+    justify-items: center;
+    padding-left: 16px;
+    padding-right: calc(var(--race-size, 0px) + max(32px, 6vw));
+    background: none;
+  }
+
+  .overlay.landing .lede {
+    font-size: 14px;
+  }
+
+  /* The headline at 5x rather than 3x: still whole pixels. */
+  .overlay.landing .headline .pixel-text {
+    width: auto;
+    height: 25px;
+  }
+
+  .overlay.landing .screen button.primary {
+    min-height: 52px;
+    font-size: 14px;
   }
 }
 
@@ -329,6 +374,15 @@ button:disabled:hover {
   border: 2px solid var(--fg);
   border-radius: 0;
   box-shadow: 6px 6px 0 #7e2553;
+}
+
+@media (min-width: 1100px) {
+  .overlay.landing .screen {
+    width: min(460px, 100%);
+    padding: 32px;
+    gap: 16px;
+    box-shadow: 8px 8px 0 #7e2553;
+  }
 }
 
 .headline {
