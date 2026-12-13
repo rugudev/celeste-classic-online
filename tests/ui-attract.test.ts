@@ -27,6 +27,31 @@ const gfx = (): Gfx =>
   });
 
 describe('Attract', () => {
+  it('stops marking what a room is hiding when hints are turned off', () => {
+    const attract = new Attract(map, book, seeded(7));
+    const shot = (hints: boolean): string => {
+      attract.showHints(hints);
+      const g = gfx();
+      g.cls(0);
+      attract.draw(g);
+      return g.screen.join(',');
+    };
+
+    // Run until the room is hiding something, which needs somebody to have
+    // crumbled a floor or opened a wall first.
+    let on = '';
+    let off = '';
+    for (let i = 0; i < 900 && on === off; i++) {
+      attract.tick();
+      on = shot(true);
+      off = shot(false);
+    }
+    expect(off).not.toBe(on);
+    // And the switch only changes the drawing: the same frame, drawn twice
+    // with hints back on, is the frame it was before.
+    expect(shot(true)).toBe(on);
+  });
+
   it('needs routes', () => {
     expect(Attract.hasRoutes(new Map())).toBe(false);
     expect(Attract.hasRoutes(book)).toBe(true);

@@ -39,6 +39,14 @@ export interface Settings {
   /** How much of each ghost is drawn, as a percentage. */
   ghostOpacity: GhostOpacity;
   /**
+   * Whether the room marks what it is hiding: a wall somebody else can still
+   * dash through, a floor they have not crumbled, a berry still sitting
+   * there for them. On by default, because without it a climber standing on
+   * one of those is standing on nothing - but it is also the one thing here
+   * that draws what your own climb has already dealt with, so it can go.
+   */
+  roomHints: boolean;
+  /**
    * Whether the race behind the title screen plays. On unless turned off:
    * it is the page's centrepiece, and the system's reduced-motion signal is
    * too often just "desktop animations off" to stop it on its own.
@@ -49,7 +57,14 @@ export interface Settings {
 /** The preferences a player can change in the settings menu. */
 export type Preferences = Pick<
   Settings,
-  'muted' | 'volume' | 'showGhosts' | 'showNames' | 'dashEffects' | 'ghostOpacity' | 'titleRace'
+  | 'muted'
+  | 'volume'
+  | 'showGhosts'
+  | 'showNames'
+  | 'dashEffects'
+  | 'ghostOpacity'
+  | 'roomHints'
+  | 'titleRace'
 >;
 
 export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
@@ -59,6 +74,7 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
   showNames: true,
   dashEffects: true,
   ghostOpacity: 100,
+  roomHints: true,
   titleRace: true,
 };
 
@@ -97,6 +113,7 @@ export function loadSettings(): Settings {
     showNames: bool(s.showNames, d.showNames),
     dashEffects: bool(s.dashEffects, d.dashEffects),
     ghostOpacity: GHOST_OPACITIES.find((o) => o === s.ghostOpacity) ?? d.ghostOpacity,
+    roomHints: bool(s.roomHints, d.roomHints),
     titleRace: bool(s.titleRace, d.titleRace),
   };
 }

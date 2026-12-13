@@ -230,6 +230,8 @@ export class Attract {
   private readonly ghosts: Ghost[];
   /** Set by `holdStill`: the race stays on one frame. */
   private still = false;
+  /** Set by `showHints`: whether the room marks what it is hiding. */
+  private hints = true;
   private readonly levels: number[];
   private summitTicks = 0;
   private readonly random: () => number;
@@ -280,6 +282,14 @@ export class Attract {
    * its first, which is an empty room with everyone still on their way in,
    * but a moment a little way into a room with you and others in it.
    */
+  /**
+   * Whether the race marks what a room is hiding, as the game does. Off, the
+   * title screen shows the climb and nothing drawn over it.
+   */
+  showHints(on: boolean): void {
+    this.hints = on;
+  }
+
   holdStill(still: boolean): void {
     if (still && !this.still) {
       for (let i = 0; i < MAX_PREROLL && !this.picture(); i++) this.tick();
@@ -366,7 +376,9 @@ export class Attract {
     drawGhosts(g, this.ghosts, world.levelIndex(), {
       showName: false,
       blocked: (x, y, w, h) => world.blockedAt(x, y, w, h),
-      hidden: (x, y, w, h) => world.hiddenAt(x, y, w, h),
+      ...(this.hints
+        ? { hidden: (x: number, y: number, w: number, h: number) => world.hiddenAt(x, y, w, h) }
+        : {}),
     });
   }
 

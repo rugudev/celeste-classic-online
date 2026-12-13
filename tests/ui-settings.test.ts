@@ -80,6 +80,7 @@ describe('preferences', () => {
       showNames: false,
       dashEffects: false,
       ghostOpacity: 50,
+      roomHints: false,
       titleRace: false,
     });
     expect(loadSettings()).toMatchObject({
@@ -89,6 +90,7 @@ describe('preferences', () => {
       showNames: false,
       dashEffects: false,
       ghostOpacity: 50,
+      roomHints: false,
       titleRace: false,
     });
   });
@@ -100,6 +102,7 @@ describe('preferences', () => {
     expect(settings.volume).toBe(1);
     expect(settings.showGhosts).toBe(true);
     expect(settings.ghostOpacity).toBe(100);
+    expect(settings.roomHints).toBe(true);
     expect(settings.titleRace).toBe(true);
   });
 
@@ -112,6 +115,7 @@ describe('preferences', () => {
         showNames: 0,
         dashEffects: null,
         ghostOpacity: 33,
+        roomHints: 1,
         titleRace: 'no',
       }),
     );
@@ -121,6 +125,7 @@ describe('preferences', () => {
     expect(settings.showNames).toBe(true);
     expect(settings.dashEffects).toBe(true);
     expect(settings.ghostOpacity).toBe(100);
+    expect(settings.roomHints).toBe(true);
     expect(settings.titleRace).toBe(true);
 
     store.write(KEY, JSON.stringify({ volume: -1 }));

@@ -68,6 +68,7 @@ export class SettingsMenu {
   private readonly names: Segmented<boolean>;
   private readonly dashes: Segmented<boolean>;
   private readonly opacity: Segmented<GhostOpacity>;
+  private readonly hints: Segmented<boolean>;
   private readonly race: Segmented<boolean>;
 
   private opened = false;
@@ -97,6 +98,8 @@ export class SettingsMenu {
       GHOST_OPACITIES.map((value) => ({ value, text: `${value}%` })),
       (v) => change({ ghostOpacity: v }),
     );
+
+    this.hints = new Segmented('room hints', showHide, (v) => change({ roomHints: v }));
 
     this.race = new Segmented(
       'title screen race',
@@ -140,6 +143,7 @@ export class SettingsMenu {
       row('names', this.names.root),
       row('dashes', this.dashes.root),
       row('opacity', this.opacity.root),
+      row('hints', this.hints.root),
       this.playersHint,
       el('div', 'rule', 'title screen'),
       row('race', this.race.root),
@@ -199,9 +203,11 @@ export class SettingsMenu {
     this.names.set(prefs.showNames);
     this.dashes.set(prefs.dashEffects);
     this.opacity.set(prefs.ghostOpacity);
+    this.hints.set(prefs.roomHints);
     this.race.set(prefs.titleRace);
-    // Nothing to tune about players who are not being drawn.
-    for (const control of [this.names, this.dashes, this.opacity]) {
+    // Nothing to tune about players who are not being drawn - and nothing to
+    // explain about them either, which is what the hints are for.
+    for (const control of [this.names, this.dashes, this.opacity, this.hints]) {
       control.setDisabled(!prefs.showGhosts);
     }
   }

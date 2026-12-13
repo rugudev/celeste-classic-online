@@ -163,6 +163,7 @@ async function boot(): Promise<void> {
   let recorder = recordList.length > 0 ? new RouteRecorder(cartMap, recordList) : null;
   // It plays unless turned off in the settings menu.
   attract?.holdStill(!settings.titleRace);
+  attract?.showHints(settings.roomHints);
   let session: Session | null = null;
   let transport: Transport | null = null;
   let sessionUnsubs: Unsubscribe[] = [];
@@ -416,6 +417,7 @@ async function boot(): Promise<void> {
     }
     if (patch.volume !== undefined) audio.setVolume(settings.volume);
     if (patch.titleRace !== undefined) attract?.holdStill(!settings.titleRace);
+    if (patch.roomHints !== undefined) attract?.showHints(settings.roomHints);
     saveSettings(settings);
     menu.sync(settings);
   }
@@ -665,7 +667,11 @@ async function boot(): Promise<void> {
           showName: settings.showNames,
           dashEffects: settings.dashEffects,
           blocked: (x, y, w, h) => world.blockedAt(x, y, w, h),
-          hidden: (x, y, w, h) => world.hiddenAt(x, y, w, h),
+          // Left out rather than switched off inside: with no `hidden` the
+          // room is never asked what it is hiding in the first place.
+          ...(settings.roomHints
+            ? { hidden: (x: number, y: number, w: number, h: number) => world.hiddenAt(x, y, w, h) }
+            : {}),
         });
       }
       gfx.present(ctx);
