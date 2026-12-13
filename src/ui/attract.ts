@@ -365,7 +365,7 @@ export class Attract {
     g.pal();
     drawGhosts(g, this.ghosts, world.levelIndex(), {
       showName: false,
-      blocked: (x, y) => world.climberBlockedAt(x, y),
+      blocked: (x, y, w, h) => world.blockedAt(x, y, w, h),
     });
   }
 

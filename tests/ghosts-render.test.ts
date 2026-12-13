@@ -1,7 +1,16 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { DITHER_HALF, Gfx, SCREEN_W, type GfxAssets } from '../src/engine/gfx.ts';
+import {
+  DITHER_HALF,
+  DITHER_QUARTER,
+  DITHER_THREE_EIGHTHS,
+  DITHER_THREE_QUARTERS,
+  Gfx,
+  SCREEN_W,
+  type GfxAssets,
+} from '../src/engine/gfx.ts';
 import type { GhostState } from '../src/ghosts/interp.ts';
 import {
+  blockedDither,
   clearGhostDash,
   COOL_FRAMES,
   createGhost,
@@ -95,6 +104,25 @@ describe('the dither stencil', () => {
     gfx.rectfill(0, 0, 3, 3, 7);
     expect(at(1, 0)).toBe(7);
   });
+
+  it('keeps 37.5% of pixels in DITHER_THREE_EIGHTHS without clumping', () => {
+    gfx.dither(DITHER_THREE_EIGHTHS);
+    gfx.rectfill(0, 0, 7, 7, 7);
+    let drawn = 0;
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (at(x, y) === 7) drawn++;
+    expect(drawn).toBe(24); // 6/16 of 64
+  });
+
+  it('restricts writes via mask() and clears on mask() or pal()', () => {
+    gfx.mask((x) => x >= 4);
+    gfx.rectfill(0, 0, 7, 7, 7);
+    expect(at(3, 0)).toBe(0);
+    expect(at(4, 0)).toBe(7);
+
+    gfx.pal();
+    gfx.rectfill(0, 0, 3, 3, 7);
+    expect(at(0, 0)).toBe(7);
+  });
 });
 
 describe('drawGhost', () => {
@@ -142,34 +170,80 @@ describe('drawGhost', () => {
     expect(at(1, 0)).toBe(8);
   });
 
-  it('thins a ghost that is behind something in your world', () => {
+  it('thins a ghost that is behind something in your world to half opacity', () => {
     const ghost = createGhost('a', '', 12);
     ghost.state = state();
     drawGhost(gfx, ghost, { showName: false, blocked: () => true });
 
     let drawn = 0;
     for (let y = 40; y < 48; y++) for (let x = 40; x < 48; x++) if (at(x, y) !== 0) drawn++;
-    // Some of it survives, so it still reads as somebody - but not the solid
-    // 64 pixels an unobstructed ghost gets.
-    expect(drawn).toBeGreaterThan(0);
-    expect(drawn).toBeLessThan(64);
+    // Half of the 64 solid pixels survive: enough to read Madeline clearly.
+    expect(drawn).toBe(32);
+
+    // Mask and stencil are left clean for whatever draws next.
+    gfx.cls(0);
+    gfx.spr(1, 0, 0);
+    expect(at(0, 0)).toBe(8);
+    expect(at(1, 0)).toBe(8);
   });
 
-  it('asks about the sprite position it is drawing at', () => {
+  it('splits a ghost per pixel across a terrain boundary', () => {
+    const ghost = createGhost('a', '', 12);
+    ghost.state = state({ x: 40, y: 40 });
+    resetGhostHair(ghost);
+    // Wall covers x < 44; right half (44..47) is in open air.
+    const wallLeft = (x: number, _y: number, _w: number, _h: number): boolean => x < 44;
+    drawGhost(gfx, ghost, { showName: false, blocked: wallLeft });
+
+    let inside = 0;
+    let outside = 0;
+    for (let y = 40; y < 48; y++) {
+      for (let x = 40; x < 44; x++) if (at(x, y) !== 0) inside++;
+      for (let x = 44; x < 48; x++) if (at(x, y) !== 0) outside++;
+    }
+    expect(outside).toBe(32); // exposed half stays 100% solid
+    expect(inside).toBe(16); // occluded half thins to 50% dither
+  });
+
+  it('clips hair cleanly at the rock edge without dropping exposed hair', () => {
+    const ghost = createGhost('a', '', 12);
+    ghost.state = state({ x: 40, y: 40 });
+    // Put a hair node clearly outside the body to the left (x=36), behind rock,
+    // and one clearly outside to the right (x=50), in open air.
+    ghost.hair[0] = { x: 36, y: 44, size: 2 };
+    ghost.hair[1] = { x: 50, y: 44, size: 2 };
+    for (let i = 2; i < ghost.hair.length; i++) ghost.hair[i] = { x: 44, y: 44, size: 1 };
+
+    const wallLeft = (x: number, _y: number, _w: number, _h: number): boolean => x < 44;
+    drawGhost(gfx, ghost, { showName: false, blocked: wallLeft });
+
+    expect(at(36, 44)).toBe(0); // hair behind rock is clipped
+    expect(at(50, 44)).toBe(12); // hair in open air stays drawn
+  });
+
+  it('skips per-pixel checks when the ghost does not touch terrain', () => {
     const ghost = createGhost('a', '', 12);
     ghost.state = state({ x: 72, y: 24 });
-    const asked: [number, number][] = [];
+    resetGhostHair(ghost);
+    const asked: [number, number, number, number][] = [];
     drawGhost(gfx, ghost, {
       showName: false,
-      blocked: (x, y) => {
-        asked.push([x, y]);
+      blocked: (x, y, w, h) => {
+        asked.push([x, y, w, h]);
         return false;
       },
     });
-    expect(asked).toEqual([[72, 24]]);
+    expect(asked.length).toBeGreaterThan(0);
+    // Broad-phase only: no 1x1 pixel probes needed for an unobstructed ghost.
+    expect(asked.every(([, , w, h]) => w > 1 || h > 1)).toBe(true);
   });
 
-  it('thins further when the viewer has already faded their ghosts', () => {
+  it('steps occluded dither cleanly across viewer opacities without vanishing', () => {
+    expect(blockedDither(0)).toBe(DITHER_HALF);
+    expect(blockedDither(DITHER_THREE_QUARTERS)).toBe(DITHER_HALF);
+    expect(blockedDither(DITHER_HALF)).toBe(DITHER_THREE_EIGHTHS);
+    expect(blockedDither(DITHER_QUARTER)).toBe(DITHER_QUARTER);
+
     const count = (opts: Parameters<typeof drawGhost>[2]): number => {
       gfx.cls(0);
       const ghost = createGhost('a', '', 12);
@@ -181,9 +255,9 @@ describe('drawGhost', () => {
     };
     const faded = count({ showName: false, dither: DITHER_HALF });
     const both = count({ showName: false, dither: DITHER_HALF, blocked: () => true });
-    // Stencils mask out pixels, so combining them can only ever take more.
+    expect(both).toBe(24);
     expect(both).toBeLessThan(faded);
-    expect(both).toBeGreaterThan(0);
+    expect(count({ showName: false, dither: DITHER_QUARTER, blocked: () => true })).toBe(16);
   });
 
   it('drops the hair and the dash spray while behind something', () => {

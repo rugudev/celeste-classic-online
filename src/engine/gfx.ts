@@ -33,6 +33,8 @@ export const DITHER_HALF = 0x5a5a;
  * Each row of the 4x4 skips a different column, so neither reads as stripes.
  */
 export const DITHER_THREE_QUARTERS = 0x8241;
+/** Six in sixteen (37.5%): isolated pixels with no stripes, between half and a quarter. */
+export const DITHER_THREE_EIGHTHS = 0x5bda;
 export const DITHER_QUARTER = 0x7dbe;
 
 export const SCREEN_W = 128;
@@ -68,6 +70,8 @@ export class Gfx {
   private camY = 0;
   /** 4x4 screen-space stencil; a set bit skips that pixel. 0 draws all. */
   private ditherMask = 0;
+  /** Optional per-pixel write filter in world coordinates; null draws all. */
+  private pixelMask: ((x: number, y: number) => boolean) | null = null;
 
   private surface: { imageData: ImageData; pixels: Uint32Array } | null = null;
 
@@ -85,6 +89,7 @@ export class Gfx {
     }
     this.palt();
     this.ditherMask = 0;
+    this.pixelMask = null;
   }
 
   /**
@@ -98,6 +103,15 @@ export class Gfx {
    */
   dither(mask = 0): void {
     this.ditherMask = mask & 0xffff;
+  }
+
+  /**
+   * Restricts pixel writes to coordinates where `predicate(x, y)` returns true.
+   * Call with no argument (or `pal()`) to clear. Used to split a sprite across
+   * a terrain edge without duplicating sprite or circle rasterisation.
+   */
+  mask(predicate?: (x: number, y: number) => boolean): void {
+    this.pixelMask = predicate ?? null;
   }
 
   /**
@@ -139,6 +153,7 @@ export class Gfx {
     if (this.ditherMask !== 0 && ((this.ditherMask >> (((sy & 3) << 2) | (sx & 3))) & 1) !== 0) {
       return;
     }
+    if (this.pixelMask !== null && !this.pixelMask(x, y)) return;
     this.screen[sy * SCREEN_W + sx] = this.drawPal[colour & 0xf];
   }
 

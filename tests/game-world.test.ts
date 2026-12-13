@@ -251,21 +251,27 @@ describe('blockedAt', () => {
   it('says nothing is in the way where a climber can actually stand', () => {
     const w = roomWithFakeWall();
     // Mid-air, well clear of the fake wall and of the ground.
-    expect(w.climberBlockedAt(64, 16)).toBe(false);
+    expect(w.blockedAt(65, 19, 6, 5)).toBe(false);
   });
 
-  it('catches a climber standing inside a fake wall', () => {
+  it('catches a box and single pixels inside a fake wall', () => {
     const w = roomWithFakeWall();
+    // One tick sets FakeWall's hitbox from the initial 8x8 to its real 16x16.
+    w.update(new TestInput());
     const wall = w.objects.find((o) => o instanceof FakeWall);
     expect(wall).toBeDefined();
-    expect(w.climberBlockedAt(12, 36)).toBe(true);
+    expect(w.blockedAt(13, 39, 6, 5)).toBe(true);
+    // Exact 1x1 pixel edge of the 16x16 fake wall at (8, 32)..(23, 47).
+    expect(w.blockedAt(23, 38, 1, 1)).toBe(true);
+    expect(w.blockedAt(24, 38, 1, 1)).toBe(false);
   });
 
   it('stops catching them once the wall is gone from this world too', () => {
     const w = roomWithFakeWall();
     const wall = w.objects.find((o) => o instanceof FakeWall);
     if (wall) w.destroyObject(wall);
-    expect(w.climberBlockedAt(12, 36)).toBe(false);
+    expect(w.blockedAt(13, 39, 6, 5)).toBe(false);
+    expect(w.blockedAt(23, 38, 1, 1)).toBe(false);
   });
 
   it('catches a crumbling floor that is still there, and not one that has gone', () => {
@@ -275,13 +281,13 @@ describe('blockedAt', () => {
     expect(floor).toBeDefined();
     if (!floor) return;
 
-    expect(w.climberBlockedAt(floor.x - 1, floor.y - 3)).toBe(true);
+    expect(w.blockedAt(floor.x, floor.y, 6, 5)).toBe(true);
 
     // State 2 is the stretch where it has dropped and is waiting to come
     // back; `collideable` going false is what takes it out of `is_solid`.
     (floor as FallFloor).state = 2;
     floor.collideable = false;
-    expect(w.climberBlockedAt(floor.x - 1, floor.y - 3)).toBe(false);
+    expect(w.blockedAt(floor.x, floor.y, 6, 5)).toBe(false);
   });
 
   it('does not count a moving platform, which is one-way and stood on', () => {
@@ -296,7 +302,7 @@ describe('blockedAt', () => {
     let clear: { x: number; y: number } | null = null;
     for (let y = 8; y < 112 && !clear; y += 8) {
       for (let x = 8; x < 112; x += 8) {
-        if (!w.climberBlockedAt(x, y)) {
+        if (!w.blockedAt(x + 1, y + 3, 6, 5)) {
           clear = { x, y };
           break;
         }
@@ -307,6 +313,6 @@ describe('blockedAt', () => {
 
     platform.x = clear.x;
     platform.y = clear.y + 8;
-    expect(w.climberBlockedAt(clear.x, clear.y)).toBe(false);
+    expect(w.blockedAt(clear.x + 1, clear.y + 3, 6, 5)).toBe(false);
   });
 });

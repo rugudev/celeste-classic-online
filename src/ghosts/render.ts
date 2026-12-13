@@ -22,7 +22,13 @@
  * lets a player fade ghosts, hide their names, or turn the dash effects off.
  */
 
-import { DITHER_HALF, DITHER_QUARTER, DITHER_THREE_QUARTERS, type Gfx } from '../engine/gfx.ts';
+import {
+  DITHER_HALF,
+  DITHER_QUARTER,
+  DITHER_THREE_EIGHTHS,
+  DITHER_THREE_QUARTERS,
+  type Gfx,
+} from '../engine/gfx.ts';
 import { textWidth } from '../engine/font.ts';
 import { flr, Rng, sgn } from '../engine/p8math.ts';
 import { createHair, updateHair, type HairNode } from '../game/hair.ts';
@@ -369,27 +375,39 @@ export interface GhostDrawOptions {
    */
   dashEffects?: boolean;
   /**
-   * Whether a ghost at this sprite position is inside something in *your*
-   * world: a fake wall they have opened and you have not, a floor they
-   * crumbled that you are still standing on.
+   * Whether a box `(x, y, w, h)` sits inside something solid in *your* world:
+   * a fake wall a peer has opened and you have not, or a floor they crumbled
+   * that you are still standing on.
    *
    * Everyone simulates their own room, so a peer can be somewhere your
    * terrain says nobody can be. Painting the usual solid body over the rock
-   * reads as a drawing fault; thinning it to a sparse stencil reads as
-   * somebody behind it (issue #13). Left out, nothing is tested and ghosts
-   * draw as they always have.
+   * reads as a drawing fault; splitting the sprite per pixel so only the
+   * covered pixels thin out (and hair clips cleanly at the rock edge) reads
+   * as somebody behind it without a whole-body pop (issue #13). Left out,
+   * nothing is tested and ghosts draw as they always have.
    */
-  blocked?: (x: number, y: number) => boolean;
+  blocked?: (x: number, y: number, w: number, h: number) => boolean;
 }
 
 /**
- * How much of a ghost is left once it is behind something.
+ * How much of a ghost is left on pixels behind solid terrain.
  *
- * Sparse enough to read as "not in front of this", on top of whatever the
- * viewer's own ghost opacity already takes out - stencils are masks of the
- * pixels to skip, so combining them can only thin the ghost further.
+ * Half opacity (50% checkerboard) keeps Madeline's silhouette and eyes
+ * readable over textured stone, whereas a quarter leaves too few dots on an
+ * 8x8 sprite.
  */
-export const DITHER_BLOCKED = DITHER_QUARTER;
+export const DITHER_BLOCKED = DITHER_HALF;
+
+/**
+ * Stencil for occluded pixels, stepped down cleanly from the viewer's own
+ * ghost opacity instead of bitwise-OR stacking it down to near-invisibility.
+ */
+export function blockedDither(dither: number): number {
+  if (dither === 0 || dither === DITHER_THREE_QUARTERS) return DITHER_BLOCKED;
+  if (dither === DITHER_HALF) return DITHER_THREE_EIGHTHS;
+  if (dither === DITHER_QUARTER) return DITHER_QUARTER;
+  return dither | DITHER_BLOCKED;
+}
 
 /** The cart's smoke, drawn under the ghost and in its own colours. */
 function drawPuffs(g: Gfx, ghost: Ghost, dither: number): void {
@@ -433,25 +451,71 @@ export function drawGhost(g: Gfx, ghost: Ghost, options: GhostDrawOptions = {}):
   if (!s || s.dead) return;
 
   const { dither = 0, showName = true, dashEffects = true, blocked } = options;
-  const hidden = blocked?.(s.x, s.y) ?? false;
-  // Behind something: the dash effects would be spray over solid rock, and
-  // hair trailing out of a wall is worse than no hair at all.
-  const bodyDither = hidden ? dither | DITHER_BLOCKED : dither;
+  const x0 = flr(s.x);
+  const y0 = flr(s.y);
+  // The cart's own 6x5 player hitbox: if the body itself is inside terrain,
+  // drop dash smoke, crescent and hair flash so effects aren't sprayed on rock.
+  const bodyHidden = blocked ? blocked(x0 + 1, y0 + 3, 6, 5) : false;
 
-  if (dashEffects && !hidden) {
+  if (dashEffects && !bodyHidden) {
     drawPuffs(g, ghost, dither);
     drawDashCrescent(g, ghost, dither);
   }
 
-  g.dither(bodyDither);
+  // Broad-phase check: unobstructed ghosts skip per-pixel masking entirely.
+  let anyBlocked = false;
+  if (blocked) {
+    if (bodyHidden || blocked(x0, y0, 8, 8)) {
+      anyBlocked = true;
+    } else {
+      let minX = x0;
+      let minY = y0;
+      let maxX = x0 + 8;
+      let maxY = y0 + 8;
+      for (const h of ghost.hair) {
+        const r = flr(h.size);
+        const hx = flr(h.x);
+        const hy = flr(h.y);
+        if (hx - r < minX) minX = hx - r;
+        if (hy - r < minY) minY = hy - r;
+        if (hx + r + 1 > maxX) maxX = hx + r + 1;
+        if (hy + r + 1 > maxY) maxY = hy + r + 1;
+      }
+      anyBlocked = blocked(minX, minY, maxX - minX, maxY - minY);
+    }
+  }
+
   // Colour 8 carries the hair in both the trailing blobs and the sprite's
   // own pixels, so one swap tints the whole ghost's hair at once - which is
   // why stepping it toward white is the loudest thing a dash can do here.
-  g.pal(8, dashEffects && !hidden ? heatedColour(ghost.colour, ghost.heat) : ghost.colour);
-  if (!hidden) for (const h of ghost.hair) g.circfill(h.x, h.y, h.size, 8);
-  g.spr(s.spr, s.x, s.y, 1, 1, s.flipX, false);
-  g.pal(8, 8);
-  g.dither();
+  const hairColour =
+    dashEffects && !bodyHidden ? heatedColour(ghost.colour, ghost.heat) : ghost.colour;
+
+  if (!anyBlocked || !blocked) {
+    g.dither(dither);
+    g.pal(8, hairColour);
+    for (const h of ghost.hair) g.circfill(h.x, h.y, h.size, 8);
+    g.spr(s.spr, s.x, s.y, 1, 1, s.flipX, false);
+    g.pal(8, 8);
+    g.dither();
+  } else {
+    // Exposed pixels: normal hair and body at the viewer's ghost opacity.
+    g.mask((px, py) => !blocked(px, py, 1, 1));
+    g.dither(dither);
+    g.pal(8, hairColour);
+    for (const h of ghost.hair) g.circfill(h.x, h.y, h.size, 8);
+    g.spr(s.spr, s.x, s.y, 1, 1, s.flipX, false);
+
+    // Occluded pixels: body only (no hair trailing into stone), thinned smoothly.
+    g.mask((px, py) => blocked(px, py, 1, 1));
+    g.dither(blockedDither(dither));
+    g.pal(8, ghost.colour);
+    g.spr(s.spr, s.x, s.y, 1, 1, s.flipX, false);
+
+    g.mask();
+    g.pal(8, 8);
+    g.dither();
+  }
 
   if (showName && ghost.name.length > 0) {
     // Name tags stay solid: a dithered 3x5 glyph is unreadable.

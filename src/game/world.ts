@@ -300,16 +300,6 @@ export class World {
   }
 
   /**
-   * `blockedAt` for a climber drawn at a sprite origin.
-   *
-   * The box is the cart's own player hitbox, so a ghost counts as behind
-   * something exactly when a player standing there would be inside it.
-   */
-  climberBlockedAt(x: number, y: number): boolean {
-    return this.blockedAt(x + 1, y + 3, 6, 5);
-  }
-
-  /**
    * Brings this world's platforms up to a shared number of steps.
    *
    * Not from the cart. Several worlds are drawn together - the title race's
