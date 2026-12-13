@@ -89,6 +89,14 @@ export class World {
   flashBg = false;
   musicTimer = 0;
   frames = 0;
+  /**
+   * Platform integration steps taken since this room loaded.
+   *
+   * Not from the cart. Freeze frames skip `step`, so this counts fewer ticks
+   * than the room has been open for - which is exactly the difference
+   * `syncPlatforms` exists to close.
+   */
+  platformTicks = 0;
   seconds = 0;
   minutes = 0;
   deaths = 0;
@@ -229,6 +237,7 @@ export class World {
   loadRoom(x: number, y: number): void {
     this.hasDashed = false;
     this.hasKey = false;
+    this.platformTicks = 0;
 
     for (const obj of [...this.objects]) this.destroyObject(obj);
 
@@ -253,6 +262,42 @@ export class World {
 
     if (!this.isTitle() && this.roomTitleType !== null) {
       this.initObject(this.roomTitleType, 0, 0);
+    }
+  }
+
+  /**
+   * Brings this world's platforms up to a shared number of steps.
+   *
+   * Not from the cart. Several worlds are drawn together - the title race's
+   * racers, a room full of peers - and each one stops its platforms on its own
+   * dash freezes, so they drift apart however identically they started. Giving
+   * them all one clock to catch up to keeps them in phase. Issue #8.
+   *
+   * A world lags the clock when it has frozen, and leads it when it reached
+   * the room first. Catching up replays the steps; leading starts the room
+   * over and replays them, because the wrap is not a whole number of ticks
+   * and so running forwards never comes back round to the same place.
+   */
+  syncPlatforms(target: number): void {
+    const type = this.platformType;
+    if (type === null || this.platformTicks === target) return;
+    // Cast: only Platform is ever registered as the platform type, and these
+    // two are ours rather than part of the object interface.
+    const platforms = this.objects.filter((o) => o instanceof type) as (GameObject & {
+      rewind(): void;
+      catchUp(): void;
+    })[];
+    if (platforms.length === 0) {
+      this.platformTicks = target;
+      return;
+    }
+    if (this.platformTicks > target) {
+      for (const p of platforms) p.rewind();
+      this.platformTicks = 0;
+    }
+    while (this.platformTicks < target) {
+      for (const p of platforms) p.catchUp();
+      this.platformTicks += 1;
     }
   }
 
@@ -437,6 +482,8 @@ export class World {
         this.loadRoom(this.room.x, this.room.y);
       }
     }
+
+    this.platformTicks += 1;
 
     // Move then update, per object, in one pass - so a speed set this frame
     // lands next frame, and later objects see earlier ones already moved.

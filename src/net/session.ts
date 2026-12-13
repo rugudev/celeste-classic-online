@@ -7,6 +7,7 @@
  */
 
 import { TICK_MS } from '../engine/loop.ts';
+import { PLATFORM_CYCLE } from '../game/objects/platform.ts';
 import type { World } from '../game/world.ts';
 import { SnapshotBuffer } from '../ghosts/interp.ts';
 import {
@@ -29,6 +30,7 @@ import {
 import { ClockSync } from './clock.ts';
 import {
   PROTOCOL_VERSION,
+  type Epoch,
   sanitiseName,
   versionMismatchReason,
   type PlayerInfo,
@@ -129,6 +131,8 @@ export class Session {
   private self: PlayerInfo;
 
   private hostId: PeerId | null = null;
+  /** The host's clock when the room opened; see `Epoch`. Null until known. */
+  private epoch: Epoch | null = null;
   private readonly players = new Map<PeerId, PlayerInfo>();
   private readonly peers = new Map<PeerId, PeerState>();
 
@@ -169,7 +173,10 @@ export class Session {
 
     this.self = { ...this.self, id: this.transport.selfId };
     this.players.set(this.self.id, this.self);
-    if (this.isHost) this.hostId = this.self.id;
+    if (this.isHost) {
+      this.hostId = this.self.id;
+      this.epoch = this.now();
+    }
 
     this.unsubscribes = [
       this.transport.onMessage((msg, from) => this.handle(msg, from)),
@@ -202,6 +209,7 @@ export class Session {
     if (this.pingTimer !== null) clearInterval(this.pingTimer);
     this.pingTimer = null;
     this.hostId = null;
+    this.epoch = null;
     this.hasJoined = false;
     this.wasRefused = false;
     this.players.clear();
@@ -338,12 +346,36 @@ export class Session {
     });
   }
 
+  /**
+   * Where the room's moving platforms should be, as a count of steps.
+   *
+   * Everyone in a room runs their own `World`, and a platform's position is a
+   * function of how many times that world has stepped - so two peers who
+   * entered a room at different moments, or dashed a different number of
+   * times, draw the same platform in different places (issue #8). Counting
+   * from the host's epoch instead gives one answer everyone can derive
+   * locally, with nothing sent per frame.
+   *
+   * Null until there is an epoch and an offset to read it with: syncing to a
+   * guessed offset and then correcting it would show up as a platform jumping.
+   */
+  platformPhase(now: number = this.now()): number | null {
+    const host = this.hostId;
+    if (host === null || this.epoch === null) return null;
+    const isSelf = host === this.self.id;
+    if (!isSelf && this.clock.sampleCount(host) === 0) return null;
+    const hostNow = isSelf ? now : this.clock.toPeerTime(host, now);
+    const ticks = Math.floor((hostNow - this.epoch) / TICK_MS);
+    return ((ticks % PLATFORM_CYCLE) + PLATFORM_CYCLE) % PLATFORM_CYCLE;
+  }
+
   private broadcastLobby(): void {
     if (!this.isHost || this.hostId === null) return;
     this.transport.send(ALL, {
       t: 'lobby',
       hostId: this.hostId,
       players: [...this.players.values()],
+      epoch: this.epoch ?? this.now(),
     });
   }
 
@@ -401,6 +433,7 @@ export class Session {
           t: 'welcome',
           hostId: this.hostId ?? this.self.id,
           players: [...this.players.values()],
+          epoch: this.epoch ?? this.now(),
         });
         this.broadcastLobby();
         this.rosterChanged.emit();
@@ -411,6 +444,7 @@ export class Session {
       case 'lobby': {
         if (this.isHost) return; // our own roster is the authority
         this.hostId = msg.hostId;
+        this.epoch = msg.epoch;
         this.applyRoster(msg.players);
         this.rosterChanged.emit();
         this.markJoined();

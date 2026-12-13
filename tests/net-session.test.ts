@@ -6,6 +6,7 @@ import { World } from '../src/game/world.ts';
 import { INTERP_DELAY_MS } from '../src/ghosts/interp.ts';
 import { BroadcastTransport } from '../src/net/broadcast.ts';
 import { connectedPair, MemoryNetwork, MemoryTransport } from '../src/net/memory.ts';
+import { PLATFORM_CYCLE } from '../src/game/objects/platform.ts';
 import { PROTOCOL_VERSION } from '../src/net/protocol.ts';
 import { MAX_PLAYERS, PeerTimeline, Session } from '../src/net/session.ts';
 import { ALL, makeRoomCode, type Transport } from '../src/net/transport.ts';
@@ -36,6 +37,103 @@ describe('Session', () => {
       await transport.leave();
     });
   }
+
+  describe('platformPhase', () => {
+    it('counts from the moment the host opened the room', async () => {
+      const [hostT] = await connectedPair();
+      let clock = 1000;
+      const host = new Session({
+        transport: hostT,
+        name: 'host',
+        colour: 0,
+        isHost: true,
+        now: () => clock,
+      });
+      track(host, hostT);
+      host.start();
+
+      expect(host.platformPhase()).toBe(0);
+      clock = 1000 + 10 * TICK_MS;
+      expect(host.platformPhase()).toBe(10);
+    });
+
+    it('stays inside one cycle, so catching up never runs away', async () => {
+      const [hostT] = await connectedPair();
+      let clock = 0;
+      const host = new Session({
+        transport: hostT,
+        name: 'host',
+        colour: 0,
+        isHost: true,
+        now: () => clock,
+      });
+      track(host, hostT);
+      host.start();
+
+      clock = (PLATFORM_CYCLE * 3 + 7) * TICK_MS;
+      expect(host.platformPhase()).toBe(7);
+    });
+
+    it('has no answer with nobody to get an epoch from', async () => {
+      const network = new MemoryNetwork();
+      const aloneT = new MemoryTransport(network);
+      await aloneT.join('room');
+      const alone = new Session({
+        transport: aloneT,
+        name: 'guest',
+        colour: 1,
+        isHost: false,
+        now: () => 1000,
+      });
+      track(alone, aloneT);
+      alone.start();
+      await settle();
+
+      // Better no platforms shared than platforms placed by guesswork.
+      expect(alone.platformPhase()).toBeNull();
+    });
+
+    it('agrees with the host from a joiner whose own clock is well off', async () => {
+      const network = new MemoryNetwork();
+      const hostT = new MemoryTransport(network);
+      const joinT = new MemoryTransport(network);
+      await hostT.join('room');
+
+      let hostTime = 1000;
+      const host = new Session({
+        transport: hostT,
+        name: 'host',
+        colour: 0,
+        isHost: true,
+        now: () => hostTime,
+      });
+      // The joiner's clock is five seconds off, which is what the offsets the
+      // ghosts already use are there to absorb.
+      const skew = 5000;
+      const joiner = new Session({
+        transport: joinT,
+        name: 'guest',
+        colour: 2,
+        isHost: false,
+        now: () => hostTime + skew,
+      });
+      track(host, hostT);
+      track(joiner, joinT);
+      host.start();
+
+      await joinT.join('room');
+      joiner.start();
+      await settle();
+
+      host.sample(hostTime);
+      joiner.sample(hostTime + skew);
+      await settle();
+
+      hostTime = 1000 + 40 * TICK_MS;
+      expect(host.platformPhase()).toBe(40);
+      expect(joiner.platformPhase()).toBe(40);
+    });
+  });
 
   it('exchanges live snapshots between two sessions so each sees the other ghost move', async () => {
     const [hostT, joinT] = await connectedPair();

@@ -7,6 +7,27 @@ import type { Gfx } from '../../engine/gfx.ts';
 import { GameObject } from '../object.ts';
 import { Player } from './player.ts';
 
+/**
+ * Ticks in a platform's settled cycle, once it has wrapped at least once.
+ *
+ * Not from the cart. A platform crosses 145 px at 0.65 px a tick, and neither
+ * that crossing nor the sub-pixel `rem` pattern divides the other, so the
+ * position only comes back round when both do: 13 crossings, 2900 ticks, 96.7
+ * seconds.
+ *
+ * This exists to bound a catch-up. A clock counting from the moment a room
+ * opened runs away without limit, so it is reduced by this first; every peer
+ * reduces the same number the same way, which is all that agreeing on a
+ * position needs. It is not the period of the whole trajectory: a platform's
+ * first leg out of where the room put it is shorter than the ones after it
+ * (the wrap snaps to 128 rather than carrying the remainder over), so the
+ * reduction steps the platform one pixel each time the count comes round. That
+ * happens on every peer at the same instant, which is why it is affordable.
+ *
+ * Measured, not derived, in tests/game-platform.test.ts.
+ */
+export const PLATFORM_CYCLE = 2900;
+
 // port of: platform
 export class Platform extends GameObject {
   /** Drawn behind the main terrain layer, with big_chest. */
@@ -14,6 +35,8 @@ export class Platform extends GameObject {
 
   dir = 0;
   last = 0;
+  /** Where this platform started the room. Not from the cart; see `rewind`. */
+  spawnX = 0;
 
   // port of: platform.init
   override init(): void {
@@ -21,6 +44,7 @@ export class Platform extends GameObject {
     this.solids = false;
     this.hitbox.w = 16;
     this.last = this.x;
+    this.spawnX = this.x;
   }
 
   // port of: platform.update
@@ -34,6 +58,47 @@ export class Platform extends GameObject {
       // start=1 here, so the rider gets one fewer step than a normal move.
       if (hit !== null) hit.moveX(this.x - this.last, 1);
     }
+    this.last = this.x;
+  }
+
+  /**
+   * One step of the platform's own motion, with nobody carried along.
+   *
+   * Not from the cart. The title race and multiplayer draw several `World`s
+   * together, and each one pauses on its own dash freezes, so a platform that
+   * only ever integrates local ticks drifts out of phase with the platform on
+   * screen - issue #8. Replaying the same arithmetic lets a world that has
+   * fallen behind a shared clock catch up to exactly the position an unfrozen
+   * world would have reached, rather than to a position computed a second way.
+   *
+   * The rider is deliberately left behind: a frozen player does not move, so
+   * catching up slips them a pixel or so across the platform under them.
+   */
+  /**
+   * Back to where this platform started the room, ready to be stepped forward.
+   *
+   * Not from the cart. A world can be *ahead* of the shared clock as well as
+   * behind it - a title-race racer reaches a room before the climber the
+   * screen follows does - and the wrap is not a whole number of ticks, so
+   * running forwards never comes back round to the same place. Starting over
+   * and replaying the steps does, exactly.
+   */
+  rewind(): void {
+    this.x = this.spawnX;
+    this.rem.x = 0;
+    this.spd.x = 0;
+    this.last = this.spawnX;
+  }
+
+  catchUp(): void {
+    // The same order as a real tick: `step` moves by the speed the *previous*
+    // update set, then calls update. So a platform that has just loaded stands
+    // still for one tick, because `init` leaves `spd.x` at zero - and a
+    // catch-up that starts moving straight away ends up a pixel ahead.
+    this.move(this.spd.x, 0);
+    this.spd.x = this.dir * 0.65;
+    if (this.x < -16) this.x = 128;
+    else if (this.x > 128) this.x = -16;
     this.last = this.x;
   }
 

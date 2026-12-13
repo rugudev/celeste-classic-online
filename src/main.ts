@@ -626,6 +626,10 @@ async function boot(): Promise<void> {
           world.update(input);
         }
         session?.tick(world, tickCount);
+        // One clock for the room's moving platforms, so a peer's ghost is not
+        // drawn riding a cloud that sits elsewhere in your world - issue #8.
+        const phase = session?.platformPhase() ?? null;
+        if (phase !== null) world.syncPlatforms(phase);
         tickCount++;
 
         if (soloRun) {

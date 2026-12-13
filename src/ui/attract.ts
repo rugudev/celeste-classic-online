@@ -75,6 +75,13 @@ export class Racer {
   level: number;
   /** Frames into the route through this room. */
   frame = 0;
+  /**
+   * Ticks since this racer entered the room, freeze frames included.
+   *
+   * `world.platformTicks` stops during a dash; this does not. The drawn
+   * racer's room age is the clock every world in the room catches up to.
+   */
+  roomAge = 0;
   /** Rooms cleared since the race began, for keeping the pack together. */
   progress = 0;
   deaths = 0;
@@ -112,6 +119,7 @@ export class Racer {
     this.level = level;
     this.world = roomWorld(this.map, level);
     this.frame = 0;
+    this.roomAge = 0;
     this.dying = 0;
     // A room always starts fresh, so starting it late cannot spoil a route.
     this.wait = wait;
@@ -142,6 +150,7 @@ export class Racer {
    * leaves the room, so the race can decide where they go next.
    */
   tick(): number | null {
+    this.roomAge++;
     if (this.wait > 0) {
       this.wait--;
       this.syncGhost();
@@ -324,6 +333,25 @@ export class Attract {
         racer.progress = this.player.progress;
         racer.enter(this.player.level, false, this.stagger());
       }
+    }
+
+    this.syncRoom();
+  }
+
+  /**
+   * Puts every world in the room on the drawn racer's clock - issue #8.
+   *
+   * The screen shows one world and several racers are drawn into it, so a
+   * platform that is somewhere else in their world shows up as a climber
+   * riding thin air. The drawn racer's room age is the reference because it
+   * is the one the room on screen belongs to: it starts a room at phase zero,
+   * the way the cart does and the way the recorded routes were taken.
+   */
+  private syncRoom(): void {
+    const clock = this.player.roomAge;
+    this.player.world.syncPlatforms(clock);
+    for (const racer of this.racers) {
+      if (racer.level === this.player.level) racer.world.syncPlatforms(clock);
     }
   }
 

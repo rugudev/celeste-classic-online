@@ -13,9 +13,13 @@ import type { PeerId } from './transport.ts';
  * different version are refused with an explanation rather than left to fail
  * in some confusing way later.
  *
- * Version 1: Phase 4. Phase 5 adds the race messages and bumps this.
+ * Version 1: Phase 4.
+ * Version 2: `epoch`, so peers agree where the moving platforms are - the
+ *   room's objects are otherwise a function of each client's own tick count
+ *   and drift apart (issue #8). Phase 5 adds the race messages and bumps this
+ *   again.
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** The longest name we will accept from a peer, in characters. */
 export const MAX_NAME_LENGTH = 10;
@@ -35,11 +39,23 @@ export interface HelloMessage {
   colour: number;
 }
 
+/**
+ * The host's clock when it opened the room, in the host's own time.
+ *
+ * Everything in a room that moves on its own is a function of how long the
+ * room has been open, so peers need one shared answer to that. A joiner turns
+ * it into local time with `ClockSync`, the same offsets the ghosts already
+ * use. It is the host's `performance.now()`, so it only means anything
+ * relative to the host and must be converted, never compared directly.
+ */
+export type Epoch = number;
+
 /** The host accepting a joiner, with the current roster. */
 export interface WelcomeMessage {
   t: 'welcome';
   hostId: PeerId;
   players: PlayerInfo[];
+  epoch: Epoch;
 }
 
 /** The host telling everyone the roster changed. */
@@ -47,6 +63,7 @@ export interface LobbyMessage {
   t: 'lobby';
   hostId: PeerId;
   players: PlayerInfo[];
+  epoch: Epoch;
 }
 
 /** The host turning a joiner away, with a reason fit to show a human. */
