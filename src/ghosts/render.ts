@@ -34,7 +34,7 @@ import {
 import { textWidth } from '../engine/font.ts';
 import { flr, Rng, sgn } from '../engine/p8math.ts';
 import { createHair, updateHair, type HairNode } from '../game/hair.ts';
-import type { Box } from '../game/types.ts';
+import type { HiddenThing } from '../game/types.ts';
 import type { GhostState } from './interp.ts';
 
 /** The crouch sprite, used to guess where a ghost's hair should anchor. */
@@ -404,7 +404,7 @@ export interface GhostDrawOptions {
    * Drawn anonymously: what is marked is "something is here", not what, and
    * not whose (issue #13). Left out, nothing is drawn.
    */
-  hidden?: (x: number, y: number, w: number, h: number) => readonly Box[];
+  hidden?: (x: number, y: number, w: number, h: number) => readonly HiddenThing[];
 }
 
 /**
@@ -415,18 +415,71 @@ export interface GhostDrawOptions {
  * read as something they own or can give you. Light grey carries over both
  * the cart's stone and its snow.
  */
-export const HINT_COLOUR = 7;
+/** How much of a hidden thing's body is drawn. */
+export const DITHER_HINT_BODY = DITHER_QUARTER;
+/** How much of its outline is - firmer than the body, so the shape holds. */
+export const DITHER_HINT_EDGE = DITHER_HALF;
 
 /**
- * Marks out the boxes the viewer's own world is hiding.
+ * Which pixels of a sprite sit on its edge, and what colour they are there.
  *
- * An outline rather than a filled shape: the thing is not there, and drawing
- * it as a body would invite someone to jump at it. The viewer's own ghost
- * fade still applies, so turning ghosts down turns these down with them.
+ * Worked out from the sheet once per sprite and kept, because it cannot
+ * change and the alternative is eight by eight tests every frame for every
+ * hint on screen.
  */
-export function drawHints(g: Gfx, boxes: readonly Box[], dither = 0): void {
-  g.dither(dither);
-  for (const b of boxes) g.rect(b.x, b.y, b.x + b.w - 1, b.y + b.h - 1, HINT_COLOUR);
+const edgeCache = new Map<string, readonly (readonly [number, number, number])[]>();
+
+export function spriteEdge(
+  g: Gfx,
+  spr: number,
+  sw = 1,
+  sh = 1,
+): readonly (readonly [number, number, number])[] {
+  const key = `${spr}:${sw}:${sh}`;
+  const cached = edgeCache.get(key);
+  if (cached) return cached;
+
+  // A sprite `sw` cells wide runs along the sheet, so pixel (x, y) of the
+  // block is pixel (x % 8, y) of the cell `spr + floor(x / 8)`.
+  const at = (x: number, y: number): number => {
+    if (x < 0 || y < 0 || x >= sw * 8 || y >= sh * 8) return 0;
+    return g.sprPixel(spr + flr(x / 8) + flr(y / 8) * 16, x % 8, y % 8);
+  };
+  const edge: (readonly [number, number, number])[] = [];
+  for (let y = 0; y < sh * 8; y++) {
+    for (let x = 0; x < sw * 8; x++) {
+      const colour = at(x, y);
+      if (colour === 0) continue;
+      if (at(x - 1, y) === 0 || at(x + 1, y) === 0 || at(x, y - 1) === 0 || at(x, y + 1) === 0) {
+        edge.push([x, y, colour]);
+      }
+    }
+  }
+  edgeCache.set(key, edge);
+  return edge;
+}
+
+/**
+ * Draws the things the viewer's own world is hiding.
+ *
+ * The thing itself, in its own sprite and its own colours, so you can tell a
+ * crumbling floor from a balloon - and neither part of it solid, so it never
+ * stops reading as gone. The outline is drawn firmer than the body: at one
+ * flat density the shape falls apart, and holding the outline *solid* makes
+ * the tile look like it is simply there, which is the thing this is for.
+ *
+ * The viewer's own ghost fade applies on top, so turning ghosts down turns
+ * these down with them.
+ */
+export function drawHints(g: Gfx, things: readonly HiddenThing[], dither = 0): void {
+  for (const t of things) {
+    g.dither(dither | DITHER_HINT_BODY);
+    g.spr(t.spr, t.x, t.y, t.sw, t.sh);
+    g.dither(dither | DITHER_HINT_EDGE);
+    for (const [ox, oy, colour] of spriteEdge(g, t.spr, t.sw, t.sh)) {
+      g.pset(t.x + ox, t.y + oy, colour);
+    }
+  }
   g.dither();
 }
 

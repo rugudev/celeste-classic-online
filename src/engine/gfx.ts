@@ -164,6 +164,24 @@ export class Gfx {
     this.camY = 0;
   }
 
+  /**
+   * A pixel of a sprite, straight off the sheet.
+   *
+   * Not a PICO-8 call. Drawing the outline of something rather than the thing
+   * itself means knowing which of its pixels sit on its edge, and that is a
+   * question about the sheet, not about the screen `pget` reads back. Out of
+   * range reads as 0, the transparent index, so edge tests need no bounds
+   * checking of their own.
+   */
+  sprPixel(n: number, x: number, y: number): number {
+    const index = flr(n);
+    if (index < 0 || x < 0 || y < 0) return 0;
+    const sx = (index % SPRITES_PER_ROW) * 8 + x;
+    const sy = flr(index / SPRITES_PER_ROW) * 8 + y;
+    if (sx >= SHEET_W || sy >= SHEET_H) return 0;
+    return this.assets.sprites[sy * SHEET_W + sx] ?? 0;
+  }
+
   pset(x: number, y: number, colour: number): void {
     this.plot(flr(x), flr(y), colour);
   }

@@ -15,6 +15,19 @@ export interface Box {
   h: number;
 }
 
+/**
+ * Something the room has that is not currently being drawn, and the sprite it
+ * would be drawn with.
+ *
+ * `sw`/`sh` are in 8x8 cells, as `spr` takes them - a fake wall is one sprite
+ * two cells wide and two tall, not four separate ones.
+ */
+export interface HiddenThing extends Box {
+  spr: number;
+  sw: number;
+  sh: number;
+}
+
 /** Anything that can answer "is button b held this tick?". */
 export interface InputSource {
   btn(button: number): boolean;

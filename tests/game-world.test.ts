@@ -9,6 +9,7 @@ import {
   FallFloor,
   Fruit,
   Platform,
+  Spring,
   PlayerSpawn,
   RoomTitle,
 } from '../src/game/objects/index.ts';
@@ -334,7 +335,9 @@ describe('hiddenAt', () => {
     if (!floor) return;
 
     floor.state = 2;
-    expect(w.hiddenAt(floor.x, floor.y, 8, 8)).toEqual([{ x: floor.x, y: floor.y, w: 8, h: 8 }]);
+    expect(w.hiddenAt(floor.x, floor.y, 8, 8)).toEqual([
+      { x: floor.x, y: floor.y, w: 8, h: 8, spr: FallFloor.tile, sw: 1, sh: 1 },
+    ]);
 
     // State 1 is still shaking, and still drawn.
     floor.state = 1;
@@ -350,6 +353,19 @@ describe('hiddenAt', () => {
 
     const one = w.hiddenAt(all[0].x, all[0].y, 8, 8);
     expect(one).toEqual([all[0]]);
+  });
+
+  it('names the sprite each hidden thing would be drawn with', () => {
+    const w = newWorld();
+    w.loadRoom(7, 0);
+    for (const o of w.objects) {
+      if (o instanceof FallFloor) o.state = 2;
+      if (o instanceof Spring || o instanceof Balloon) o.spr = 0;
+    }
+    const sprites = new Set(w.hiddenAt(0, 0, 128, 128).map((t) => t.spr));
+    // The type's tile, not the object's `spr` - hiding is what zeroes that.
+    expect(sprites).toEqual(new Set([FallFloor.tile, Spring.tile, Balloon.tile]));
+    expect(sprites.has(0)).toBe(false);
   });
 
   it('finds a popped balloon', () => {
@@ -382,7 +398,7 @@ describe('hiddenAt', () => {
     w.gotFruit[1 + w.levelIndex()] = true;
     w.loadRoom(2, 0);
     expect(w.objects.some((o) => o instanceof Fruit)).toBe(false);
-    expect(w.hiddenAt(x, y, 8, 8)).toEqual([{ x, y, w: 8, h: 8 }]);
+    expect(w.hiddenAt(x, y, 8, 8)).toEqual([{ x, y, w: 8, h: 8, spr: Fruit.tile, sw: 1, sh: 1 }]);
   });
 
   it('gives a fake wall its full 16x16, not a single tile', () => {
@@ -395,6 +411,15 @@ describe('hiddenAt', () => {
     w.gotFruit[1 + w.levelIndex()] = true;
     w.loadRoom(0, 0);
     const found = w.hiddenAt(wall.x, wall.y, 8, 8);
-    expect(found).toContainEqual({ x: wall.x, y: wall.y, w: 16, h: 16 });
+    // Two cells by two, so it is drawn as one sprite rather than four.
+    expect(found).toContainEqual({
+      x: wall.x,
+      y: wall.y,
+      w: 16,
+      h: 16,
+      spr: FakeWall.tile,
+      sw: 2,
+      sh: 2,
+    });
   });
 });

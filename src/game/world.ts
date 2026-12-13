@@ -34,7 +34,7 @@ import {
   NO_INPUT,
   NULL_AUDIO,
   type AudioSink,
-  type Box,
+  type HiddenThing,
   type InputSource,
   type MapData,
 } from './types.ts';
@@ -288,14 +288,18 @@ export class World {
    * "something is here", which is all the viewer needs to make sense of
    * somebody standing on thin air (issue #13).
    */
-  hiddenAt(x: number, y: number, w: number, h: number): Box[] {
-    const found: Box[] = [];
+  hiddenAt(x: number, y: number, w: number, h: number): HiddenThing[] {
+    const found: HiddenThing[] = [];
     const overlaps = (bx: number, by: number, bw: number, bh: number): boolean =>
       bx + bw > x && by + bh > y && bx < x + w && by < y + h;
 
     for (const other of this.objects) {
       if (!other.isHiddenFromRoom) continue;
-      if (overlaps(other.x, other.y, 8, 8)) found.push({ x: other.x, y: other.y, w: 8, h: 8 });
+      // The type's tile, not `other.spr`: hiding is what zeroes that.
+      const spr = (other.constructor as ObjectCtor).tile ?? 0;
+      if (spr !== 0 && overlaps(other.x, other.y, 8, 8)) {
+        found.push({ x: other.x, y: other.y, w: 8, h: 8, spr, sw: 1, sh: 1 });
+      }
     }
 
     // Collected: the whole group - fruit, fly fruit, key, chest, fake wall -
@@ -312,7 +316,16 @@ export class World {
             )
               continue;
             if (overlaps(tx * 8, ty * 8, size, size)) {
-              found.push({ x: tx * 8, y: ty * 8, w: size, h: size });
+              const cells = size / 8;
+              found.push({
+                x: tx * 8,
+                y: ty * 8,
+                w: size,
+                h: size,
+                spr: ctor.tile,
+                sw: cells,
+                sh: cells,
+              });
             }
           }
         }
