@@ -68,6 +68,18 @@ export abstract class GameObject {
    */
   readonly drawsEarly: boolean = false;
 
+  /**
+   * Whether this object is in the room but not currently showing.
+   *
+   * Not from the cart, which has no reason to ask: the cart draws one world.
+   * We draw several on top of each other, and a climber out of somebody
+   * else's world can be standing on a floor that has already dropped in
+   * ours. `World.hiddenAt` uses this to find what to hint at. Issue #13.
+   */
+  get isHiddenFromRoom(): boolean {
+    return false;
+  }
+
   /** Lets `_draw`'s summit letterboxing find the player without an import. */
   readonly isPlayer: boolean = false;
 

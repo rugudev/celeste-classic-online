@@ -30,7 +30,14 @@ import {
   TITLE_LEVEL,
 } from './constants.ts';
 import type { GameObject, ObjectCtor } from './object.ts';
-import { NO_INPUT, NULL_AUDIO, type AudioSink, type InputSource, type MapData } from './types.ts';
+import {
+  NO_INPUT,
+  NULL_AUDIO,
+  type AudioSink,
+  type Box,
+  type InputSource,
+  type MapData,
+} from './types.ts';
 
 export interface Cloud {
   x: number;
@@ -264,6 +271,54 @@ export class World {
     if (!this.isTitle() && this.roomTitleType !== null) {
       this.initObject(this.roomTitleType, 0, 0);
     }
+  }
+
+  /**
+   * Boxes where this world is hiding something that a ghost can still see.
+   *
+   * Not from the cart. The other half of `blockedAt`: that one finds a ghost
+   * inside something you have, this one finds them standing on, or reaching
+   * for, something you have not got. A floor you crumbled is gone for 75
+   * ticks, a spring for 75, a balloon you popped for 60 - and a berry or a
+   * fake wall on a level whose fruit you already took never spawns at all
+   * (`ifNotFruit`), so for those there is no object to find and the position
+   * comes from the room's tiles instead.
+   *
+   * Nothing here says *what* is hidden. The drawing is meant to read as
+   * "something is here", which is all the viewer needs to make sense of
+   * somebody standing on thin air (issue #13).
+   */
+  hiddenAt(x: number, y: number, w: number, h: number): Box[] {
+    const found: Box[] = [];
+    const overlaps = (bx: number, by: number, bw: number, bh: number): boolean =>
+      bx + bw > x && by + bh > y && bx < x + w && by < y + h;
+
+    for (const other of this.objects) {
+      if (!other.isHiddenFromRoom) continue;
+      if (overlaps(other.x, other.y, 8, 8)) found.push({ x: other.x, y: other.y, w: 8, h: 8 });
+    }
+
+    // Collected: the whole group - fruit, fly fruit, key, chest, fake wall -
+    // is skipped at `loadRoom`, so only the map remembers where they were.
+    if (this.gotFruit[1 + this.levelIndex()]) {
+      const fakeWall = typeRegistry.fakeWall;
+      for (const ctor of this.types) {
+        if (!ctor.ifNotFruit) continue;
+        const size = ctor === fakeWall ? 16 : 8;
+        for (let ty = 0; ty <= 15; ty++) {
+          for (let tx = 0; tx <= 15; tx++) {
+            if (
+              this.mget(this.room.x * ROOM_TILES + tx, this.room.y * ROOM_TILES + ty) !== ctor.tile
+            )
+              continue;
+            if (overlaps(tx * 8, ty * 8, size, size)) {
+              found.push({ x: tx * 8, y: ty * 8, w: size, h: size });
+            }
+          }
+        }
+      }
+    }
+    return found;
   }
 
   /**

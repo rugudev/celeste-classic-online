@@ -3,9 +3,11 @@ import { Gfx } from '../src/engine/gfx.ts';
 import { Rng } from '../src/engine/p8math.ts';
 import { K_DASH, K_JUMP, SUMMIT_LEVEL, TITLE_LEVEL } from '../src/game/constants.ts';
 import {
+  Balloon,
   CART_TYPES,
   FakeWall,
   FallFloor,
+  Fruit,
   Platform,
   PlayerSpawn,
   RoomTitle,
@@ -314,5 +316,85 @@ describe('blockedAt', () => {
     platform.x = clear.x;
     platform.y = clear.y + 8;
     expect(w.blockedAt(clear.x + 1, clear.y + 3, 6, 5)).toBe(false);
+  });
+});
+
+describe('hiddenAt', () => {
+  it('finds nothing in a room where everything is still showing', () => {
+    const w = newWorld();
+    w.loadRoom(3, 0);
+    expect(w.hiddenAt(0, 0, 128, 128)).toEqual([]);
+  });
+
+  it('finds a crumbling floor that has dropped, and only while it is gone', () => {
+    const w = newWorld();
+    w.loadRoom(3, 0);
+    const floor = w.objects.find((o) => o instanceof FallFloor);
+    expect(floor).toBeDefined();
+    if (!floor) return;
+
+    floor.state = 2;
+    expect(w.hiddenAt(floor.x, floor.y, 8, 8)).toEqual([{ x: floor.x, y: floor.y, w: 8, h: 8 }]);
+
+    // State 1 is still shaking, and still drawn.
+    floor.state = 1;
+    expect(w.hiddenAt(floor.x, floor.y, 8, 8)).toEqual([]);
+  });
+
+  it('only reports what the box actually touches', () => {
+    const w = newWorld();
+    w.loadRoom(3, 0);
+    for (const o of w.objects) if (o instanceof FallFloor) o.state = 2;
+    const all = w.hiddenAt(0, 0, 128, 128);
+    expect(all.length).toBeGreaterThan(1);
+
+    const one = w.hiddenAt(all[0].x, all[0].y, 8, 8);
+    expect(one).toEqual([all[0]]);
+  });
+
+  it('finds a popped balloon', () => {
+    const w = newWorld();
+    // Room 2 of the cart is the first with a balloon in it.
+    let balloon: Balloon | undefined;
+    for (let level = 0; level < 12 && !balloon; level++) {
+      w.loadRoom(level % 8, Math.floor(level / 8));
+      balloon = w.objects.find((o): o is Balloon => o instanceof Balloon);
+    }
+    expect(balloon).toBeDefined();
+    if (!balloon) return;
+
+    expect(w.hiddenAt(balloon.x, balloon.y, 8, 8)).toEqual([]);
+    balloon.spr = 0;
+    expect(w.hiddenAt(balloon.x, balloon.y, 8, 8)).toHaveLength(1);
+  });
+
+  it('remembers a berry the map still has but this world never spawned', () => {
+    const w = newWorld();
+    // Room 2 is the first with a strawberry in it.
+    w.loadRoom(2, 0);
+    const fruit = w.objects.find((o) => o instanceof Fruit);
+    expect(fruit).toBeDefined();
+    if (!fruit) return;
+    const { x, y } = fruit;
+
+    // Take it, then come back: `ifNotFruit` stops it spawning at all, so only
+    // the map knows where it was.
+    w.gotFruit[1 + w.levelIndex()] = true;
+    w.loadRoom(2, 0);
+    expect(w.objects.some((o) => o instanceof Fruit)).toBe(false);
+    expect(w.hiddenAt(x, y, 8, 8)).toEqual([{ x, y, w: 8, h: 8 }]);
+  });
+
+  it('gives a fake wall its full 16x16, not a single tile', () => {
+    const w = newWorld();
+    w.loadRoom(0, 0);
+    const wall = w.objects.find((o) => o instanceof FakeWall);
+    expect(wall).toBeDefined();
+    if (!wall) return;
+
+    w.gotFruit[1 + w.levelIndex()] = true;
+    w.loadRoom(0, 0);
+    const found = w.hiddenAt(wall.x, wall.y, 8, 8);
+    expect(found).toContainEqual({ x: wall.x, y: wall.y, w: 16, h: 16 });
   });
 });

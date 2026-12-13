@@ -27,11 +27,14 @@ import {
   DITHER_QUARTER,
   DITHER_THREE_EIGHTHS,
   DITHER_THREE_QUARTERS,
+  SCREEN_H,
+  SCREEN_W,
   type Gfx,
 } from '../engine/gfx.ts';
 import { textWidth } from '../engine/font.ts';
 import { flr, Rng, sgn } from '../engine/p8math.ts';
 import { createHair, updateHair, type HairNode } from '../game/hair.ts';
+import type { Box } from '../game/types.ts';
 import type { GhostState } from './interp.ts';
 
 /** The crouch sprite, used to guess where a ghost's hair should anchor. */
@@ -387,6 +390,44 @@ export interface GhostDrawOptions {
    * nothing is tested and ghosts draw as they always have.
    */
   blocked?: (x: number, y: number, w: number, h: number) => boolean;
+  /**
+   * Boxes where *your* world is hiding something: a floor you crumbled, a
+   * balloon you popped, a berry on a level whose fruit you already took.
+   *
+   * The mirror of `blocked`. That one explains a climber who is inside
+   * something; this one explains one who is standing on nothing. Asked once
+   * for the whole room rather than per ghost, so the room reads the same
+   * whether or not anybody happens to be standing there - a hint is a fact
+   * about the room, not about a player, and one that blinks into existence
+   * under somebody's feet is harder to trust than one that is simply there.
+   *
+   * Drawn anonymously: what is marked is "something is here", not what, and
+   * not whose (issue #13). Left out, nothing is drawn.
+   */
+  hidden?: (x: number, y: number, w: number, h: number) => readonly Box[];
+}
+
+/**
+ * The colour a hint is outlined in.
+ *
+ * Deliberately not the ghost's own: a hint belongs to the room, not to the
+ * player who happens to be standing on it, and tinting it per player would
+ * read as something they own or can give you. Light grey carries over both
+ * the cart's stone and its snow.
+ */
+export const HINT_COLOUR = 7;
+
+/**
+ * Marks out the boxes the viewer's own world is hiding.
+ *
+ * An outline rather than a filled shape: the thing is not there, and drawing
+ * it as a body would invite someone to jump at it. The viewer's own ghost
+ * fade still applies, so turning ghosts down turns these down with them.
+ */
+export function drawHints(g: Gfx, boxes: readonly Box[], dither = 0): void {
+  g.dither(dither);
+  for (const b of boxes) g.rect(b.x, b.y, b.x + b.w - 1, b.y + b.h - 1, HINT_COLOUR);
+  g.dither();
 }
 
 /**
@@ -535,6 +576,11 @@ export function drawGhosts(
   room: number,
   options: GhostDrawOptions = {},
 ): void {
+  // Once for the room, before anybody is drawn into it: the hints belong to
+  // the room, and a climber standing on one should cover it rather than the
+  // other way round.
+  if (options.hidden) drawHints(g, options.hidden(0, 0, SCREEN_W, SCREEN_H), options.dither ?? 0);
+
   for (const ghost of ghosts) {
     if (ghost.state && ghost.state.room === room) drawGhost(g, ghost, options);
   }

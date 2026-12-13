@@ -7,6 +7,14 @@
  * criterion) and later by a race harness (Phase 5).
  */
 
+/** A rectangle in room pixels. */
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 /** Anything that can answer "is button b held this tick?". */
 export interface InputSource {
   btn(button: number): boolean;

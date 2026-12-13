@@ -25,6 +25,11 @@ export class Balloon extends GameObject {
     this.hitbox = { x: -1, y: -1, w: 10, h: 10 };
   }
 
+  /** Popped: `spr` is 0 until the 60-tick timer brings it back. */
+  override get isHiddenFromRoom(): boolean {
+    return this.spr === 0;
+  }
+
   // port of: balloon.update
   override update(): void {
     const w = this.world;

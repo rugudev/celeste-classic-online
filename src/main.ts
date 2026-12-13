@@ -665,6 +665,7 @@ async function boot(): Promise<void> {
           showName: settings.showNames,
           dashEffects: settings.dashEffects,
           blocked: (x, y, w, h) => world.blockedAt(x, y, w, h),
+          hidden: (x, y, w, h) => world.hiddenAt(x, y, w, h),
         });
       }
       gfx.present(ctx);

@@ -5,6 +5,7 @@ import {
   DITHER_THREE_EIGHTHS,
   DITHER_THREE_QUARTERS,
   Gfx,
+  SCREEN_H,
   SCREEN_W,
   type GfxAssets,
 } from '../src/engine/gfx.ts';
@@ -21,6 +22,7 @@ import {
   drawGhost,
   drawGhosts,
   ghostColour,
+  HINT_COLOUR,
   GHOST_COLOURS,
   GHOST_OPACITIES,
   ghostOpacityStencil,
@@ -311,6 +313,84 @@ describe('drawGhost', () => {
     let tag = 0;
     for (let y = 30; y < 39; y++) for (let x = 30; x < 55; x++) if (at(x, y) !== 0) tag++;
     expect(tag).toBe(0);
+  });
+});
+
+describe('hints for what your world is hiding', () => {
+  const box = { x: 40, y: 40, w: 8, h: 8 };
+
+  it('outlines the box, in the hint colour and not any player colour', () => {
+    const ghost = createGhost('a', '', 12);
+    ghost.state = state({ x: 90, y: 90 });
+    drawGhosts(gfx, [ghost], 0, { showName: false, hidden: () => [box] });
+
+    const found = new Set<number>();
+    for (let x = 40; x < 48; x++) if (at(x, 40) !== 0) found.add(at(x, 40));
+    expect(found).toEqual(new Set([HINT_COLOUR]));
+  });
+
+  it('leaves the middle open, so it reads as an outline and not a thing', () => {
+    const ghost = createGhost('a', '', 12);
+    ghost.state = state({ x: 90, y: 90 });
+    drawGhosts(gfx, [ghost], 0, { showName: false, hidden: () => [box] });
+
+    let edge = 0;
+    let middle = 0;
+    for (let y = 40; y < 48; y++) {
+      for (let x = 40; x < 48; x++) {
+        const on = at(x, y) !== 0 ? 1 : 0;
+        if (x === 40 || x === 47 || y === 40 || y === 47) edge += on;
+        else middle += on;
+      }
+    }
+    // Solid, so the whole edge is drawn: 8 + 8 + 6 + 6.
+    expect(edge).toBe(28);
+    expect(middle).toBe(0);
+  });
+
+  it('asks once for the whole room, not once per ghost', () => {
+    const asked: number[][] = [];
+    const ghosts = [createGhost('a', '', 12), createGhost('b', '', 10)];
+    for (const [i, gh] of ghosts.entries()) gh.state = state({ x: 20 + i * 30, y: 90 });
+
+    drawGhosts(gfx, ghosts, 0, {
+      showName: false,
+      hidden: (x, y, w, h) => {
+        asked.push([x, y, w, h]);
+        return [];
+      },
+    });
+    expect(asked).toEqual([[0, 0, SCREEN_W, SCREEN_H]]);
+  });
+
+  it('is drawn whether or not anyone is standing on it', () => {
+    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [box] });
+    let drawn = 0;
+    for (let y = 40; y < 48; y++) for (let x = 40; x < 48; x++) if (at(x, y) !== 0) drawn++;
+    expect(drawn).toBe(28);
+  });
+
+  it('goes under a climber standing on it, not over them', () => {
+    const ghost = createGhost('a', '', 12);
+    ghost.state = state({ x: 40, y: 40 });
+    drawGhosts(gfx, [ghost], 0, { showName: false, hidden: () => [box] });
+    // The fixture body is a solid block, tinted to the ghost's colour.
+    expect(at(43, 43)).toBe(12);
+  });
+
+  it("fades with the viewer's own ghost opacity", () => {
+    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [box], dither: DITHER_HALF });
+    let drawn = 0;
+    for (let y = 40; y < 48; y++) for (let x = 40; x < 48; x++) if (at(x, y) !== 0) drawn++;
+    expect(drawn).toBeGreaterThan(0);
+    expect(drawn).toBeLessThan(28);
+  });
+
+  it('draws nothing when the caller offers no boxes', () => {
+    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [] });
+    let drawn = 0;
+    for (let y = 36; y < 52; y++) for (let x = 36; x < 52; x++) if (at(x, y) !== 0) drawn++;
+    expect(drawn).toBe(0);
   });
 });
 

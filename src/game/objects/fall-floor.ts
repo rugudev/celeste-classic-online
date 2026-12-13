@@ -23,6 +23,11 @@ export class FallFloor extends GameObject {
     // is already true from init_object. Kept so the port matches line for line.
   }
 
+  /** State 2 is the stretch after it has dropped, before it comes back. */
+  override get isHiddenFromRoom(): boolean {
+    return this.state === 2;
+  }
+
   // port of: fall_floor.update
   override update(): void {
     if (this.state === 0) {

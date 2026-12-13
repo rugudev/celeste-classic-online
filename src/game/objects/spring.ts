@@ -22,6 +22,11 @@ export class Spring extends GameObject {
     this.hideFor = 0;
   }
 
+  /** `break_spring` sets `spr` to 0, which the default draw skips. */
+  override get isHiddenFromRoom(): boolean {
+    return this.spr === 0;
+  }
+
   // port of: spring.update
   override update(): void {
     const w = this.world;
