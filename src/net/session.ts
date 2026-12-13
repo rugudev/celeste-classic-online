@@ -31,6 +31,7 @@ import { ClockSync } from './clock.ts';
 import {
   PROTOCOL_VERSION,
   type Epoch,
+  sanitiseChat,
   sanitiseName,
   versionMismatchReason,
   type PlayerInfo,
@@ -43,6 +44,21 @@ const PING_INTERVAL_MS = 1000;
 
 /** Maximum players allowed in a room (including the host). */
 export const MAX_PLAYERS = 8;
+
+/** Client-side chat rate limit: at most 5 messages in any 3-second window. */
+const CHAT_WINDOW_MS = 3000;
+const CHAT_MAX_BURST = 5;
+
+/** One line in the room chat feed (a peer's message or a join/leave note). */
+export interface ChatEvent {
+  kind: 'chat' | 'system';
+  from: PeerId;
+  name: string;
+  /** Index into GHOST_COLOURS (ignored when `isSelf` is true). */
+  colour: number;
+  isSelf: boolean;
+  text: string;
+}
 
 /**
  * How far a reconstructed send time may drift from arrival before the
@@ -140,6 +156,8 @@ export class Session {
   private readonly refused = new Emitter<[string]>();
   private readonly hostLeft = new Emitter<[]>();
   private readonly joined = new Emitter<[]>();
+  private readonly chatReceived = new Emitter<[ChatEvent]>();
+  private readonly sentChatAt: number[] = [];
 
   /**
    * Whether a host has been confirmed to be in this room. A host is in its own
@@ -215,6 +233,7 @@ export class Session {
     this.players.clear();
     this.peers.clear();
     this.clock.clear();
+    this.sentChatAt.length = 0;
   }
 
   // -- the frame -----------------------------------------------------------
@@ -324,6 +343,39 @@ export class Session {
     return this.joined.on(cb);
   }
 
+  /** Fires for player chat lines (including our own) and room join/leave notes. */
+  onChat(cb: (event: ChatEvent) => void): Unsubscribe {
+    return this.chatReceived.on(cb);
+  }
+
+  /**
+   * Sends a chat message to everyone in the room and emits it locally.
+   * Returns false when empty, not yet joined, or rate-limited.
+   */
+  sendChat(rawText: string): boolean {
+    if (!this.running || !this.hasJoined || !this.transport.connected) return false;
+    const text = sanitiseChat(rawText);
+    if (!text) return false;
+
+    const now = this.now();
+    while (this.sentChatAt.length > 0 && now - this.sentChatAt[0] >= CHAT_WINDOW_MS) {
+      this.sentChatAt.shift();
+    }
+    if (this.sentChatAt.length >= CHAT_MAX_BURST) return false;
+    this.sentChatAt.push(now);
+
+    this.transport.send(ALL, { t: 'chat', text });
+    this.chatReceived.emit({
+      kind: 'chat',
+      from: this.self.id,
+      name: this.self.name,
+      colour: this.self.colour,
+      isSelf: true,
+      text,
+    });
+    return true;
+  }
+
   /** Whether `onJoined` has already fired. */
   get isJoined(): boolean {
     return this.hasJoined;
@@ -387,7 +439,8 @@ export class Session {
   }
 
   private handlePeerLeave(id: PeerId): void {
-    const wasKnown = this.players.has(id);
+    const departed = this.players.get(id);
+    const wasKnown = departed !== undefined;
     const wasHost = id === this.hostId;
     this.removePeer(id);
     if (wasHost) {
@@ -395,6 +448,16 @@ export class Session {
       this.hostLeft.emit();
     } else if (this.isHost && wasKnown) {
       this.broadcastLobby();
+    }
+    if (departed && !wasHost && this.hasJoined) {
+      this.chatReceived.emit({
+        kind: 'system',
+        from: id,
+        name: departed.name,
+        colour: departed.colour,
+        isSelf: false,
+        text: `${departed.name || 'unnamed'} left the climb`,
+      });
     }
     if (wasKnown || wasHost) this.rosterChanged.emit();
   }
@@ -422,6 +485,7 @@ export class Session {
           this.refuse(from, 'That room is full.');
           return;
         }
+        const isNew = !this.players.has(from);
         const info: PlayerInfo = {
           id: from,
           name: sanitiseName(msg.name),
@@ -437,6 +501,16 @@ export class Session {
         });
         this.broadcastLobby();
         this.rosterChanged.emit();
+        if (isNew) {
+          this.chatReceived.emit({
+            kind: 'system',
+            from,
+            name: info.name,
+            colour: info.colour,
+            isSelf: false,
+            text: `${info.name || 'unnamed'} joined the climb`,
+          });
+        }
         break;
       }
 
@@ -467,6 +541,23 @@ export class Session {
         this.rosterChanged.emit();
         break;
 
+      case 'chat': {
+        if (!this.hasJoined) return;
+        const sender = this.players.get(from);
+        if (!sender || from === this.self.id) return;
+        const text = sanitiseChat(msg.text);
+        if (!text) return;
+        this.chatReceived.emit({
+          kind: 'chat',
+          from,
+          name: sender.name,
+          colour: sender.colour,
+          isSelf: false,
+          text,
+        });
+        break;
+      }
+
       case 'bye':
         this.handlePeerLeave(from);
         break;
@@ -474,10 +565,12 @@ export class Session {
   }
 
   private applyRoster(players: PlayerInfo[]): void {
+    const announce = this.hasJoined;
     const seen = new Set<PeerId>();
     for (const player of players) {
       seen.add(player.id);
       if (player.id === this.self.id) continue;
+      const isNew = !this.players.has(player.id);
       const info: PlayerInfo = {
         ...player,
         name: sanitiseName(player.name),
@@ -485,11 +578,34 @@ export class Session {
       };
       this.players.set(player.id, info);
       this.ensurePeer(info);
+      if (announce && isNew) {
+        this.chatReceived.emit({
+          kind: 'system',
+          from: info.id,
+          name: info.name,
+          colour: info.colour,
+          isSelf: false,
+          text: `${info.name || 'unnamed'} joined the climb`,
+        });
+      }
     }
     // Keep ourselves even if the host's copy of the roster lags behind.
     this.players.set(this.self.id, this.self);
     for (const id of [...this.players.keys()]) {
-      if (id !== this.self.id && !seen.has(id)) this.removePeer(id);
+      if (id !== this.self.id && !seen.has(id)) {
+        const departed = this.players.get(id);
+        this.removePeer(id);
+        if (announce && departed) {
+          this.chatReceived.emit({
+            kind: 'system',
+            from: id,
+            name: departed.name,
+            colour: departed.colour,
+            isSelf: false,
+            text: `${departed.name || 'unnamed'} left the climb`,
+          });
+        }
+      }
     }
   }
 

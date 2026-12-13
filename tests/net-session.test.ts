@@ -8,7 +8,7 @@ import { BroadcastTransport } from '../src/net/broadcast.ts';
 import { connectedPair, MemoryNetwork, MemoryTransport } from '../src/net/memory.ts';
 import { PLATFORM_CYCLE } from '../src/game/objects/platform.ts';
 import { PROTOCOL_VERSION } from '../src/net/protocol.ts';
-import { MAX_PLAYERS, PeerTimeline, Session } from '../src/net/session.ts';
+import { MAX_PLAYERS, PeerTimeline, Session, type ChatEvent } from '../src/net/session.ts';
 import { ALL, makeRoomCode, type Transport } from '../src/net/transport.ts';
 import { loadCartMap, TestInput } from './helpers/cart.ts';
 
@@ -608,6 +608,113 @@ describe('Session', () => {
     await settle();
 
     expect(joins).toBe(1);
+  });
+
+  describe('chat', () => {
+    it('delivers chat messages between peers with authoritative sender name and colour', async () => {
+      const [hostT, joinT] = await connectedPair();
+      const host = new Session({ transport: hostT, name: 'alex', colour: 1, isHost: true });
+      const joiner = new Session({ transport: joinT, name: 'maya', colour: 3, isHost: false });
+      track(host, hostT);
+      track(joiner, joinT);
+
+      const hostLog: ChatEvent[] = [];
+      const joinLog: ChatEvent[] = [];
+      host.onChat((e) => hostLog.push(e));
+      joiner.onChat((e) => joinLog.push(e));
+
+      host.start();
+      joiner.start();
+      await settle();
+
+      // Host heard maya join; maya does not get spammed with existing members on welcome.
+      expect(hostLog).toEqual([
+        expect.objectContaining({ kind: 'system', name: 'maya', text: 'maya joined the climb' }),
+      ]);
+      expect(joinLog).toEqual([]);
+
+      expect(joiner.sendChat('  glhf!\nready?  ')).toBe(true);
+      await settle();
+
+      expect(joinLog[0]).toMatchObject({
+        kind: 'chat',
+        name: 'maya',
+        isSelf: true,
+        text: 'glhf! ready?',
+      });
+      expect(hostLog[1]).toMatchObject({
+        kind: 'chat',
+        name: 'maya',
+        colour: 3,
+        isSelf: false,
+        text: 'glhf! ready?',
+      });
+
+      // Empty or whitespace-only chat is ignored.
+      expect(host.sendChat('   \n\t  ')).toBe(false);
+    });
+
+    it('drops chat from unauthenticated peers and announces departures once', async () => {
+      const network = new MemoryNetwork();
+      const hostT = new MemoryTransport(network);
+      const rogueT = new MemoryTransport(network);
+      const guestT = new MemoryTransport(network);
+      await hostT.join('room');
+      await rogueT.join('room');
+      await guestT.join('room');
+
+      const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
+      const guest = new Session({ transport: guestT, name: 'guest', colour: 2, isHost: false });
+      track(host, hostT);
+      track(guest, guestT);
+      cleanups.push(() => rogueT.leave());
+
+      const hostLog: ChatEvent[] = [];
+      host.onChat((e) => hostLog.push(e));
+
+      host.start();
+      guest.start();
+      await settle();
+
+      // Rogue never sent hello, so its chat must be ignored.
+      rogueT.send(ALL, { t: 'chat', text: 'spoofed!' });
+      await settle();
+      expect(hostLog.some((e) => e.text === 'spoofed!')).toBe(false);
+
+      // Guest leaves cleanly -> one departure note.
+      guest.stop();
+      await guestT.leave();
+      await settle();
+      const leftNotes = hostLog.filter((e) => e.kind === 'system' && e.text.includes('left'));
+      expect(leftNotes).toHaveLength(1);
+      expect(leftNotes[0].text).toBe('guest left the climb');
+    });
+
+    it('rate-limits rapid bursts and recovers after the window passes', async () => {
+      const [hostT, joinT] = await connectedPair();
+      let clock = 1000;
+      const now = (): number => clock;
+      const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true, now });
+      const joiner = new Session({
+        transport: joinT,
+        name: 'guest',
+        colour: 1,
+        isHost: false,
+        now,
+      });
+      track(host, hostT);
+      track(joiner, joinT);
+
+      host.start();
+      joiner.start();
+      await settle();
+
+      for (let i = 0; i < 5; i++) expect(host.sendChat(`msg ${i}`)).toBe(true);
+      expect(host.sendChat('msg 5 (blocked)')).toBe(false);
+
+      clock += 3100;
+      expect(host.sendChat('msg 6 (allowed)')).toBe(true);
+    });
   });
 });
 

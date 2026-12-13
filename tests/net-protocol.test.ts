@@ -1,8 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   isProtocolMessage,
+  MAX_CHAT_LENGTH,
   MAX_NAME_LENGTH,
   PROTOCOL_VERSION,
+  sanitiseChat,
   sanitiseName,
   versionMismatchReason,
 } from '../src/net/protocol.ts';
@@ -18,6 +20,7 @@ describe('isProtocolMessage', () => {
       { t: 'refused', reason: 'version mismatch', version: 1 },
       { t: 'ping', id: 1, t0: 1234.5 },
       { t: 'pong', id: 1, t0: 1234.5, t1: 1240.0 },
+      { t: 'chat', text: 'glhf!' },
       { t: 'bye' },
     ];
     for (const msg of valid) expect(isProtocolMessage(msg)).toBe(true);
@@ -42,6 +45,8 @@ describe('isProtocolMessage', () => {
       { t: 'refused', reason: 'no', version: '1' },
       { t: 'ping', id: 1 },
       { t: 'pong', id: 1, t0: 0, t1: -Infinity },
+      { t: 'chat' },
+      { t: 'chat', text: 123 },
     ];
     for (const payload of hostile) expect(isProtocolMessage(payload)).toBe(false);
   });
@@ -69,6 +74,15 @@ describe('sanitiseName', () => {
     expect(sanitiseName('  badeline \n\t ')).toBe('badeline');
     expect(sanitiseName('a\u0000b\u001fc\u007fd')).toBe('abcd');
     expect(sanitiseName('abcdefghijklmno')).toHaveLength(MAX_NAME_LENGTH);
+  });
+});
+
+describe('sanitiseChat', () => {
+  it('collapses newlines/tabs, strips control bytes, trims, and bounds length', () => {
+    expect(sanitiseChat('  hello\n\tworld  ')).toBe('hello world');
+    expect(sanitiseChat('hi\u0000there\u0007!')).toBe('hithere!');
+    expect(sanitiseChat('   \n\t  ')).toBe('');
+    expect(sanitiseChat('x'.repeat(MAX_CHAT_LENGTH + 40))).toHaveLength(MAX_CHAT_LENGTH);
   });
 });
 

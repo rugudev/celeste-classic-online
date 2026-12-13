@@ -10,8 +10,8 @@
 import { BTN_DASH, BTN_DOWN, BTN_JUMP, BTN_LEFT, BTN_RIGHT, BTN_UP } from '../engine/input.ts';
 import { cssColour } from '../engine/palette.ts';
 import { ghostColour } from '../ghosts/render.ts';
-import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
-import type { PeerView } from '../net/session.ts';
+import { MAX_CHAT_LENGTH, MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
+import type { ChatEvent, PeerView } from '../net/session.ts';
 import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
 import { button, el } from './dom.ts';
 import {
@@ -66,10 +66,16 @@ export interface OverlayCallbacks {
   onOpenSettings(): void;
   onPreferencesChange(patch: Partial<Preferences>): void;
   onLayoutChange?(): void;
+  onSendChat(text: string): boolean;
+  onChatFocus?(): void;
 }
 
 /** Your own Madeline keeps red hair across the game, mountain gauge and roster. */
 const SELF_COLOUR = cssColour(8);
+/** Cap DOM chat history so long climbing sessions stay lightweight. */
+const MAX_CHAT_HISTORY = 100;
+/** How long an incoming chat toast stays visible when chat is closed. */
+const CHAT_TOAST_MS = 4000;
 
 /**
  * Why a session ended, and what can be done about it.
@@ -160,7 +166,23 @@ export class Overlay {
   private readonly hostAloneCopyBtn = button('primary console-cta', 'COPY INVITE LINK', () =>
     this.copyShareLink(this.hostAloneCopyBtn, 'COPY INVITE LINK'),
   );
-  private readonly consoleChatSlot = el('div', 'console-chat-slot hidden');
+  // Shared chat widget: lives inside consoleRoomPane on wide desktops and
+  // moves into chatSheetBody on narrow/touch viewports.
+  private readonly chatBox = el('div', 'chat-box hidden');
+  private readonly chatFeed = el('div', 'chat-feed');
+  private readonly chatForm = el('form', 'chat-form');
+  private readonly chatInput = el('input', 'field chat-input');
+  private readonly chatSendBtn = el('button', 'console-btn chat-send', 'SEND');
+  private readonly chatOverlay = el('div', 'overlay chat-overlay hidden');
+  private readonly chatSheet = el('div', 'screen chat-sheet');
+  private readonly chatSheetBody = el('div', 'chat-sheet-body');
+  private readonly chatToast = el('div', 'chat-toast hidden');
+  private readonly roomTabLabel = el('span', '', 'ROOM');
+  private readonly roomTabBadge = el('span', 'unread-badge hidden');
+  private readonly chatToggleButton = button('topbar-icon chat-toggle', undefined, () =>
+    this.setChatSheetOpen(!this.chatSheetOpen),
+  );
+  private readonly chatToggleBadge = el('span', 'unread-dot hidden');
   private readonly consoleSettingsPane = el('div', 'console-pane console-settings hidden');
   private readonly consoleSettingsNote = el('p', 'hint small', 'changes apply live');
   private readonly consoleSettings: SettingsControls;
@@ -195,6 +217,7 @@ export class Overlay {
   private readonly capsByButton = new Map<number, SVGSVGElement[]>();
   private soundGroup: HTMLElement | null = null;
   private soundLabel: HTMLElement | null = null;
+  private chatGroup: HTMLElement | null = null;
 
   private screen: ScreenName = 'title';
   /** Which half of the title card is on show: mode choice or multiplayer lobby. */
@@ -205,6 +228,12 @@ export class Overlay {
   private soloCollapsed = false;
   /** Whether the viewport is wide enough (and non-touch) for the 2-column layout. */
   private wideGame = false;
+  /** Whether the narrow/touch chat overlay is open. */
+  private chatSheetOpen = false;
+  private peerCount = 1;
+  private chatCount = 0;
+  private unreadCount = 0;
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
   /** Current room share parameters for copy-link buttons. */
   private activeRoom: { code: string; mode: TransportMode } | null = null;
   private readonly copyTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
@@ -235,11 +264,12 @@ export class Overlay {
     this.buildError();
     this.buildControls();
     this.buildTopbarControls();
+    this.buildChat();
     this.buildConsole();
     this.refreshControls();
 
     this.panel.append(this.titleView, this.inviteView, this.connectingView, this.errorView);
-    this.host.append(this.panel);
+    this.host.append(this.panel, this.chatOverlay, this.chatToast);
     this.workspace.prepend(this.gameConsole);
     // The controls hint comes first, so the keys are always directly under the
     // canvas instead of after however much room and roster happens to be there.
@@ -456,12 +486,16 @@ export class Overlay {
     this.settingsButton.setAttribute('aria-label', 'Settings');
     this.settingsButton.title = 'Settings (Esc)';
 
+    this.chatToggleButton.append(uiIcon('chat'), this.chatToggleBadge);
+    this.chatToggleButton.setAttribute('aria-label', 'Room chat');
+    this.chatToggleButton.title = 'Room chat (T)';
+
     this.expandPanelButton.append(uiIcon('panelOpen', 1), el('span', '', 'PANEL'));
     this.expandPanelButton.setAttribute('aria-label', 'Show side panel');
     this.expandPanelButton.title = 'Show settings panel';
 
     // Mouse clicks on topbar actions should not trap keyboard input during play.
-    for (const btn of [this.muteButton, this.expandPanelButton]) {
+    for (const btn of [this.muteButton, this.expandPanelButton, this.chatToggleButton]) {
       btn.addEventListener('click', (e) => {
         if (e.detail > 0) btn.blur();
       });
@@ -469,11 +503,62 @@ export class Overlay {
   }
 
   /**
+   * Builds the live room chat feed, input form, narrow/touch overlay sheet,
+   * and incoming-message toast. One `.chat-box` instance moves between the
+   * desktop console and the narrow sheet so history never duplicates.
+   */
+  private buildChat(): void {
+    this.chatFeed.setAttribute('role', 'log');
+    this.chatFeed.setAttribute('aria-live', 'polite');
+    this.chatFeed.setAttribute('aria-label', 'Room chat');
+
+    this.chatInput.type = 'text';
+    this.chatInput.maxLength = MAX_CHAT_LENGTH;
+    this.chatInput.placeholder = '[T] Message room...';
+    this.chatInput.setAttribute('aria-label', 'Room chat message');
+    this.chatInput.autocomplete = 'off';
+    this.chatInput.addEventListener('focus', () => this.callbacks.onChatFocus?.());
+    this.chatInput.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.chatInput.blur();
+      if (this.chatSheetOpen) this.setChatSheetOpen(false);
+    });
+
+    this.chatSendBtn.type = 'submit';
+    this.chatForm.append(this.chatInput, this.chatSendBtn);
+    this.chatForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const raw = this.chatInput.value;
+      if (raw.trim().length > 0 && !this.callbacks.onSendChat(raw)) return;
+      this.chatInput.value = '';
+      // Return keyboard control to Madeline right away on desktop.
+      if (!this.touchMode) this.chatInput.blur();
+    });
+
+    this.chatBox.append(this.chatFeed, this.chatForm);
+
+    const sheetHead = el('div', 'console-head');
+    const sheetTitle = el('span', 'console-code', 'ROOM CHAT');
+    const closeBtn = button('console-btn', 'CLOSE', () => this.setChatSheetOpen(false));
+    sheetHead.append(sheetTitle, closeBtn);
+    this.chatSheet.setAttribute('role', 'dialog');
+    this.chatSheet.setAttribute('aria-label', 'Room chat');
+    this.chatSheet.append(sheetHead, this.chatSheetBody);
+    this.chatOverlay.append(this.chatSheet);
+    this.chatOverlay.addEventListener('click', (e) => {
+      if (e.target === this.chatOverlay) this.setChatSheetOpen(false);
+    });
+
+    this.chatToast.setAttribute('aria-live', 'polite');
+  }
+
+  /**
    * The desktop left console (Option A): one landing-framed black card beside
    * the game canvas. In multiplayer it holds the room header, tabs (Room /
-   * Settings), climber roster, host-alone invite prompt, and reserved chat
-   * space; in solo it shows Best Altitude + live Settings with a collapse
-   * toggle.
+   * Settings), climber roster, host-alone invite prompt, and live room chat;
+   * in solo it shows Best Altitude + live Settings with a collapse toggle.
    */
   private buildConsole(): void {
     const roomInfo = el('div', 'console-head-info');
@@ -490,6 +575,7 @@ export class Overlay {
     this.consoleSoloHead.append(soloInfo, this.soloCollapseBtn);
 
     this.consoleTabs.setAttribute('role', 'tablist');
+    this.roomTabBtn.replaceChildren(this.roomTabLabel, this.roomTabBadge);
     this.roomTabBtn.setAttribute('role', 'tab');
     this.roomTabBtn.setAttribute('aria-selected', 'true');
     this.settingsTabBtn.setAttribute('role', 'tab');
@@ -511,19 +597,11 @@ export class Overlay {
     const aloneCopy = el(
       'p',
       'console-empty-copy',
-      'Share this link with friends. Their ghosts will appear live on your mountain.',
+      'Share this link with friends. Their ghosts and chat will appear live here.',
     );
     this.consoleHostAlone.append(aloneTitle, this.hostAloneCode, aloneCopy, this.hostAloneCopyBtn);
 
-    const chatTitle = el('span', 'micro-label', 'ROOM CHAT');
-    const chatCopy = el(
-      'p',
-      'console-chat-note',
-      'Everyone in this room is climbing live. Peer-to-peer chat lands here next.',
-    );
-    this.consoleChatSlot.append(chatTitle, chatCopy);
-
-    this.consoleRoomPane.append(this.consoleRoster, this.consoleHostAlone, this.consoleChatSlot);
+    this.consoleRoomPane.append(this.consoleRoster, this.consoleHostAlone, this.chatBox);
 
     this.consoleSettingsPane.append(this.consoleSettingsNote, this.consoleSettings.root);
 
@@ -545,6 +623,7 @@ export class Overlay {
     this.roomTabBtn.setAttribute('aria-selected', String(!isSettings));
     this.settingsTabBtn.classList.toggle('active', isSettings);
     this.settingsTabBtn.setAttribute('aria-selected', String(isSettings));
+    if (!isSettings) this.clearUnread();
     this.syncConsoleView();
   }
 
@@ -634,6 +713,12 @@ export class Overlay {
     this.soundGroup = sound.root;
     this.soundLabel = sound.text;
 
+    const chat = group('chat', 'T to open room chat', [{ cap: letterKey('t') }], () =>
+      this.openChatInput(),
+    );
+    this.chatGroup = chat.root;
+    chat.root.classList.add('hidden');
+
     this.controlsLine.replaceChildren(
       group('move', 'arrow keys to move', [
         { cap: arrowKey('left'), button: BTN_LEFT },
@@ -650,6 +735,7 @@ export class Overlay {
         { cap: letterKey('v'), button: BTN_DASH },
       ]).root,
       sound.root,
+      chat.root,
     );
   }
 
@@ -727,9 +813,12 @@ export class Overlay {
       } else {
         this.expandPanelButton.classList.add('hidden');
       }
-      // On wide desktops settings live inline inside the console; on narrow or
-      // touch screens the gear opens the modal dialog.
-      if (!this.wideGame) toggles.push(this.settingsButton);
+      // On wide desktops settings & chat live inline inside the console; on
+      // narrow or touch screens topbar buttons open them as overlay sheets.
+      if (!this.wideGame) {
+        if (this.screen === 'playing') toggles.push(this.chatToggleButton);
+        toggles.push(this.settingsButton);
+      }
       toggles.push(this.muteButton);
       this.topbarToggles.replaceChildren(...toggles);
       this.topbar.replaceChildren(this.leaveButton, this.wordmark, this.topbarToggles);
@@ -766,16 +855,152 @@ export class Overlay {
     if (next === this.wideGame) return;
     this.wideGame = next;
 
-    // On wide desktop, keycaps sit directly beneath the framed game canvas;
-    // on narrow screens they sit in the footer HUD.
+    // On wide desktop, keycaps sit directly beneath the framed game canvas and
+    // chat lives in the console; on narrow screens chat moves into the overlay sheet.
     if (this.inGame && this.wideGame) {
       this.canvasCol.append(this.controlsLine);
+      this.setChatSheetOpen(false);
     } else {
       this.footer.prepend(this.controlsLine);
     }
+    this.mountChat();
     this.syncConsoleView();
     this.syncTopbar();
     this.refreshFooter();
+  }
+
+  private mountChat(): void {
+    const showAlone = this.wideGame && this.peerCount <= 1 && this.chatCount === 0;
+    this.consoleHostAlone.classList.toggle('hidden', !showAlone);
+    if (this.wideGame) {
+      if (this.chatBox.parentElement !== this.consoleRoomPane) {
+        this.consoleRoomPane.append(this.chatBox);
+      }
+      this.chatBox.classList.toggle('hidden', showAlone);
+    } else {
+      if (this.chatBox.parentElement !== this.chatSheetBody) {
+        this.chatSheetBody.append(this.chatBox);
+      }
+      this.chatBox.classList.remove('hidden');
+    }
+  }
+
+  private setChatSheetOpen(open: boolean): void {
+    const next = open && this.screen === 'playing' && !this.wideGame;
+    if (next === this.chatSheetOpen) return;
+    this.chatSheetOpen = next;
+    this.chatOverlay.classList.toggle('hidden', !next);
+    if (next) {
+      this.mountChat();
+      this.clearUnread();
+      this.scrollChatToBottom();
+    } else if (document.activeElement === this.chatInput) {
+      this.chatInput.blur();
+    }
+  }
+
+  /** Closes the narrow/touch chat sheet, if it is open. */
+  closeChatSheet(): void {
+    this.setChatSheetOpen(false);
+  }
+
+  get isChatSheetOpen(): boolean {
+    return this.chatSheetOpen;
+  }
+
+  /** Brings chat into view (switching tabs or opening the narrow sheet) and focuses it. */
+  openChatInput(): void {
+    if (this.screen !== 'playing') return;
+    if (this.wideGame) {
+      this.setConsoleTab('room');
+      this.consoleHostAlone.classList.add('hidden');
+      this.chatBox.classList.remove('hidden');
+    } else {
+      this.setChatSheetOpen(true);
+    }
+    this.clearUnread();
+    this.chatInput.focus();
+  }
+
+  private isChatVisible(): boolean {
+    if (this.screen !== 'playing') return false;
+    if (this.wideGame) {
+      return (
+        this.consoleVisible &&
+        this.consoleTab === 'room' &&
+        !this.chatBox.classList.contains('hidden')
+      );
+    }
+    return this.chatSheetOpen;
+  }
+
+  private syncUnreadBadges(): void {
+    const hasUnread = this.unreadCount > 0;
+    this.roomTabBadge.textContent = this.unreadCount > 9 ? '9+' : String(this.unreadCount);
+    this.roomTabBadge.classList.toggle('hidden', !hasUnread);
+    this.chatToggleBadge.classList.toggle('hidden', !hasUnread);
+  }
+
+  private clearUnread(): void {
+    if (this.unreadCount > 0) {
+      this.unreadCount = 0;
+      this.syncUnreadBadges();
+    }
+    this.hideToast();
+  }
+
+  private hideToast(): void {
+    if (this.toastTimer !== null) {
+      clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+    this.chatToast.classList.add('hidden');
+  }
+
+  private showToast(event: ChatEvent): void {
+    const who = el('span', 'chat-who', event.name || 'unnamed');
+    who.style.color = event.isSelf ? SELF_COLOUR : cssColour(ghostColour(event.colour));
+    this.chatToast.replaceChildren(who, el('span', 'chat-text', event.text));
+    this.chatToast.classList.remove('hidden');
+    if (this.toastTimer !== null) clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => {
+      this.toastTimer = null;
+      this.chatToast.classList.add('hidden');
+    }, CHAT_TOAST_MS);
+  }
+
+  private scrollChatToBottom(): void {
+    this.chatFeed.scrollTop = this.chatFeed.scrollHeight;
+  }
+
+  /** Appends a chat or system line to the room feed and updates unread / toast state. */
+  addChat(event: ChatEvent): void {
+    if (this.screen !== 'playing') return;
+    const nearBottom =
+      this.chatFeed.scrollHeight - this.chatFeed.scrollTop - this.chatFeed.clientHeight < 36;
+
+    const row = el('div', event.kind === 'system' ? 'chat-msg sys' : 'chat-msg');
+    if (event.kind === 'system') {
+      row.textContent = `· ${event.text}`;
+    } else {
+      const who = el('span', 'chat-who', event.name || 'unnamed');
+      who.style.color = event.isSelf ? SELF_COLOUR : cssColour(ghostColour(event.colour));
+      row.append(who, el('span', 'chat-text', event.text));
+    }
+    this.chatFeed.append(row);
+    this.chatCount++;
+    while (this.chatFeed.childElementCount > MAX_CHAT_HISTORY) {
+      this.chatFeed.firstElementChild?.remove();
+    }
+
+    this.mountChat();
+    if (event.isSelf || nearBottom) this.scrollChatToBottom();
+
+    if (event.kind === 'chat' && !event.isSelf && !this.isChatVisible()) {
+      this.unreadCount++;
+      this.syncUnreadBadges();
+      this.showToast(event);
+    }
   }
 
   /** Keeps the inline desktop settings synced with the player's preferences. */
@@ -817,6 +1042,7 @@ export class Overlay {
     // The controls hint only shows during a climb; the landing screens give the
     // full stage height to the mountain, card and race.
     this.controlsLine.classList.toggle('hidden', !inGame);
+    this.chatGroup?.classList.toggle('hidden', screen !== 'playing');
     if (inGame && this.wideGame) {
       this.canvasCol.append(this.controlsLine);
     } else {
@@ -845,8 +1071,15 @@ export class Overlay {
       this.roomLine.replaceChildren();
       this.roster.replaceChildren();
       this.consoleRoster.replaceChildren();
+      this.chatFeed.replaceChildren();
+      this.chatInput.value = '';
+      this.peerCount = 1;
+      this.chatCount = 0;
+      this.setChatSheetOpen(false);
+      this.clearUnread();
       this.setNotice('');
     }
+    this.mountChat();
     this.syncConsoleView();
     this.syncTopbar();
     this.refreshFooter();
@@ -951,11 +1184,9 @@ export class Overlay {
 
     this.roster.replaceChildren(...players.map(makeChip));
     this.consoleRoster.replaceChildren(...players.map(makeChip));
-    this.roomTabBtn.textContent = players.length > 0 ? `ROOM (${players.length})` : 'ROOM';
-
-    const alone = players.length <= 1;
-    this.consoleHostAlone.classList.toggle('hidden', !alone);
-    this.consoleChatSlot.classList.toggle('hidden', alone);
+    this.peerCount = players.length;
+    this.roomTabLabel.textContent = players.length > 0 ? `ROOM (${players.length})` : 'ROOM';
+    this.mountChat();
     this.refreshFooter();
   }
 }

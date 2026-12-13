@@ -372,6 +372,9 @@ async function boot(): Promise<void> {
         // suggests a room we have not actually been let into yet.
         if (session === nextSession && overlay.inGame) overlay.setRoster(nextSession.roster());
       }),
+      nextSession.onChat((event) => {
+        if (session === nextSession && overlay.inGame) overlay.addChat(event);
+      }),
       nextSession.onJoined(() => {
         if (session === nextSession) beginRoom();
       }),
@@ -514,6 +517,8 @@ async function boot(): Promise<void> {
       onOpenSettings: () => (menu.isOpen ? closeSettings() : openSettings()),
       onPreferencesChange: (patch) => applyPreferences(patch),
       onLayoutChange: () => layoutStage(),
+      onSendChat: (text) => session?.sendChat(text) ?? false,
+      onChatFocus: () => resetControls(),
     },
     assets.sprites,
   );
@@ -578,12 +583,16 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-    // Escape closes the menu wherever focus is. On wide desktop multiplayer,
-    // settings live beside the canvas so Esc flips the console tab instead of
-    // blocking the live climb; in solo it opens the pause/settings modal.
+    // Escape closes whichever overlay is up (settings modal or narrow chat
+    // sheet). On wide desktop multiplayer, settings live beside the canvas so
+    // Esc flips the console tab instead of blocking the live climb; in solo it
+    // opens the pause/settings modal.
     if (e.key === 'Escape') {
       if (menu.isOpen) {
         closeSettings();
+      } else if (overlay.isChatSheetOpen) {
+        overlay.closeChatSheet();
+        resetControls();
       } else if (!isEditableTarget(e.target)) {
         if (overlay.consoleVisible && overlay.current === 'playing') {
           overlay.toggleConsoleSettingsTab();
@@ -597,8 +606,16 @@ async function boot(): Promise<void> {
 
     if (isEditableTarget(e.target)) return;
 
-    if (e.key.toLowerCase() === 'm') {
+    const key = e.key.toLowerCase();
+    if (key === 'm') {
       toggleMute();
+      e.preventDefault();
+      return;
+    }
+
+    if ((key === 't' || e.key === '/') && !menu.isOpen && overlay.current === 'playing') {
+      resetControls();
+      overlay.openChatInput();
       e.preventDefault();
     }
   });

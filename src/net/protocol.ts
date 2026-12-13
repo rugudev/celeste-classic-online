@@ -16,13 +16,16 @@ import type { PeerId } from './transport.ts';
  * Version 1: Phase 4.
  * Version 2: `epoch`, so peers agree where the moving platforms are - the
  *   room's objects are otherwise a function of each client's own tick count
- *   and drift apart (issue #8). Phase 5 adds the race messages and bumps this
- *   again.
+ *   and drift apart (issue #8).
+ * Version 3: `chat`, so players in a room can message each other live.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** The longest name we will accept from a peer, in characters. */
 export const MAX_NAME_LENGTH = 10;
+
+/** The longest chat message we will send or accept from a peer, in characters. */
+export const MAX_CHAT_LENGTH = 160;
 
 export interface PlayerInfo {
   id: PeerId;
@@ -90,6 +93,12 @@ export interface PongMessage {
   t1: number;
 }
 
+/** A room-wide text message from a peer. */
+export interface ChatMessage {
+  t: 'chat';
+  text: string;
+}
+
 /** A clean goodbye, so peers do not have to wait for a timeout. */
 export interface ByeMessage {
   t: 'bye';
@@ -102,6 +111,7 @@ export type ProtocolMessage =
   | RefusedMessage
   | PingMessage
   | PongMessage
+  | ChatMessage
   | ByeMessage;
 
 // ---------------------------------------------------------------------------
@@ -146,6 +156,19 @@ export function sanitiseName(name: string): string {
   return stripped.slice(0, MAX_NAME_LENGTH);
 }
 
+/**
+ * Cleans an untrusted chat line before sending or displaying: turns tabs and
+ * newlines into single spaces, drops other control bytes, trims and bounds it.
+ */
+export function sanitiseChat(text: string): string {
+  const collapsed = text
+    .replace(/[\t\r\n]+/g, ' ')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim();
+  return collapsed.slice(0, MAX_CHAT_LENGTH);
+}
+
 export function isProtocolMessage(v: unknown): v is ProtocolMessage {
   if (!isObject(v) || typeof v.t !== 'string') return false;
 
@@ -161,6 +184,8 @@ export function isProtocolMessage(v: unknown): v is ProtocolMessage {
       return isFiniteNumber(v.id) && isFiniteNumber(v.t0);
     case 'pong':
       return isFiniteNumber(v.id) && isFiniteNumber(v.t0) && isFiniteNumber(v.t1);
+    case 'chat':
+      return typeof v.text === 'string';
     case 'bye':
       return true;
     default:
