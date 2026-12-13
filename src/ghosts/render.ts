@@ -368,7 +368,28 @@ export interface GhostDrawOptions {
    * white. Defaults to true. Off, a ghost always looks like itself.
    */
   dashEffects?: boolean;
+  /**
+   * Whether a ghost at this sprite position is inside something in *your*
+   * world: a fake wall they have opened and you have not, a floor they
+   * crumbled that you are still standing on.
+   *
+   * Everyone simulates their own room, so a peer can be somewhere your
+   * terrain says nobody can be. Painting the usual solid body over the rock
+   * reads as a drawing fault; thinning it to a sparse stencil reads as
+   * somebody behind it (issue #13). Left out, nothing is tested and ghosts
+   * draw as they always have.
+   */
+  blocked?: (x: number, y: number) => boolean;
 }
+
+/**
+ * How much of a ghost is left once it is behind something.
+ *
+ * Sparse enough to read as "not in front of this", on top of whatever the
+ * viewer's own ghost opacity already takes out - stencils are masks of the
+ * pixels to skip, so combining them can only thin the ghost further.
+ */
+export const DITHER_BLOCKED = DITHER_QUARTER;
 
 /** The cart's smoke, drawn under the ghost and in its own colours. */
 function drawPuffs(g: Gfx, ghost: Ghost, dither: number): void {
@@ -411,19 +432,23 @@ export function drawGhost(g: Gfx, ghost: Ghost, options: GhostDrawOptions = {}):
   const s = ghost.state;
   if (!s || s.dead) return;
 
-  const { dither = 0, showName = true, dashEffects = true } = options;
+  const { dither = 0, showName = true, dashEffects = true, blocked } = options;
+  const hidden = blocked?.(s.x, s.y) ?? false;
+  // Behind something: the dash effects would be spray over solid rock, and
+  // hair trailing out of a wall is worse than no hair at all.
+  const bodyDither = hidden ? dither | DITHER_BLOCKED : dither;
 
-  if (dashEffects) {
+  if (dashEffects && !hidden) {
     drawPuffs(g, ghost, dither);
     drawDashCrescent(g, ghost, dither);
   }
 
-  g.dither(dither);
+  g.dither(bodyDither);
   // Colour 8 carries the hair in both the trailing blobs and the sprite's
   // own pixels, so one swap tints the whole ghost's hair at once - which is
   // why stepping it toward white is the loudest thing a dash can do here.
-  g.pal(8, dashEffects ? heatedColour(ghost.colour, ghost.heat) : ghost.colour);
-  for (const h of ghost.hair) g.circfill(h.x, h.y, h.size, 8);
+  g.pal(8, dashEffects && !hidden ? heatedColour(ghost.colour, ghost.heat) : ghost.colour);
+  if (!hidden) for (const h of ghost.hair) g.circfill(h.x, h.y, h.size, 8);
   g.spr(s.spr, s.x, s.y, 1, 1, s.flipX, false);
   g.pal(8, 8);
   g.dither();

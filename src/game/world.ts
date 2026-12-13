@@ -9,6 +9,7 @@
 
 import type { Gfx } from '../engine/gfx.ts';
 import { abs, cos, flr, max, min, Rng, sin } from '../engine/p8math.ts';
+import { typeRegistry } from './type-registry.ts';
 import {
   FLAG_ICE,
   FLAG_SOLID,
@@ -263,6 +264,49 @@ export class World {
     if (!this.isTitle() && this.roomTitleType !== null) {
       this.initObject(this.roomTitleType, 0, 0);
     }
+  }
+
+  /**
+   * Whether a box sits inside something solid in this world.
+   *
+   * Not from the cart. `obj.is_solid` answers this for an object that belongs
+   * to the world; a ghost does not - it is a position out of somebody else's
+   * world, and the question here is whether *this* world disagrees about what
+   * is in that spot. A peer who has dashed through a fake wall, or crumbled a
+   * floor you have not touched, ends up drawn inside terrain you are still
+   * showing (issue #13).
+   *
+   * Moving platforms are left out on purpose: they are one-way, so a climber
+   * standing on one is not inside it. A `fall_floor` that has already dropped
+   * is excluded too, by the same `collideable` check `collide` makes.
+   */
+  blockedAt(x: number, y: number, w: number, h: number): boolean {
+    if (this.solidAt(x, y, w, h)) return true;
+    const { fallFloor, fakeWall } = typeRegistry;
+    for (const other of this.objects) {
+      if (!other.collideable) continue;
+      const ctor = other.constructor;
+      if (ctor !== fallFloor && ctor !== fakeWall) continue;
+      if (
+        other.x + other.hitbox.x + other.hitbox.w > x &&
+        other.y + other.hitbox.y + other.hitbox.h > y &&
+        other.x + other.hitbox.x < x + w &&
+        other.y + other.hitbox.y < y + h
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * `blockedAt` for a climber drawn at a sprite origin.
+   *
+   * The box is the cart's own player hitbox, so a ghost counts as behind
+   * something exactly when a player standing there would be inside it.
+   */
+  climberBlockedAt(x: number, y: number): boolean {
+    return this.blockedAt(x + 1, y + 3, 6, 5);
   }
 
   /**

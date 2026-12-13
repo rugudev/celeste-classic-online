@@ -2,7 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { Gfx } from '../src/engine/gfx.ts';
 import { Rng } from '../src/engine/p8math.ts';
 import { K_DASH, K_JUMP, SUMMIT_LEVEL, TITLE_LEVEL } from '../src/game/constants.ts';
-import { CART_TYPES, FakeWall, PlayerSpawn, RoomTitle } from '../src/game/objects/index.ts';
+import {
+  CART_TYPES,
+  FakeWall,
+  FallFloor,
+  Platform,
+  PlayerSpawn,
+  RoomTitle,
+} from '../src/game/objects/index.ts';
 import { World } from '../src/game/world.ts';
 import type { MapData } from '../src/game/types.ts';
 import { digest, loadCartMap, TestInput } from './helpers/cart.ts';
@@ -230,5 +237,76 @@ describe('the title screen', () => {
     }
     expect(frames).toBe(80);
     expect(w.levelIndex()).toBe(0);
+  });
+});
+
+describe('blockedAt', () => {
+  /** Room 0 is the only early room with a fake wall: tile (1,4), so 8,32. */
+  function roomWithFakeWall(): World {
+    const w = newWorld();
+    w.loadRoom(0, 0);
+    return w;
+  }
+
+  it('says nothing is in the way where a climber can actually stand', () => {
+    const w = roomWithFakeWall();
+    // Mid-air, well clear of the fake wall and of the ground.
+    expect(w.climberBlockedAt(64, 16)).toBe(false);
+  });
+
+  it('catches a climber standing inside a fake wall', () => {
+    const w = roomWithFakeWall();
+    const wall = w.objects.find((o) => o instanceof FakeWall);
+    expect(wall).toBeDefined();
+    expect(w.climberBlockedAt(12, 36)).toBe(true);
+  });
+
+  it('stops catching them once the wall is gone from this world too', () => {
+    const w = roomWithFakeWall();
+    const wall = w.objects.find((o) => o instanceof FakeWall);
+    if (wall) w.destroyObject(wall);
+    expect(w.climberBlockedAt(12, 36)).toBe(false);
+  });
+
+  it('catches a crumbling floor that is still there, and not one that has gone', () => {
+    const w = newWorld();
+    w.loadRoom(3, 0);
+    const floor = w.objects.find((o) => o instanceof FallFloor);
+    expect(floor).toBeDefined();
+    if (!floor) return;
+
+    expect(w.climberBlockedAt(floor.x - 1, floor.y - 3)).toBe(true);
+
+    // State 2 is the stretch where it has dropped and is waiting to come
+    // back; `collideable` going false is what takes it out of `is_solid`.
+    (floor as FallFloor).state = 2;
+    floor.collideable = false;
+    expect(w.climberBlockedAt(floor.x - 1, floor.y - 3)).toBe(false);
+  });
+
+  it('does not count a moving platform, which is one-way and stood on', () => {
+    const w = newWorld();
+    w.loadRoom(2, 1);
+    const platform = w.objects.find((o) => o instanceof Platform);
+    expect(platform).toBeDefined();
+    if (!platform) return;
+
+    // Somewhere the room itself is clear, so the only thing that could block
+    // a climber there is the platform.
+    let clear: { x: number; y: number } | null = null;
+    for (let y = 8; y < 112 && !clear; y += 8) {
+      for (let x = 8; x < 112; x += 8) {
+        if (!w.climberBlockedAt(x, y)) {
+          clear = { x, y };
+          break;
+        }
+      }
+    }
+    expect(clear).not.toBeNull();
+    if (!clear) return;
+
+    platform.x = clear.x;
+    platform.y = clear.y + 8;
+    expect(w.climberBlockedAt(clear.x, clear.y)).toBe(false);
   });
 });

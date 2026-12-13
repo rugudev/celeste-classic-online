@@ -363,7 +363,10 @@ export class Attract {
     if (world.isFrozen) return;
     g.camera(0, 0);
     g.pal();
-    drawGhosts(g, this.ghosts, world.levelIndex(), { showName: false });
+    drawGhosts(g, this.ghosts, world.levelIndex(), {
+      showName: false,
+      blocked: (x, y) => world.climberBlockedAt(x, y),
+    });
   }
 
   /** Where a racer goes after leaving a room: the next one with a way through. */

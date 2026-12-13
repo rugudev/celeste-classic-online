@@ -142,6 +142,72 @@ describe('drawGhost', () => {
     expect(at(1, 0)).toBe(8);
   });
 
+  it('thins a ghost that is behind something in your world', () => {
+    const ghost = createGhost('a', '', 12);
+    ghost.state = state();
+    drawGhost(gfx, ghost, { showName: false, blocked: () => true });
+
+    let drawn = 0;
+    for (let y = 40; y < 48; y++) for (let x = 40; x < 48; x++) if (at(x, y) !== 0) drawn++;
+    // Some of it survives, so it still reads as somebody - but not the solid
+    // 64 pixels an unobstructed ghost gets.
+    expect(drawn).toBeGreaterThan(0);
+    expect(drawn).toBeLessThan(64);
+  });
+
+  it('asks about the sprite position it is drawing at', () => {
+    const ghost = createGhost('a', '', 12);
+    ghost.state = state({ x: 72, y: 24 });
+    const asked: [number, number][] = [];
+    drawGhost(gfx, ghost, {
+      showName: false,
+      blocked: (x, y) => {
+        asked.push([x, y]);
+        return false;
+      },
+    });
+    expect(asked).toEqual([[72, 24]]);
+  });
+
+  it('thins further when the viewer has already faded their ghosts', () => {
+    const count = (opts: Parameters<typeof drawGhost>[2]): number => {
+      gfx.cls(0);
+      const ghost = createGhost('a', '', 12);
+      ghost.state = state();
+      drawGhost(gfx, ghost, opts);
+      let drawn = 0;
+      for (let y = 40; y < 48; y++) for (let x = 40; x < 48; x++) if (at(x, y) !== 0) drawn++;
+      return drawn;
+    };
+    const faded = count({ showName: false, dither: DITHER_HALF });
+    const both = count({ showName: false, dither: DITHER_HALF, blocked: () => true });
+    // Stencils mask out pixels, so combining them can only ever take more.
+    expect(both).toBeLessThan(faded);
+    expect(both).toBeGreaterThan(0);
+  });
+
+  it('drops the hair and the dash spray while behind something', () => {
+    const ghost = createGhost('a', '', 12);
+    ghost.state = state();
+    resetGhostHair(ghost);
+    for (let i = 0; i < 3; i++) updateGhostHair(ghost);
+    ghost.state = state({ dashing: true });
+    updateGhostDash(ghost);
+
+    gfx.cls(0);
+    drawGhost(gfx, ghost, { showName: false, blocked: () => true });
+    // Nothing drawn outside the body's own 8x8: no hair trailing out of the
+    // wall, no smoke sprayed over the rock.
+    let outside = 0;
+    for (let y = 24; y < 64; y++) {
+      for (let x = 24; x < 64; x++) {
+        if (x >= 40 && x < 48 && y >= 40 && y < 48) continue;
+        if (at(x, y) !== 0) outside++;
+      }
+    }
+    expect(outside).toBe(0);
+  });
+
   it('draws nothing for a dead ghost', () => {
     const ghost = createGhost('a', 'bob', 12);
     ghost.state = state({ dead: true });

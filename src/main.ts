@@ -664,6 +664,7 @@ async function boot(): Promise<void> {
           dither: ghostOpacityStencil(settings.ghostOpacity),
           showName: settings.showNames,
           dashEffects: settings.dashEffects,
+          blocked: (x, y) => world.climberBlockedAt(x, y),
         });
       }
       gfx.present(ctx);
