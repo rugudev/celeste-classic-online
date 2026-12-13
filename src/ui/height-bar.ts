@@ -323,15 +323,18 @@ export class HeightBar {
   private shown = '';
   private visible = false;
   private height = 0;
+  private anchored = false;
+  private marginOverride: number | null = null;
 
   /**
-   * `host` is the element the gauge is positioned inside, and `screen` the
-   * game canvas it must not cover - the space left either side of it is what
-   * decides which gauge is drawn.
+   * `host` is the stage the gauge floats inside on narrow screens, `screen`
+   * the game canvas it must not cover, and `anchoredHost` the container beside
+   * the canvas it docks into on wide desktop screens.
    */
   constructor(
-    host: HTMLElement,
+    private readonly host: HTMLElement,
     private readonly screen: HTMLElement,
+    private readonly anchoredHost: HTMLElement = host,
   ) {
     // The flag says "summit" on its own; the word would only be the caption
     // of a picture nobody needs captioned.
@@ -349,6 +352,22 @@ export class HeightBar {
     }
   }
 
+  /**
+   * Docks the gauge directly beside the game canvas on wide desktops (with
+   * labels flowing right, away from the screen), or floats it in the stage's
+   * right margin on narrow viewports.
+   */
+  setAnchored(anchored: boolean, availableMargin?: number): void {
+    const nextMargin = anchored ? (availableMargin ?? null) : null;
+    if (anchored === this.anchored && nextMargin === this.marginOverride) return;
+    this.anchored = anchored;
+    this.marginOverride = nextMargin;
+    this.root.classList.toggle('hb-anchored', anchored);
+    const parent = anchored ? this.anchoredHost : this.host;
+    if (this.root.parentElement !== parent) parent.append(this.root);
+    this.measure();
+  }
+
   setVisible(visible: boolean): void {
     if (visible === this.visible) return;
     this.visible = visible;
@@ -360,11 +379,16 @@ export class HeightBar {
   }
 
   /** Re-reads the room beside the screen and swaps the gauge if it changed. */
-  private measure(): void {
-    const host = this.root.parentElement;
-    if (!host) return;
-    const margin = (host.clientWidth - this.screen.clientWidth) / 2;
-    const height = Math.round(Math.min(window.innerHeight * HEIGHT_SHARE, MAX_HEIGHT) / 2) * 2;
+  measure(): void {
+    const margin =
+      this.marginOverride !== null
+        ? this.marginOverride
+        : (this.host.clientWidth - this.screen.clientWidth) / 2;
+    const targetHeight =
+      this.anchored && this.screen.clientHeight > 0
+        ? Math.min(this.screen.clientHeight * 0.82, MAX_HEIGHT)
+        : Math.min(window.innerHeight * HEIGHT_SHARE, MAX_HEIGHT);
+    const height = Math.max(120, Math.round(targetHeight / 2) * 2);
 
     const spec = chooseGauge(margin);
     const key = spec ? `${spec.kind}:${spec.width}:${spec.showNames}:${height}` : 'none';

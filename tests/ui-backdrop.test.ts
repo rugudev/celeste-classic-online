@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { displaySize, limitedDisplaySize } from '../src/engine/gfx.ts';
-import { paintBackdrop, type BackdropLayout } from '../src/ui/backdrop.ts';
+import { paintBackdrop, paintSky, type BackdropLayout } from '../src/ui/backdrop.ts';
 
 /** The 1280x800 layout the design was drawn at: race at 4x, card beside it. */
 const LAPTOP: BackdropLayout = {
@@ -67,5 +67,21 @@ describe('limitedDisplaySize', () => {
 
   it('never goes under 3x', () => {
     expect(limitedDisplaySize(1280, 705, 200)).toBe(384);
+  });
+});
+
+describe('paintSky', () => {
+  it('fills the stage with deterministic pixel blocks inside bounds', () => {
+    const sky = paintSky(1440, 840, 5);
+    expect(sky.cols).toBe(Math.ceil(1440 / 5));
+    expect(sky.rows).toBe(Math.ceil(840 / 5));
+    expect(sky.blocks.length).toBeGreaterThan(50);
+    for (const b of sky.blocks) {
+      expect(b.x).toBeGreaterThanOrEqual(0);
+      expect(b.y).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.w).toBeLessThanOrEqual(sky.cols);
+      expect(b.y + b.h).toBeLessThanOrEqual(sky.rows);
+    }
+    expect(paintSky(1440, 840, 5)).toEqual(sky);
   });
 });

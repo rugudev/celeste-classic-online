@@ -38,49 +38,82 @@ body {
   flex-direction: column;
 }
 
-/* The header strip above the screen: wordmark on landing, session controls in game. */
+/* The header strip above the screen: wordmark everywhere, plus session controls in game. */
 #topbar {
+  position: relative;
+  z-index: 3;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 6px
-    max(12px, env(safe-area-inset-left));
-  border-bottom: 1px solid rgba(58, 63, 88, 0.45);
+  gap: 12px;
+  padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px
+    max(16px, env(safe-area-inset-left));
+  border-bottom: 1px solid transparent;
 }
 
 #topbar:empty {
   display: none;
 }
 
-/* A touch bigger than a footer tag: it is the only thing up here to hit. */
-#topbar button {
-  padding: 4px 10px;
-}
-
 .topbar-toggles {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
-#topbar button.topbar-sound {
+#topbar button.topbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #c2c3c7;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
+}
+
+#topbar button.topbar-btn:hover,
+#topbar button.topbar-btn:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
+button.topbar-icon {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 28px;
+  width: 32px;
+  height: 30px;
   padding: 0;
   color: #c2c3c7;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
 }
 
-#topbar button.topbar-sound.off {
+button.topbar-icon.off {
   color: var(--muted);
 }
 
-#topbar button.topbar-sound:hover,
-#topbar button.topbar-sound:focus-visible {
+button.topbar-icon:hover,
+button.topbar-icon:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
   color: var(--fg);
+}
+
+/* On narrow phones during play, drop the wordmark so Leave + toggles never crowd. */
+@media (max-width: 540px) {
+  #topbar:not(.shell) .wordmark {
+    display: none;
+  }
 }
 
 #stage {
@@ -91,8 +124,16 @@ body {
   min-height: 0;
 }
 
+/* Transparent wrappers outside wide gameplay so #screen remains a direct stage grid item. */
+#workspace,
+#game-area,
+#canvas-col {
+  display: contents;
+}
+
 #screen {
   position: relative;
+  z-index: 1;
   display: block;
   /* Nearest-neighbour upscaling: PICO-8 pixels must stay square and hard-edged. */
   image-rendering: pixelated;
@@ -102,13 +143,57 @@ body {
   -webkit-user-select: none;
 }
 
+/* Carry the landing page's pixel frame into gameplay whenever there is room. */
+@media (min-width: 520px) {
+  #stage.in-game #screen {
+    outline: 2px solid var(--fg);
+    box-shadow: 6px 6px 0 var(--accent-deep);
+  }
+}
+
+/* Wide desktop gameplay: Option A two-column workspace (left console + right game & mountain). */
+#stage.wide-game {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 24px 16px;
+}
+
+#stage.wide-game #workspace {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 28px;
+}
+
+#stage.wide-game #game-area {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+#stage.wide-game #canvas-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+#stage.wide-game #screen {
+  outline: 2px solid var(--fg);
+  box-shadow: 8px 8px 0 var(--accent-deep);
+}
+
 .hidden {
   display: none !important;
 }
 
-/* The mountain behind the wide title screens (ui/backdrop.ts). */
+/* The mountain behind wide landing and the quiet starfield behind gameplay (ui/backdrop.ts). */
 #backdrop {
   position: absolute;
+  z-index: 0;
   image-rendering: pixelated;
   pointer-events: none;
 }
@@ -121,24 +206,51 @@ body {
 
 .overlay {
   position: absolute;
+  z-index: 4;
   inset: 0;
   display: grid;
   place-items: center;
   padding: 16px;
-  background: rgba(10, 11, 16, 0.62);
+  background: rgba(10, 11, 16, 0.72);
 }
 
 .screen {
-  width: min(340px, 100%);
+  width: min(380px, 100%);
   max-height: 100%;
   overflow-y: auto;
-  padding: 20px;
-  background: var(--panel);
-  border: 2px solid var(--border);
-  border-radius: 4px;
+  padding: 24px;
+  background: #000;
+  border: 2px solid var(--fg);
+  border-radius: 0;
+  box-shadow: 6px 6px 0 var(--accent-deep);
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.modal-heading {
+  margin: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.modal-action {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+button.primary.modal-cta {
+  height: 44px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  border: 0;
+  border-radius: 0;
+  box-shadow: 0 4px 0 var(--accent-deep);
 }
 
 .logo {
@@ -163,10 +275,10 @@ body {
   align-items: center;
   gap: 8px;
   margin-top: 4px;
-  font-size: 11px;
-  color: #5f574f;
-  text-transform: lowercase;
-  letter-spacing: 0.04em;
+  font-size: 10px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
 }
 
 /* The lines either side of the label. */
@@ -276,8 +388,11 @@ button.primary:active {
 }
 
 button.tiny {
-  padding: 2px 7px;
+  padding: 3px 8px;
   font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  border-radius: 0;
 }
 
 button:disabled {
@@ -302,10 +417,17 @@ button:disabled:active {
   gap: 10px;
 }
 
-.settings .label {
+.settings-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.settings-controls .label {
   width: 64px;
 }
 
+.settings-controls .hint:empty,
 .settings .hint:empty {
   display: none;
 }
@@ -313,6 +435,196 @@ button:disabled:active {
 .hint.small {
   font-size: 11px;
   min-height: 0;
+}
+
+/* -- desktop left console (Option A) -------------------------------------- */
+
+.game-console {
+  width: 368px;
+  height: var(--game-size, 512px);
+  flex: none;
+  background: #000;
+  border: 2px solid var(--fg);
+  border-radius: 0;
+  box-shadow: 8px 8px 0 var(--accent-deep);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.console-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.console-head-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.console-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.micro-label {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.console-code {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--fg);
+}
+
+.console-btn {
+  flex: none;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-radius: 0;
+}
+
+.console-tabs {
+  flex: none;
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+
+.console-tab {
+  flex: 1;
+  padding: 9px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: #08090e;
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.console-tab:last-child {
+  border-right: 0;
+}
+
+.console-tab:hover {
+  background: #151724;
+  border-color: var(--border);
+  color: var(--fg);
+}
+
+.console-tab.active,
+.console-tab.active:hover {
+  background: #000;
+  color: var(--fg);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.console-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.console-roster {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: #07080d;
+}
+
+.console-roster:empty {
+  display: none;
+}
+
+.console-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 20px 18px;
+  gap: 12px;
+}
+
+.console-empty-code {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: var(--fg);
+}
+
+.console-empty-copy {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #c2c3c7;
+  max-width: 260px;
+}
+
+button.primary.console-cta {
+  height: 44px;
+  padding: 0 18px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  border: 0;
+  border-radius: 0;
+  box-shadow: 0 4px 0 var(--accent-deep);
+}
+
+.console-chat-slot {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 20px 18px;
+  gap: 8px;
+}
+
+.console-chat-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  max-width: 240px;
+}
+
+.console-settings {
+  padding: 12px 14px;
+  gap: 8px;
+}
+
+.console-notice {
+  flex: none;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: #07080d;
 }
 
 /* -- landing (title and invite) ------------------------------------------- */
@@ -629,11 +941,11 @@ button:disabled:active {
 }
 
 .seg button:first-child {
-  border-radius: 3px 0 0 3px;
+  border-radius: 0;
 }
 
 .seg button:last-child {
-  border-radius: 0 3px 3px 0;
+  border-radius: 0;
 }
 
 .seg button:hover {
@@ -678,6 +990,7 @@ body.touch-mode .seg button {
 
 .heightbar {
   position: absolute;
+  z-index: 2;
   top: 50%;
   right: 12px;
   transform: translateY(-50%);
@@ -690,6 +1003,24 @@ body.touch-mode .seg button {
   font-size: 10px;
   color: var(--muted);
   text-transform: lowercase;
+}
+
+/* Anchored right beside the framed canvas on wide desktops. */
+.heightbar.hb-anchored {
+  position: relative;
+  top: auto;
+  right: auto;
+  transform: none;
+  height: var(--game-size, 512px);
+  justify-content: center;
+  flex: none;
+}
+
+.heightbar.hb-anchored .hb-label {
+  right: auto;
+  left: 100%;
+  margin-right: 0;
+  margin-left: 5px;
 }
 
 .hb-cap {
@@ -756,6 +1087,8 @@ body.touch-mode .seg button {
 /* -- footer / lobby bar --------------------------------------------------- */
 
 #hud {
+  position: relative;
+  z-index: 2;
   padding: 8px 12px;
   display: flex;
   flex-direction: column;
@@ -801,11 +1134,18 @@ body.touch-mode .seg button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 2px 8px;
+  padding: 3px 8px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: 0;
   font-size: 12px;
+}
+
+.player-swatch {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border: 1px solid #000;
 }
 
 .pname {

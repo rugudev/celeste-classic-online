@@ -8,6 +8,8 @@
  */
 
 import { BTN_DASH, BTN_DOWN, BTN_JUMP, BTN_LEFT, BTN_RIGHT, BTN_UP } from '../engine/input.ts';
+import { cssColour } from '../engine/palette.ts';
+import { ghostColour } from '../ghosts/render.ts';
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import type { PeerView } from '../net/session.ts';
 import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
@@ -23,6 +25,9 @@ import {
   spriteIcon,
   uiIcon,
 } from './icons.ts';
+import { formatAltitude } from './runs.ts';
+import type { Preferences } from './settings.ts';
+import { SettingsControls } from './settings-menu.ts';
 
 const GITHUB_URL = 'https://github.com/rugudev/celeste-classic-online';
 /** Placeholder until the write-up is published; swap in the blog post URL here. */
@@ -59,7 +64,12 @@ export interface OverlayCallbacks {
   onNameChange(name: string): void;
   onToggleMute(): void;
   onOpenSettings(): void;
+  onPreferencesChange(patch: Partial<Preferences>): void;
+  onLayoutChange?(): void;
 }
+
+/** Your own Madeline keeps red hair across the game, mountain gauge and roster. */
+const SELF_COLOUR = cssColour(8);
 
 /**
  * Why a session ended, and what can be done about it.
@@ -118,10 +128,43 @@ export class Overlay {
   private readonly inviteHeading = el('h1', 'invited');
   private readonly inviteRoom = el('p', 'hint');
   private readonly connectingText = el('p', 'big');
-  private readonly errorTitle = el('h2', 'logo', 'disconnected');
+  private readonly errorHeading = el('h2', 'modal-heading');
   private readonly errorText = el('p', 'big');
   private readonly errorActions = el('div', 'row actions');
-  private readonly retryButton = button('primary', 'try again', () => this.retry());
+  private readonly retryButton = button('primary modal-cta', 'TRY AGAIN', () => this.retry());
+
+  // -- desktop left console (Option A: Unified Tabbed Console) ---------------
+  private readonly gameConsole = el('aside', 'game-console hidden');
+  private readonly consoleRoomHead = el('div', 'console-head');
+  private readonly consoleRoomCode = el('span', 'console-code');
+  private readonly consoleLocalTag = el('span', 'tag hidden', 'local');
+  private readonly consoleCopyBtn = button('console-btn', 'COPY LINK', () =>
+    this.copyShareLink(this.consoleCopyBtn, 'COPY LINK'),
+  );
+  private readonly consoleSoloHead = el('div', 'console-head hidden');
+  private readonly soloBestValue = el('span', 'console-code', '100 M');
+  private readonly soloCollapseBtn = button('topbar-icon', undefined, () =>
+    this.setSoloCollapsed(true),
+  );
+  private readonly consoleTabs = el('div', 'console-tabs');
+  private readonly roomTabBtn = button('console-tab active', 'ROOM', () =>
+    this.setConsoleTab('room'),
+  );
+  private readonly settingsTabBtn = button('console-tab', 'SETTINGS', () =>
+    this.setConsoleTab('settings'),
+  );
+  private readonly consoleRoomPane = el('div', 'console-pane');
+  private readonly consoleRoster = el('div', 'console-roster');
+  private readonly consoleHostAlone = el('div', 'console-empty');
+  private readonly hostAloneCode = el('span', 'console-empty-code');
+  private readonly hostAloneCopyBtn = button('primary console-cta', 'COPY INVITE LINK', () =>
+    this.copyShareLink(this.hostAloneCopyBtn, 'COPY INVITE LINK'),
+  );
+  private readonly consoleChatSlot = el('div', 'console-chat-slot hidden');
+  private readonly consoleSettingsPane = el('div', 'console-pane console-settings hidden');
+  private readonly consoleSettingsNote = el('p', 'hint small', 'changes apply live');
+  private readonly consoleSettings: SettingsControls;
+  private readonly consoleNotice = el('div', 'notice console-notice hidden');
 
   private readonly roster = el('div', 'roster');
   private readonly roomLine = el('div', 'roomline');
@@ -130,17 +173,21 @@ export class Overlay {
    * of the page with the other framing, not buried at the end of the footer
    * behind the room code and the player list.
    */
-  private readonly leaveButton = button('tiny', 'leave', () => this.callbacks.onLeave());
-  /** Right-aligned topbar actions (sound toggle while playing; settings + sound on invite). */
+  private readonly leaveButton = button('topbar-btn', undefined, () => this.callbacks.onLeave());
+  /** Right-aligned topbar actions. */
   private readonly topbarToggles = el('div', 'topbar-toggles');
-  private readonly muteButton = button('topbar-sound', undefined, () =>
+  private readonly muteButton = button('topbar-icon', undefined, () =>
     this.callbacks.onToggleMute(),
   );
-  /** Beside the way out: both are about the session rather than the game. */
-  private readonly settingsButton = button('tiny', 'settings', () =>
+  /** Gear button in topbar (used on invite, narrow viewports, and touch mode). */
+  private readonly settingsButton = button('topbar-icon', undefined, () =>
     this.callbacks.onOpenSettings(),
   );
-  /** The project's name, at the left of the top bar outside a game. */
+  /** Restores the collapsed solo side panel on wide desktops. */
+  private readonly expandPanelButton = button('topbar-btn hidden', undefined, () =>
+    this.setSoloCollapsed(false),
+  );
+  /** The project's name, kept in the top bar across landing and gameplay. */
   private readonly wordmark = el('span', 'wordmark');
   private readonly noticeLine = el('div', 'notice');
   private readonly controlsLine = el('div', 'controls');
@@ -152,6 +199,15 @@ export class Overlay {
   private screen: ScreenName = 'title';
   /** Which half of the title card is on show: mode choice or multiplayer lobby. */
   private titleStep: 'choose' | 'together' = 'choose';
+  /** Active tab inside the desktop multiplayer console. */
+  private consoleTab: 'room' | 'settings' = 'room';
+  /** Whether the user collapsed the solo side panel for pure centered focus. */
+  private soloCollapsed = false;
+  /** Whether the viewport is wide enough (and non-touch) for the 2-column layout. */
+  private wideGame = false;
+  /** Current room share parameters for copy-link buttons. */
+  private activeRoom: { code: string; mode: TransportMode } | null = null;
+  private readonly copyTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
   /** The room the error screen's "try again" would rejoin, if any. */
   private retryCode: string | null = null;
   private muted = false;
@@ -161,21 +217,30 @@ export class Overlay {
 
   constructor(
     private readonly host: HTMLElement,
+    private readonly workspace: HTMLElement,
+    private readonly canvasCol: HTMLElement,
     private readonly topbar: HTMLElement,
     private readonly footer: HTMLElement,
     private readonly callbacks: OverlayCallbacks,
     private readonly sprites: Uint8Array,
   ) {
+    this.consoleSettings = new SettingsControls(
+      (patch) => this.callbacks.onPreferencesChange(patch),
+      { blurOnPointer: true },
+    );
+
     this.buildTitle();
     this.buildInvite();
     this.buildConnecting();
     this.buildError();
     this.buildControls();
-    this.settingsButton.title = 'settings (Esc)';
+    this.buildTopbarControls();
+    this.buildConsole();
     this.refreshControls();
 
     this.panel.append(this.titleView, this.inviteView, this.connectingView, this.errorView);
     this.host.append(this.panel);
+    this.workspace.prepend(this.gameConsole);
     // The controls hint comes first, so the keys are always directly under the
     // canvas instead of after however much room and roster happens to be there.
     this.footer.replaceChildren(this.controlsLine, this.roomLine, this.roster, this.noticeLine);
@@ -330,12 +395,10 @@ export class Overlay {
   private buildInvite(): void {
     // Someone followed a link to a particular room: joining it is the only
     // thing they came to do, so it is the only thing offered.
-    this.inviteView.append(
-      this.inviteHeading,
-      this.inviteRoom,
-      this.inviteIdentity,
-      button('primary', 'join the room', () => this.tryJoin()),
-    );
+    const joinBtn = button('primary icon-btn', undefined, () => this.tryJoin());
+    joinBtn.append(spriteIcon(this.sprites, KEY_SPRITE, 3), el('span', '', 'JOIN THE ROOM'));
+    this.inviteView.classList.add('lobby');
+    this.inviteView.append(this.inviteHeading, this.inviteRoom, this.inviteIdentity, joinBtn);
   }
 
   /**
@@ -352,15 +415,18 @@ export class Overlay {
     this.inviteHeading.textContent = from
       ? `${from} invited you to climb`
       : 'you have been invited to climb';
-    this.inviteRoom.textContent = `room ${code}`;
+    this.inviteRoom.textContent = `ROOM ${code}`;
 
     if (this.screen === 'title' || this.screen === 'invite') this.show('invite');
   }
 
   private buildConnecting(): void {
+    const heading = el('h2', 'modal-heading');
+    heading.append(el('span', 'sr-only', 'connecting'), pixelText('connecting', 3));
     this.connectingView.append(
+      heading,
       this.connectingText,
-      button('', 'cancel', () => this.callbacks.onLeave()),
+      button('modal-action', 'CANCEL', () => this.callbacks.onLeave()),
     );
   }
 
@@ -369,11 +435,125 @@ export class Overlay {
    * which dropped the code and left retyping it as the sole way to try again.
    */
   private buildError(): void {
+    this.setErrorHeading('disconnected');
     this.errorActions.append(
-      button('', 'play solo', () => this.callbacks.onSolo()),
-      button('', 'back', () => this.callbacks.onLeave()),
+      button('modal-action', 'PLAY SOLO', () => this.callbacks.onSolo()),
+      button('modal-action', 'BACK', () => this.callbacks.onLeave()),
     );
-    this.errorView.append(this.errorTitle, this.errorText, this.retryButton, this.errorActions);
+    this.errorView.append(this.errorHeading, this.errorText, this.retryButton, this.errorActions);
+  }
+
+  private setErrorHeading(title: string): void {
+    this.errorHeading.replaceChildren(el('span', 'sr-only', title), pixelText(title, 3));
+  }
+
+  private buildTopbarControls(): void {
+    this.leaveButton.append(uiIcon('back', 1), el('span', '', 'LEAVE'));
+    this.leaveButton.setAttribute('aria-label', 'Leave game');
+    this.leaveButton.title = 'Leave to title';
+
+    this.settingsButton.append(uiIcon('gear'));
+    this.settingsButton.setAttribute('aria-label', 'Settings');
+    this.settingsButton.title = 'Settings (Esc)';
+
+    this.expandPanelButton.append(uiIcon('panelOpen', 1), el('span', '', 'PANEL'));
+    this.expandPanelButton.setAttribute('aria-label', 'Show side panel');
+    this.expandPanelButton.title = 'Show settings panel';
+
+    // Mouse clicks on topbar actions should not trap keyboard input during play.
+    for (const btn of [this.muteButton, this.expandPanelButton]) {
+      btn.addEventListener('click', (e) => {
+        if (e.detail > 0) btn.blur();
+      });
+    }
+  }
+
+  /**
+   * The desktop left console (Option A): one landing-framed black card beside
+   * the game canvas. In multiplayer it holds the room header, tabs (Room /
+   * Settings), climber roster, host-alone invite prompt, and reserved chat
+   * space; in solo it shows Best Altitude + live Settings with a collapse
+   * toggle.
+   */
+  private buildConsole(): void {
+    const roomInfo = el('div', 'console-head-info');
+    const roomMeta = el('div', 'console-meta-row');
+    roomMeta.append(el('span', 'micro-label', 'ROOM'), this.consoleLocalTag);
+    roomInfo.append(roomMeta, this.consoleRoomCode);
+    this.consoleRoomHead.append(roomInfo, this.consoleCopyBtn);
+
+    const soloInfo = el('div', 'console-head-info');
+    soloInfo.append(el('span', 'micro-label', 'SOLO CLIMB · BEST'), this.soloBestValue);
+    this.soloCollapseBtn.append(uiIcon('panelClose'));
+    this.soloCollapseBtn.setAttribute('aria-label', 'Hide side panel');
+    this.soloCollapseBtn.title = 'Hide side panel';
+    this.consoleSoloHead.append(soloInfo, this.soloCollapseBtn);
+
+    this.consoleTabs.setAttribute('role', 'tablist');
+    this.roomTabBtn.setAttribute('role', 'tab');
+    this.roomTabBtn.setAttribute('aria-selected', 'true');
+    this.settingsTabBtn.setAttribute('role', 'tab');
+    this.settingsTabBtn.setAttribute('aria-selected', 'false');
+    for (const btn of [
+      this.roomTabBtn,
+      this.settingsTabBtn,
+      this.consoleCopyBtn,
+      this.hostAloneCopyBtn,
+      this.soloCollapseBtn,
+    ]) {
+      btn.addEventListener('click', (e) => {
+        if (e.detail > 0) btn.blur();
+      });
+    }
+    this.consoleTabs.append(this.roomTabBtn, this.settingsTabBtn);
+
+    const aloneTitle = el('span', 'micro-label', 'WAITING FOR CLIMBERS');
+    const aloneCopy = el(
+      'p',
+      'console-empty-copy',
+      'Share this link with friends. Their ghosts will appear live on your mountain.',
+    );
+    this.consoleHostAlone.append(aloneTitle, this.hostAloneCode, aloneCopy, this.hostAloneCopyBtn);
+
+    const chatTitle = el('span', 'micro-label', 'ROOM CHAT');
+    const chatCopy = el(
+      'p',
+      'console-chat-note',
+      'Everyone in this room is climbing live. Peer-to-peer chat lands here next.',
+    );
+    this.consoleChatSlot.append(chatTitle, chatCopy);
+
+    this.consoleRoomPane.append(this.consoleRoster, this.consoleHostAlone, this.consoleChatSlot);
+
+    this.consoleSettingsPane.append(this.consoleSettingsNote, this.consoleSettings.root);
+
+    this.gameConsole.setAttribute('aria-label', 'Session panel');
+    this.gameConsole.append(
+      this.consoleRoomHead,
+      this.consoleSoloHead,
+      this.consoleTabs,
+      this.consoleRoomPane,
+      this.consoleSettingsPane,
+      this.consoleNotice,
+    );
+  }
+
+  private setConsoleTab(tab: 'room' | 'settings'): void {
+    this.consoleTab = tab;
+    const isSettings = tab === 'settings';
+    this.roomTabBtn.classList.toggle('active', !isSettings);
+    this.roomTabBtn.setAttribute('aria-selected', String(!isSettings));
+    this.settingsTabBtn.classList.toggle('active', isSettings);
+    this.settingsTabBtn.setAttribute('aria-selected', String(isSettings));
+    this.syncConsoleView();
+  }
+
+  private setSoloCollapsed(collapsed: boolean): void {
+    if (collapsed === this.soloCollapsed) return;
+    this.soloCollapsed = collapsed;
+    this.syncConsoleView();
+    this.syncTopbar();
+    this.callbacks.onLayoutChange?.();
   }
 
   private retry(): void {
@@ -386,9 +566,9 @@ export class Overlay {
   showError(detail: ErrorDetail): void {
     const code = detail.retryCode ? normaliseRoomCode(detail.retryCode) : null;
     this.retryCode = code;
-    this.errorTitle.textContent = detail.title;
+    this.setErrorHeading(detail.title);
     this.errorText.textContent = detail.message;
-    this.retryButton.textContent = code ? `try ${code} again` : 'try again';
+    this.retryButton.textContent = code ? `TRY ${code} AGAIN` : 'TRY AGAIN';
     this.retryButton.classList.toggle('hidden', code === null);
     // Keep the code to hand, so leaving this screen lands on a filled-in join.
     if (code) this.codeInput.value = code;
@@ -494,7 +674,14 @@ export class Overlay {
     if (enabled === this.touchMode) return;
     this.touchMode = enabled;
     document.body.classList.toggle('touch-mode', enabled);
+    if (enabled) this.setWideGame(false);
+    this.syncTopbar();
     this.refreshFooter();
+  }
+
+  /** Whether touch controls have been enabled on this device. */
+  get isTouchMode(): boolean {
+    return this.touchMode;
   }
 
   /** Syncs the footer's sound hint, card toggle and topbar button with mute state. */
@@ -515,22 +702,104 @@ export class Overlay {
     }
   }
 
-  /** Collapses the footer when nothing inside it is shown (e.g. landing or solo on phone). */
+  /** Collapses the footer when nothing inside it is shown (e.g. landing, wide desktop or solo on phone). */
   private refreshFooter(): void {
-    const controlsVisible = !this.touchMode && !this.controlsLine.classList.contains('hidden');
-    const hasRoom = this.roomLine.childElementCount > 0;
-    const hasRoster = this.roster.childElementCount > 0;
-    const hasNotice = !this.noticeLine.classList.contains('hidden');
+    const inWide = this.inGame && this.wideGame;
+    const controlsVisible =
+      !inWide && !this.touchMode && !this.controlsLine.classList.contains('hidden');
+    const hasRoom = !inWide && this.roomLine.childElementCount > 0;
+    const hasRoster = !inWide && this.roster.childElementCount > 0;
+    const hasNotice = !inWide && !this.noticeLine.classList.contains('hidden');
     this.footer.classList.toggle(
       'hidden',
       !controlsVisible && !hasRoom && !hasRoster && !hasNotice,
     );
   }
 
-  /** Shows or clears a non-fatal notice in the footer while playing. */
+  /** Syncs the top bar across landing, invite, solo and multiplayer screens. */
+  private syncTopbar(): void {
+    const inGame = this.inGame;
+    if (inGame) {
+      const toggles: HTMLElement[] = [];
+      if (this.wideGame && this.screen === 'solo' && this.soloCollapsed) {
+        this.expandPanelButton.classList.remove('hidden');
+        toggles.push(this.expandPanelButton);
+      } else {
+        this.expandPanelButton.classList.add('hidden');
+      }
+      // On wide desktops settings live inline inside the console; on narrow or
+      // touch screens the gear opens the modal dialog.
+      if (!this.wideGame) toggles.push(this.settingsButton);
+      toggles.push(this.muteButton);
+      this.topbarToggles.replaceChildren(...toggles);
+      this.topbar.replaceChildren(this.leaveButton, this.wordmark, this.topbarToggles);
+    } else if (this.screen === 'invite') {
+      this.topbarToggles.replaceChildren(this.settingsButton, this.muteButton);
+      this.topbar.replaceChildren(this.wordmark, this.topbarToggles);
+    } else {
+      this.topbar.replaceChildren(this.wordmark);
+    }
+    this.topbar.classList.toggle('shell', !inGame);
+  }
+
+  /** Syncs which sections of the desktop left console are shown right now. */
+  private syncConsoleView(): void {
+    const solo = this.screen === 'solo';
+    const visible = this.consoleVisible;
+    this.gameConsole.classList.toggle('hidden', !visible);
+    if (!visible) return;
+
+    this.consoleRoomHead.classList.toggle('hidden', solo);
+    this.consoleSoloHead.classList.toggle('hidden', !solo);
+    this.consoleTabs.classList.toggle('hidden', solo);
+
+    const showSettings = solo || this.consoleTab === 'settings';
+    this.consoleRoomPane.classList.toggle('hidden', showSettings);
+    this.consoleSettingsPane.classList.toggle('hidden', !showSettings);
+    this.consoleSettings.setSoloHint(solo);
+    this.consoleSettingsNote.classList.toggle('hidden', solo);
+  }
+
+  /** Switches between the wide 2-column desktop gameplay layout and the narrow/touch stack. */
+  setWideGame(wide: boolean): void {
+    const next = wide && !this.touchMode;
+    if (next === this.wideGame) return;
+    this.wideGame = next;
+
+    // On wide desktop, keycaps sit directly beneath the framed game canvas;
+    // on narrow screens they sit in the footer HUD.
+    if (this.inGame && this.wideGame) {
+      this.canvasCol.append(this.controlsLine);
+    } else {
+      this.footer.prepend(this.controlsLine);
+    }
+    this.syncConsoleView();
+    this.syncTopbar();
+    this.refreshFooter();
+  }
+
+  /** Keeps the inline desktop settings synced with the player's preferences. */
+  syncPreferences(prefs: Readonly<Preferences>): void {
+    this.consoleSettings.sync(prefs);
+  }
+
+  /** Updates the solo panel's best-altitude readout. */
+  setBestAltitude(level: number): void {
+    this.soloBestValue.textContent = formatAltitude(level).toUpperCase();
+  }
+
+  /** Flips between Room and Settings tabs inside the desktop multiplayer console. */
+  toggleConsoleSettingsTab(): void {
+    if (!this.consoleVisible || this.screen !== 'playing') return;
+    this.setConsoleTab(this.consoleTab === 'settings' ? 'room' : 'settings');
+  }
+
+  /** Shows or clears a non-fatal notice while playing. */
   setNotice(text: string): void {
     this.noticeLine.textContent = text;
     this.noticeLine.classList.toggle('hidden', text.length === 0);
+    this.consoleNotice.textContent = text;
+    this.consoleNotice.classList.toggle('hidden', text.length === 0);
     this.refreshFooter();
   }
 
@@ -545,9 +814,14 @@ export class Overlay {
     for (const [name, view] of Object.entries(this.views)) {
       view.classList.toggle('hidden', name !== screen);
     }
-    // The footer HUD only shows during a climb; the landing screens give the
+    // The controls hint only shows during a climb; the landing screens give the
     // full stage height to the mountain, card and race.
     this.controlsLine.classList.toggle('hidden', !inGame);
+    if (inGame && this.wideGame) {
+      this.canvasCol.append(this.controlsLine);
+    } else {
+      this.footer.prepend(this.controlsLine);
+    }
     // One nickname field, moved to whichever screen is asking for it.
     if (screen === 'title') {
       this.titleIdentity.append(this.identityRow);
@@ -563,32 +837,30 @@ export class Overlay {
     } else if (screen === 'invite') {
       this.inviteIdentity.append(this.identityRow);
     }
-    // In a game: leave and settings on the left, speaker icon on the right.
-    // On the title screen sound and settings live inside the card; invite
-    // keeps both in the top bar.
-    if (inGame) {
-      this.topbarToggles.replaceChildren(this.muteButton);
-      this.topbar.replaceChildren(this.leaveButton, this.settingsButton, this.topbarToggles);
-    } else if (screen === 'invite') {
-      this.topbarToggles.replaceChildren(this.settingsButton, this.muteButton);
-      this.topbar.replaceChildren(this.wordmark, this.topbarToggles);
-    } else {
-      this.topbar.replaceChildren(this.wordmark);
-    }
-    this.topbar.classList.toggle('shell', !inGame);
 
+    if (screen === 'playing') this.setConsoleTab('room');
     if (screen === 'connecting') this.connectingText.textContent = detail || 'connecting...';
     if (!inGame) {
+      this.activeRoom = null;
       this.roomLine.replaceChildren();
       this.roster.replaceChildren();
+      this.consoleRoster.replaceChildren();
       this.setNotice('');
     }
+    this.syncConsoleView();
+    this.syncTopbar();
     this.refreshFooter();
   }
 
   /** Whether the game is running and should be taking input. */
   get inGame(): boolean {
     return isInGame(this.screen);
+  }
+
+  /** Whether the desktop left console is currently visible beside the game. */
+  get consoleVisible(): boolean {
+    if (!this.inGame || !this.wideGame) return false;
+    return !(this.screen === 'solo' && this.soloCollapsed);
   }
 
   /** The screen showing right now. */
@@ -606,42 +878,52 @@ export class Overlay {
     return this.views[this.screen] ?? null;
   }
 
-  /** The room code line, with a share link people can copy. */
-  setRoom(code: string, mode: TransportMode): void {
-    const query = mode === 'broadcast' ? '?transport=local' : '';
+  private copyShareLink(btn: HTMLButtonElement, defaultLabel: string): void {
+    const room = this.activeRoom;
+    if (!room) return;
+    const query = room.mode === 'broadcast' ? '?transport=local' : '';
     // Built when the button is pressed, not when the room opens, so that a
     // host who renames themselves mid-session shares the name they now have.
-    const makeLink = (): string => {
-      const from = this.name ? `&from=${encodeURIComponent(this.name)}` : '';
-      return `${location.origin}${location.pathname}${query}#room=${code}${from}`;
-    };
+    const from = this.name ? `&from=${encodeURIComponent(this.name)}` : '';
+    const link = `${location.origin}${location.pathname}${query}#room=${room.code}${from}`;
 
-    let copyTimer: ReturnType<typeof setTimeout> | null = null;
-    const copy = button('tiny', 'copy link', () => {
-      const link = makeLink();
-      if (!navigator.clipboard?.writeText) {
-        copy.textContent = link;
-        return;
-      }
-      void navigator.clipboard
-        .writeText(link)
-        .then(() => {
-          copy.textContent = 'copied';
-          if (copyTimer !== null) clearTimeout(copyTimer);
-          copyTimer = setTimeout(() => {
-            copy.textContent = 'copy link';
-            copyTimer = null;
-          }, 1500);
-        })
-        .catch(() => {
-          copy.textContent = link;
-        });
-    });
+    if (!navigator.clipboard?.writeText) {
+      btn.textContent = link;
+      return;
+    }
+    void navigator.clipboard
+      .writeText(link)
+      .then(() => {
+        btn.textContent = 'COPIED!';
+        const prev = this.copyTimers.get(btn);
+        if (prev !== undefined) clearTimeout(prev);
+        this.copyTimers.set(
+          btn,
+          setTimeout(() => {
+            btn.textContent = defaultLabel;
+            this.copyTimers.delete(btn);
+          }, 1500),
+        );
+      })
+      .catch(() => {
+        btn.textContent = link;
+      });
+  }
 
+  /** The room code line, with a share link people can copy. */
+  setRoom(code: string, mode: TransportMode): void {
+    this.activeRoom = { code, mode };
+    this.consoleRoomCode.textContent = code;
+    this.hostAloneCode.textContent = code;
+    this.consoleLocalTag.classList.toggle('hidden', mode !== 'broadcast');
+    this.consoleCopyBtn.textContent = 'COPY LINK';
+    this.hostAloneCopyBtn.textContent = 'COPY INVITE LINK';
+
+    const copy = button('tiny', 'COPY LINK', () => this.copyShareLink(copy, 'COPY LINK'));
     // No transport tag in the normal case: how the room is carried is our
     // problem, not the player's. The local-tabs transport is still called out,
     // because during development it is the one thing worth knowing.
-    const parts: (HTMLElement | string)[] = [el('span', '', 'room '), el('b', '', code)];
+    const parts: (HTMLElement | string)[] = [el('span', '', 'ROOM '), el('b', '', code)];
     if (mode === 'broadcast') parts.push(el('span', 'tag', 'local'));
     parts.push(copy);
     this.roomLine.replaceChildren(...parts);
@@ -649,11 +931,10 @@ export class Overlay {
   }
 
   setRoster(players: readonly PeerView[]): void {
-    const rows = players.map((player) => {
+    const makeChip = (player: PeerView): HTMLElement => {
       const row = el('div', 'player');
-      // No colour here: it is the host that hands colours out, and the only
-      // place one means anything is on the mountain, beside the climber it
-      // belongs to.
+      const swatch = el('span', 'player-swatch');
+      swatch.style.background = player.isSelf ? SELF_COLOUR : cssColour(ghostColour(player.colour));
       const name = el('span', 'pname', player.name || 'unnamed');
       const tags: string[] = [];
       if (player.isSelf) tags.push('you');
@@ -664,10 +945,17 @@ export class Overlay {
         'ping',
         player.isSelf ? '' : player.ping === null ? '...' : `${Math.round(player.ping)}ms`,
       );
-      row.append(name, tag, ping);
+      row.append(swatch, name, tag, ping);
       return row;
-    });
-    this.roster.replaceChildren(...rows);
+    };
+
+    this.roster.replaceChildren(...players.map(makeChip));
+    this.consoleRoster.replaceChildren(...players.map(makeChip));
+    this.roomTabBtn.textContent = players.length > 0 ? `ROOM (${players.length})` : 'ROOM';
+
+    const alone = players.length <= 1;
+    this.consoleHostAlone.classList.toggle('hidden', !alone);
+    this.consoleChatSlot.classList.toggle('hidden', alone);
     this.refreshFooter();
   }
 }

@@ -27,6 +27,17 @@ export interface BackdropLayout {
   readonly card: Box;
 }
 
+/** Layout for the quiet starry night sky behind gameplay. */
+export interface SkyLayout {
+  readonly width: number;
+  readonly height: number;
+  /** CSS pixels per sky pixel: matches the game screen's pixel scale. */
+  readonly scale: number;
+  /** Screen origin inside the stage, to keep sky pixels on the game's grid. */
+  readonly originX: number;
+  readonly originY: number;
+}
+
 /** A run of one colour, in backdrop pixels. */
 export interface Block {
   readonly x: number;
@@ -47,6 +58,9 @@ export interface Backdrop {
 }
 
 const SKY_STAR = '#fff1e8';
+const SKY_STAR_DIM = '#83769c';
+const SKY_STAR_FAINT = '#3f4660';
+const SKY_HORIZON = '#161b30';
 const RAMP = {
   lit: '#83769c',
   shade: '#1d2b53',
@@ -207,6 +221,62 @@ export function paintBackdrop(layout: BackdropLayout, seed = 7): Backdrop {
   return { cols, rows, blocks, moon, summit };
 }
 
+/**
+ * A quiet starry night sky for gameplay: sparse dim pixel stars and a faint
+ * distant horizon silhouette so the stage carries the landing page's sky
+ * without pulling attention from the 128x128 game canvas.
+ */
+export function paintSky(
+  width: number,
+  height: number,
+  scale: number,
+  seed = 19,
+): { readonly cols: number; readonly rows: number; readonly blocks: readonly Block[] } {
+  const s = Math.max(1, scale);
+  const cols = Math.ceil(width / s);
+  const rows = Math.ceil(height / s);
+  const rnd = seeded(seed);
+  const blocks: Block[] = [];
+  const add = (x: number, y: number, w: number, h: number, colour: string): void => {
+    const x0 = Math.max(0, x);
+    const y0 = Math.max(0, y);
+    const x1 = Math.min(cols, x + w);
+    const y1 = Math.min(rows, y + h);
+    if (x1 > x0 && y1 > y0) blocks.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0, colour });
+  };
+
+  // Sparse low-contrast stars, thinner toward the bottom.
+  const starCount = Math.round((cols * rows) / 750);
+  for (let i = 0; i < starCount; i++) {
+    const x = Math.floor(rnd() * cols);
+    const y = Math.floor(rnd() * rows * 0.78);
+    const tone = rnd();
+    const colour = tone > 0.85 ? SKY_STAR : tone > 0.4 ? SKY_STAR_DIM : SKY_STAR_FAINT;
+    add(x, y, 1, 1, colour);
+  }
+
+  // A very low, dim ridge along the foot of the stage.
+  const peaks = 9;
+  const pts: [number, number][] = [];
+  for (let k = 0; k <= peaks; k++) {
+    const ridgeHeight = 0.08 + (k % 2 ? 0.06 + rnd() * 0.05 : rnd() * 0.03);
+    pts.push([Math.round((k / peaks) * (cols - 1)), Math.round(rows * (1 - ridgeHeight))]);
+  }
+  let noise = 0;
+  for (let x = 0; x < cols; x++) {
+    let i = 0;
+    while (i < pts.length - 2 && x > pts[i + 1][0]) i++;
+    const [x0, y0] = pts[i];
+    const [x1, y1] = pts[i + 1];
+    const t = x1 === x0 ? 0 : Math.min(1, Math.max(0, (x - x0) / (x1 - x0)));
+    if (x % 5 === 0 && rnd() < 0.45) noise = Math.floor(rnd() * 3) - 1;
+    const top = Math.round(y0 + (y1 - y0) * t) + noise;
+    add(x, top, 1, rows - top, SKY_HORIZON);
+  }
+
+  return { cols, rows, blocks };
+}
+
 /** Paints the backdrop onto a canvas laid over the whole stage. */
 export class BackdropCanvas {
   readonly canvas: HTMLCanvasElement;
@@ -222,7 +292,7 @@ export class BackdropCanvas {
 
   /** Draws for this layout, or hides when there is none. Repeats are free. */
   show(layout: BackdropLayout | null): void {
-    const key = layout ? JSON.stringify(layout) : '';
+    const key = layout ? `landing:${JSON.stringify(layout)}` : '';
     if (key === this.shown) return;
     this.shown = key;
     this.canvas.classList.toggle('hidden', layout === null);
@@ -240,16 +310,41 @@ export class BackdropCanvas {
       race: shift(layout.race),
       card: shift(layout.card),
     });
-    this.canvas.width = backdrop.cols;
-    this.canvas.height = backdrop.rows;
+    this.render(backdrop.cols, backdrop.rows, backdrop.blocks, left, top, s);
+  }
+
+  /** Draws the subtle starry sky behind gameplay, aligned to the game's pixel grid. */
+  showSky(layout: SkyLayout | null): void {
+    const key = layout ? `sky:${JSON.stringify(layout)}` : '';
+    if (key === this.shown) return;
+    this.shown = key;
+    this.canvas.classList.toggle('hidden', layout === null);
+    if (!layout) return;
+    const s = Math.max(1, layout.scale);
+    const left = (((layout.originX % s) + s) % s) - s;
+    const top = (((layout.originY % s) + s) % s) - s;
+    const sky = paintSky(layout.width - left, layout.height - top, s);
+    this.render(sky.cols, sky.rows, sky.blocks, left, top, s);
+  }
+
+  private render(
+    cols: number,
+    rows: number,
+    blocks: readonly Block[],
+    left: number,
+    top: number,
+    scale: number,
+  ): void {
+    this.canvas.width = cols;
+    this.canvas.height = rows;
     this.canvas.style.left = `${left}px`;
     this.canvas.style.top = `${top}px`;
-    this.canvas.style.width = `${backdrop.cols * s}px`;
-    this.canvas.style.height = `${backdrop.rows * s}px`;
+    this.canvas.style.width = `${cols * scale}px`;
+    this.canvas.style.height = `${rows * scale}px`;
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
-    ctx.clearRect(0, 0, backdrop.cols, backdrop.rows);
-    for (const b of backdrop.blocks) {
+    ctx.clearRect(0, 0, cols, rows);
+    for (const b of blocks) {
       ctx.fillStyle = b.colour;
       ctx.fillRect(b.x, b.y, b.w, b.h);
     }

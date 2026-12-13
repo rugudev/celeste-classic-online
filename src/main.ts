@@ -52,6 +52,9 @@ const canvas = requireEl<HTMLCanvasElement>('#screen');
 const hud = requireEl<HTMLElement>('#hud');
 const topbar = requireEl<HTMLElement>('#topbar');
 const stage = requireEl<HTMLElement>('#stage');
+const workspace = requireEl<HTMLElement>('#workspace');
+const gameArea = requireEl<HTMLElement>('#game-area');
+const canvasCol = requireEl<HTMLElement>('#canvas-col');
 const touchRoot = requireEl<HTMLElement>('#touch');
 
 function makeWorld(map: MapData, audio: Pico8Audio): World {
@@ -72,12 +75,21 @@ function makeTransport(mode: TransportMode): Transport {
  */
 const JOIN_TIMEOUT_MS = 10_000;
 
-/** From this window width the title screens lay out side by side (style.css). */
+/** From this window width landing and gameplay lay out in two columns (style.css). */
 const WIDE_LANDING = 1100;
 /** Room the card wants beside the race: its own width and a gap for the moon. */
 const CARD_COLUMN = 640;
 /** The race leaves at least this much of the height for the mountain above it. */
 const LANDING_RACE_HEIGHT = 0.8;
+/** Desktop gameplay layout metrics (must match style.css). */
+const CONSOLE_WIDTH = 368;
+const CONSOLE_GAP = 28;
+const MOUNTAIN_GAP = 24;
+const STAGE_PAD_X = 48;
+/** Reserve room for at least the 112px mountain gauge beside the wide game screen. */
+const MOUNTAIN_MIN_RESERVE = 136;
+/** Room below the wide game screen for the keycap controls hint and padding. */
+const GAME_CHROME_H = 56;
 
 /** The race's distance from the right edge, as `margin-right` in style.css. */
 function raceMargin(width: number): number {
@@ -107,18 +119,28 @@ async function boot(): Promise<void> {
       ? preferRoutes(searchedRoutes, recordedRoutes)
       : preferRoutes(recordedRoutes, searchedRoutes);
   const gfx = new Gfx(assets);
-  // On a wide window the title screens put the card on the left and the race
-  // on the right, with the mountain behind both. The race gives up a size
-  // there if it would otherwise crowd the card and the gap beside it.
+  // On a wide window both landing and gameplay lay out in two columns. The
+  // canvas yields an integer scale step if it would otherwise crowd its
+  // companion card or the mountain beside it.
   let landingWide = false;
-  const { ctx, resize } = createDisplay(canvas, stage, () =>
-    landingWide
-      ? Math.min(
-          stage.clientWidth - raceMargin(stage.clientWidth) - CARD_COLUMN,
-          stage.clientHeight * LANDING_RACE_HEIGHT,
-        )
-      : null,
-  );
+  let gameWide = false;
+  let gameConsoleShown = false;
+  const { ctx, resize } = createDisplay(canvas, stage, () => {
+    if (landingWide) {
+      return Math.min(
+        stage.clientWidth - raceMargin(stage.clientWidth) - CARD_COLUMN,
+        stage.clientHeight * LANDING_RACE_HEIGHT,
+      );
+    }
+    if (gameWide) {
+      const consoleSpace = gameConsoleShown ? CONSOLE_WIDTH + CONSOLE_GAP : 0;
+      return Math.min(
+        stage.clientWidth - STAGE_PAD_X - consoleSpace - MOUNTAIN_MIN_RESERVE,
+        stage.clientHeight - GAME_CHROME_H,
+      );
+    }
+    return null;
+  });
   const backdrop = new BackdropCanvas(stage);
 
   const input = new Input();
@@ -181,7 +203,7 @@ async function boot(): Promise<void> {
    */
   let hosting = false;
 
-  const heightBar = new HeightBar(stage, canvas);
+  const heightBar = new HeightBar(stage, canvas, gameArea);
   let bestEverLevel = bestLevel(loadRuns());
 
   function clearJoinTimer(): void {
@@ -242,6 +264,7 @@ async function boot(): Promise<void> {
       completed,
     });
     bestEverLevel = bestLevel(runs);
+    overlay.setBestAltitude(bestEverLevel);
   }
 
   function exitPlay(): void {
@@ -420,6 +443,7 @@ async function boot(): Promise<void> {
     if (patch.roomHints !== undefined) attract?.showHints(settings.roomHints);
     saveSettings(settings);
     menu.sync(settings);
+    overlay.syncPreferences(settings);
   }
 
   function toggleMute(): void {
@@ -460,6 +484,8 @@ async function boot(): Promise<void> {
 
   const overlay = new Overlay(
     stage,
+    workspace,
+    canvasCol,
     topbar,
     hud,
     {
@@ -486,6 +512,8 @@ async function boot(): Promise<void> {
       },
       onToggleMute: () => toggleMute(),
       onOpenSettings: () => (menu.isOpen ? closeSettings() : openSettings()),
+      onPreferencesChange: (patch) => applyPreferences(patch),
+      onLayoutChange: () => layoutStage(),
     },
     assets.sprites,
   );
@@ -503,6 +531,8 @@ async function boot(): Promise<void> {
 
   overlay.setName(settings.name);
   overlay.setMuted(audio.muted);
+  overlay.syncPreferences(settings);
+  overlay.setBestAltitude(bestEverLevel);
 
   /** Saves whatever has been recorded, and stops recording. */
   function finishRecording(): void {
@@ -548,11 +578,19 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-    // Escape closes the menu wherever focus is, but only opens it from the
-    // page itself: in a text field it belongs to the field.
+    // Escape closes the menu wherever focus is. On wide desktop multiplayer,
+    // settings live beside the canvas so Esc flips the console tab instead of
+    // blocking the live climb; in solo it opens the pause/settings modal.
     if (e.key === 'Escape') {
-      if (menu.isOpen) closeSettings();
-      else if (!isEditableTarget(e.target)) openSettings();
+      if (menu.isOpen) {
+        closeSettings();
+      } else if (!isEditableTarget(e.target)) {
+        if (overlay.consoleVisible && overlay.current === 'playing') {
+          overlay.toggleConsoleSettingsTab();
+        } else {
+          openSettings();
+        }
+      }
       e.preventDefault();
       return;
     }
@@ -566,22 +604,28 @@ async function boot(): Promise<void> {
   });
 
   /**
-   * Keeps the wide title layout in step with the window and the screen: the
-   * race's size, the card's column beside it, and the mountain behind. Run
-   * every frame; it measures, and only repaints when something moved.
+   * Keeps landing and gameplay layouts in step with the window and screen:
+   * integer canvas sizing, the desktop left console, anchored mountain gauge,
+   * and the pixel-grid backdrop (mountain on landing, quiet stars in game).
+   * Run every frame; it measures, and only resizes or repaints on change.
    */
-  const layoutLanding = (): void => {
-    const wide = overlay.landing && stage.clientWidth >= WIDE_LANDING;
-    if (wide !== landingWide) {
-      landingWide = wide;
+  const layoutStage = (): void => {
+    const wideLand = overlay.landing && stage.clientWidth >= WIDE_LANDING;
+    const widePlay = overlay.inGame && !overlay.isTouchMode && stage.clientWidth >= WIDE_LANDING;
+    overlay.setWideGame(widePlay);
+    const consoleShown = overlay.consoleVisible;
+
+    stage.classList.toggle('in-game', overlay.inGame);
+    stage.classList.toggle('wide-game', widePlay);
+    stage.classList.toggle('console-collapsed', widePlay && !consoleShown);
+
+    if (wideLand !== landingWide || widePlay !== gameWide || consoleShown !== gameConsoleShown) {
+      landingWide = wideLand;
+      gameWide = widePlay;
+      gameConsoleShown = consoleShown;
       resize();
     }
-    const card = wide ? overlay.card : null;
-    if (!card) {
-      backdrop.show(null);
-      return;
-    }
-    stage.style.setProperty('--race-size', canvas.style.width);
+
     const origin = stage.getBoundingClientRect();
     const box = (rect: DOMRect): Box => ({
       left: rect.left - origin.left,
@@ -589,14 +633,40 @@ async function boot(): Promise<void> {
       width: rect.width,
       height: rect.height,
     });
-    const race = box(canvas.getBoundingClientRect());
-    backdrop.show({
-      width: origin.width,
-      height: origin.height,
-      scale: race.width / SCREEN_W,
-      race,
-      card: box(card.getBoundingClientRect()),
-    });
+    const screenBox = box(canvas.getBoundingClientRect());
+
+    if (widePlay) {
+      stage.style.setProperty('--game-size', canvas.style.width);
+      const consoleSpace = consoleShown ? CONSOLE_WIDTH + CONSOLE_GAP : 0;
+      const mountainRoom = Math.max(
+        0,
+        stage.clientWidth - STAGE_PAD_X - consoleSpace - screenBox.width - MOUNTAIN_GAP,
+      );
+      heightBar.setAnchored(true, mountainRoom);
+    } else {
+      heightBar.setAnchored(false);
+    }
+
+    if (wideLand && overlay.card) {
+      stage.style.setProperty('--race-size', canvas.style.width);
+      backdrop.show({
+        width: origin.width,
+        height: origin.height,
+        scale: screenBox.width / SCREEN_W,
+        race: screenBox,
+        card: box(overlay.card.getBoundingClientRect()),
+      });
+    } else if (overlay.inGame) {
+      backdrop.showSky({
+        width: origin.width,
+        height: origin.height,
+        scale: Math.max(1, screenBox.width / SCREEN_W),
+        originX: screenBox.left,
+        originY: screenBox.top,
+      });
+    } else {
+      backdrop.show(null);
+    }
   };
 
   startLoop({
@@ -637,7 +707,10 @@ async function boot(): Promise<void> {
         if (soloRun) {
           const level = world.levelIndex();
           // Level 31 is the cart's own title screen, which is not progress.
-          if (level <= SUMMIT_LEVEL) soloRun.maxLevel = Math.max(soloRun.maxLevel, level);
+          if (level <= SUMMIT_LEVEL && level > soloRun.maxLevel) {
+            soloRun.maxLevel = level;
+            overlay.setBestAltitude(Math.max(bestEverLevel, soloRun.maxLevel));
+          }
           // The cart's clock stops at the summit, so file the run on arrival.
           if (level === SUMMIT_LEVEL) finishSoloRun();
         }
@@ -648,7 +721,7 @@ async function boot(): Promise<void> {
     },
 
     render: () => {
-      layoutLanding();
+      layoutStage();
       const now = performance.now();
       session?.sample(now);
 
