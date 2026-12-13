@@ -18,9 +18,27 @@ These decisions keep the project small. Don't revisit them without a good reason
 1. **Players don't collide or interact.** Each browser simulates only its own
    player, with zero input latency. Remote players are drawn from received
    snapshots. No rollback, lockstep or prediction is needed.
-2. **Room objects are per-player.** Crumbling floors, balloons, springs,
-   strawberries and keys exist separately in each client's simulation. What
-   one player does never changes another player's world.
+2. **Room objects are per-player; shared time, never shared state.** Crumbling
+   floors, balloons, springs, strawberries and keys exist separately in each
+   client's simulation, and what one player *does* never changes another
+   player's world. Nothing a player triggers is ever sent, so nobody can pop
+   your balloon, break your floor or take your berry. That part is permanent:
+   it is the whole reason the model is cheap.
+
+   What peers do share is **time**. An object that moves on its own is a pure
+   function of how long the room has been open, so two clients that count
+   different numbers of ticks - one dashed more, one entered later, one died -
+   draw it in different places, and a ghost ends up riding a cloud that is
+   somewhere else on your screen. The fix is one clock, not one state: each
+   world replays its own arithmetic until it has taken the number of steps the
+   clock says, so nothing is sent per frame and positions stay bit-identical
+   to a world that simply ran. Peers take the clock from the host's epoch
+   (`welcome`/`lobby`), the title race from the drawn climber's room age.
+
+   Where the two worlds still disagree - a floor you have not stepped on, a
+   fake wall somebody else opened - it is fixed in **drawing only**: a ghost
+   inside terrain you are still showing is thinned along the boundary rather
+   than painted over it. See issue #8 and its sub-issues.
 3. **The host is authoritative only over the race.** It decides the course,
    the countdown, finish results, scores and round rotation. It never checks
    physics.
