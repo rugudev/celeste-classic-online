@@ -24,9 +24,9 @@ import {
   uiIcon,
 } from './icons.ts';
 
-const GITHUB_URL = 'https://github.com/rugudev/celeste-online';
+const GITHUB_URL = 'https://github.com/rugudev/celeste-classic-online';
 /** Placeholder until the write-up is published; swap in the blog post URL here. */
-const HOW_IT_WORKS_URL = 'https://github.com/rugudev/celeste-online#readme';
+const HOW_IT_WORKS_URL = 'https://github.com/rugudev/celeste-classic-online#readme';
 /** Red (you), green and pink: the climbers shown on the multiplayer buttons. */
 const TOGETHER_COLOURS = [8, 11, 14] as const;
 

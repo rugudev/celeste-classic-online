@@ -14,7 +14,7 @@
 
 import { LEVEL_COUNT, SUMMIT_LEVEL } from '../game/constants.ts';
 
-const KEY = 'celeste-online.runs';
+const KEY = 'celeste-classic-online.runs';
 
 /** Keep the history short: it is a progress log, not an archive. */
 export const MAX_RUNS = 20;

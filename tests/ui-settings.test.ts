@@ -10,7 +10,7 @@ import { MAX_NAME_LENGTH } from '../src/net/protocol.ts';
 import { CODE_LENGTH } from '../src/net/transport.ts';
 import { MemoryStorage } from './helpers/storage.ts';
 
-const KEY = 'celeste-online.settings';
+const KEY = 'celeste-classic-online.settings';
 let store: MemoryStorage;
 
 beforeEach(() => {

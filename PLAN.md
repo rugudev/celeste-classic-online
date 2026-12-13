@@ -46,7 +46,7 @@ These decisions keep the project small. Don't revisit them without a good reason
 ## 2. Repository layout (target)
 
 ```
-celeste-race/
+celeste-classic-online/
 ├─ CLAUDE.md                 # standing instructions for Claude Code
 ├─ PLAN.md                   # this file
 ├─ README.md

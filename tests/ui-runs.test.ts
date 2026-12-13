@@ -10,7 +10,7 @@ import {
 import { LEVEL_COUNT, SUMMIT_LEVEL } from '../src/game/constants.ts';
 import { MemoryStorage } from './helpers/storage.ts';
 
-const KEY = 'celeste-online.runs';
+const KEY = 'celeste-classic-online.runs';
 let store: MemoryStorage;
 
 function run(overrides: Partial<RunRecord> = {}): RunRecord {

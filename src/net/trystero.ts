@@ -24,7 +24,7 @@ import { ALL, BaseTransport, TransportError, type PeerId, type Target } from './
  * a generic id can drop you into a stranger's room. Before release this
  * should become a domain you control - see Phase 8.
  */
-export const APP_ID = 'celeste-online.p2p/racing-v1';
+export const APP_ID = 'celeste-classic-online.p2p/racing-v1';
 
 /** Action names are limited to 32 bytes; these are the two channels we use. */
 const ACTION_MESSAGE = 'ce-msg';

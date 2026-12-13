@@ -17,7 +17,7 @@
 import { ALL, BaseTransport, TransportError, type PeerId, type Target } from './transport.ts';
 import type { ProtocolMessage } from './protocol.ts';
 
-const CHANNEL_PREFIX = 'celeste-online';
+const CHANNEL_PREFIX = 'celeste-classic-online';
 
 export interface BroadcastOptions {
   /** How often presence is reasserted. */

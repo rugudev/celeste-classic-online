@@ -10,7 +10,7 @@ import { GHOST_COLOURS, GHOST_OPACITIES, type GhostOpacity } from '../ghosts/ren
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import { normaliseRoomCode } from '../net/transport.ts';
 
-const KEY = 'celeste-online.settings';
+const KEY = 'celeste-classic-online.settings';
 
 export interface Settings {
   name: string;
