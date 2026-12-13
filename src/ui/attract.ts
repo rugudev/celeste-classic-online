@@ -78,7 +78,7 @@ export class Racer {
   /**
    * Ticks since this racer entered the room, freeze frames included.
    *
-   * `world.platformTicks` stops during a dash; this does not. The drawn
+   * `world.roomTicks` stops during a dash; this does not. The drawn
    * racer's room age is the clock every world in the room catches up to.
    */
   roomAge = 0;

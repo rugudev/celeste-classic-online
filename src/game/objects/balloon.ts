@@ -53,6 +53,24 @@ export class Balloon extends GameObject {
     }
   }
 
+  /**
+   * The room's hint: the balloon as a world that still has it would be
+   * drawing it, string and all, still bobbing.
+   *
+   * `update` only moves a balloon that is showing, so a popped one's
+   * `offset` stands still - but the peer's has not stopped, and a hint that
+   * freezes reads as a drawing fault rather than as somebody else's balloon.
+   * `offset` climbs 0.01 a frame and `timer` counts the 60 it hides for, so
+   * what it would have reached is arithmetic. Worked out here rather than
+   * kept, because nothing drawn may touch the simulation.
+   */
+  override drawHidden(g: Gfx): void {
+    const offset = this.offset + (60 - this.timer) * 0.01;
+    const y = this.start + sin(offset) * 2;
+    g.spr(13 + ((offset * 8) % 3), this.x, y + 6);
+    g.spr(Balloon.tile, this.x, y);
+  }
+
   // port of: balloon.draw
   override draw(g: Gfx): void {
     if (this.spr === 22) {

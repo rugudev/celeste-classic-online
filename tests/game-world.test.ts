@@ -5,9 +5,12 @@ import { K_DASH, K_JUMP, SUMMIT_LEVEL, TITLE_LEVEL } from '../src/game/constants
 import {
   Balloon,
   CART_TYPES,
+  Chest,
   FakeWall,
   FallFloor,
+  FlyFruit,
   Fruit,
+  Key,
   Platform,
   Spring,
   PlayerSpawn,
@@ -335,8 +338,19 @@ describe('hiddenAt', () => {
     if (!floor) return;
 
     floor.state = 2;
+    // A floor is still in the room, so it carries its own drawing with it.
     expect(w.hiddenAt(floor.x, floor.y, 8, 8)).toEqual([
-      { x: floor.x, y: floor.y, w: 8, h: 8, spr: FallFloor.tile, sw: 1, sh: 1 },
+      {
+        x: floor.x,
+        y: floor.y,
+        w: 8,
+        h: 8,
+        spr: FallFloor.tile,
+        sw: 1,
+        sh: 1,
+        outline: FallFloor.hintOutline,
+        draw: expect.any(Function),
+      },
     ]);
 
     // State 1 is still shaking, and still drawn.
@@ -352,7 +366,8 @@ describe('hiddenAt', () => {
     expect(all.length).toBeGreaterThan(1);
 
     const one = w.hiddenAt(all[0].x, all[0].y, 8, 8);
-    expect(one).toEqual([all[0]]);
+    expect(one).toHaveLength(1);
+    expect({ ...one[0], draw: null }).toEqual({ ...all[0], draw: null });
   });
 
   it('names the sprite each hidden thing would be drawn with', () => {
@@ -384,6 +399,180 @@ describe('hiddenAt', () => {
     expect(w.hiddenAt(balloon.x, balloon.y, 8, 8)).toHaveLength(1);
   });
 
+  it('bobs a taken fly fruit exactly as a world that still has one would', () => {
+    const w = newWorld();
+    w.loadRoom(3, 0);
+    const fly = w.objects.find((o): o is FlyFruit => o instanceof FlyFruit);
+    expect(fly).toBeDefined();
+    if (!fly) return;
+
+    // Where the real one gets to over a cycle, stepped the way `step` does.
+    const spawn = { x: fly.x, y: fly.y };
+    const real: number[] = [];
+    for (let tick = 0; tick < 20; tick++) {
+      real.push(fly.y - spawn.y);
+      fly.move(fly.spd.x, fly.spd.y);
+      fly.update();
+    }
+
+    // And where the hint draws one, with no object left to ask.
+    const taken = newWorld();
+    taken.loadRoom(3, 0);
+    const other = taken.objects.find((o): o is FlyFruit => o instanceof FlyFruit);
+    expect(other).toBeDefined();
+    if (!other) return;
+    taken.destroyObject(other);
+
+    const sprites = new Uint8Array(128 * 128).fill(7);
+    const assets = {
+      sprites,
+      flags: new Uint8Array(256),
+      tiles: new Uint8Array(16),
+      mapWidth: 4,
+      mapHeight: 4,
+    };
+    const drawn: number[] = [];
+    for (let tick = 0; tick < 20; tick++) {
+      taken.roomTicks = tick;
+      const gfx = new Gfx(assets);
+      gfx.cls(0);
+      taken.hiddenAt(spawn.x, spawn.y, 8, 8)[0].draw?.(gfx);
+      // Down the middle of the body: the wings sit either side of it.
+      let top = 0;
+      for (let row = 127; row >= 0; row--) {
+        if (gfx.screen[row * 128 + Math.floor(spawn.x) + 4]) top = row;
+      }
+      drawn.push(top - Math.floor(spawn.y));
+    }
+
+    expect(drawn).toEqual(real);
+    // And it does move: three pixels down and back, per the cart.
+    expect(new Set(real).size).toBeGreaterThan(1);
+  });
+
+  it('keeps a taken berry bobbing and a taken key turning', () => {
+    // Every sprite solid, in a colour that says which sprite it is, so a
+    // drawing can be read back as both a position and a sprite number.
+    const sprites = new Uint8Array(128 * 128);
+    for (let i = 0; i < sprites.length; i++) {
+      const n = ((i % 128) >> 3) + ((i / 128) >> 3) * 16;
+      sprites[i] = 1 + (n % 15);
+    }
+    const assets = {
+      sprites,
+      flags: new Uint8Array(256),
+      tiles: new Uint8Array(16),
+      mapWidth: 4,
+      mapHeight: 4,
+    };
+    /** Which rows the hint covers in the column through its middle. */
+    const rows = (w: World, x: number, y: number): string => {
+      const gfx = new Gfx(assets);
+      gfx.cls(0);
+      w.hiddenAt(x, y, 8, 8)[0].draw?.(gfx);
+      let out = '';
+      for (let row = 0; row < 128; row++) out += gfx.screen[row * 128 + Math.floor(x) + 4];
+      return out;
+    };
+
+    const w = newWorld();
+    w.loadRoom(2, 0);
+    const fruit = w.objects.find((o) => o instanceof Fruit);
+    expect(fruit).toBeDefined();
+    if (!fruit) return;
+    const berry = { x: fruit.x, y: fruit.y };
+    w.destroyObject(fruit);
+
+    w.roomTicks = 0;
+    const level = rows(w, berry.x, berry.y);
+    expect(level).toContain('1');
+    // The bob is a 40-tick turn, so ten ticks in it is at the top of it.
+    w.roomTicks = 10;
+    expect(rows(w, berry.x, berry.y)).not.toBe(level);
+
+    const k = newWorld();
+    k.loadRoom(4, 0);
+    const key = k.objects.find((o) => o instanceof Key);
+    expect(key).toBeDefined();
+    if (!key) return;
+    k.destroyObject(key);
+
+    // The key's turn is a function of `frames`, which the cart wraps at 30.
+    const seen = new Set<string>();
+    for (let f = 0; f < 30; f++) {
+      k.frames = f;
+      seen.add(rows(k, key.x, key.y));
+    }
+    expect(seen.size).toBeGreaterThan(1);
+  });
+
+  it('lets a popped balloon draw its own hint, string and all', () => {
+    const w = newWorld();
+    let balloon: Balloon | undefined;
+    for (let level = 0; level < 12 && !balloon; level++) {
+      w.loadRoom(level % 8, Math.floor(level / 8));
+      balloon = w.objects.find((o): o is Balloon => o instanceof Balloon);
+    }
+    expect(balloon).toBeDefined();
+    if (!balloon) return;
+
+    balloon.spr = 0;
+    balloon.timer = 60;
+    const [hint] = w.hiddenAt(balloon.x, balloon.y, 8, 8);
+    expect(hint.draw).toBeTypeOf('function');
+
+    const gfx = new Gfx({
+      sprites: cartMap.tiles.length ? new Uint8Array(128 * 128).fill(7) : new Uint8Array(0),
+      flags: new Uint8Array(256),
+      tiles: new Uint8Array(16),
+      mapWidth: 4,
+      mapHeight: 4,
+    });
+    gfx.cls(0);
+    hint.draw?.(gfx);
+    // The body is 8x8; the string hangs below it, which the tile alone never
+    // reaches.
+    const below = gfx.screen[(Math.floor(balloon.y) + 10) * 128 + Math.floor(balloon.x) + 2];
+    expect(below).not.toBe(0);
+  });
+
+  it('keeps a popped balloon bobbing, without moving the balloon itself', () => {
+    const w = newWorld();
+    let balloon: Balloon | undefined;
+    for (let level = 0; level < 12 && !balloon; level++) {
+      w.loadRoom(level % 8, Math.floor(level / 8));
+      balloon = w.objects.find((o): o is Balloon => o instanceof Balloon);
+    }
+    expect(balloon).toBeDefined();
+    if (!balloon) return;
+
+    balloon.spr = 0;
+    const assets = {
+      sprites: new Uint8Array(128 * 128).fill(7),
+      flags: new Uint8Array(256),
+      tiles: new Uint8Array(16),
+      mapWidth: 4,
+      mapHeight: 4,
+    };
+    const rowsDrawn = (timer: number): string => {
+      balloon.timer = timer;
+      const gfx = new Gfx(assets);
+      gfx.cls(0);
+      w.hiddenAt(balloon.x, balloon.y, 8, 8)[0].draw?.(gfx);
+      let rows = '';
+      for (let y = 0; y < 128; y++)
+        rows += gfx.screen[y * 128 + Math.floor(balloon.x) + 2] ? '1' : '0';
+      return rows;
+    };
+
+    const { y, offset } = balloon;
+    // 60 ticks apart is a whole hide, and more than a pixel of bob.
+    expect(rowsDrawn(60)).not.toBe(rowsDrawn(1));
+    // And drawing it moved nothing: the simulation is untouched.
+    expect(balloon.y).toBe(y);
+    expect(balloon.offset).toBe(offset);
+  });
+
   it('remembers a berry the map still has but this world never spawned', () => {
     const w = newWorld();
     // Room 2 is the first with a strawberry in it.
@@ -398,7 +587,19 @@ describe('hiddenAt', () => {
     w.gotFruit[1 + w.levelIndex()] = true;
     w.loadRoom(2, 0);
     expect(w.objects.some((o) => o instanceof Fruit)).toBe(false);
-    expect(w.hiddenAt(x, y, 8, 8)).toEqual([{ x, y, w: 8, h: 8, spr: Fruit.tile, sw: 1, sh: 1 }]);
+    expect(w.hiddenAt(x, y, 8, 8)).toEqual([
+      {
+        x,
+        y,
+        w: 8,
+        h: 8,
+        spr: Fruit.tile,
+        sw: 1,
+        sh: 1,
+        outline: null,
+        draw: expect.any(Function),
+      },
+    ]);
   });
 
   it('gives a fake wall its full 16x16, not a single tile', () => {
@@ -420,6 +621,145 @@ describe('hiddenAt', () => {
       spr: FakeWall.tile,
       sw: 2,
       sh: 2,
+      outline: FakeWall.hintOutline,
+      draw: expect.any(Function),
     });
+  });
+
+  it('marks a fake wall the moment it is opened, not when its berry is taken', () => {
+    const w = newWorld();
+    w.loadRoom(0, 0);
+    const wall = w.objects.find((o) => o instanceof FakeWall);
+    expect(wall).toBeDefined();
+    if (!wall) return;
+
+    expect(w.hiddenAt(wall.x, wall.y, 16, 16)).toEqual([]);
+
+    // What dashing through one does: the wall goes, the berry inside appears.
+    w.destroyObject(wall);
+    expect(w.gotFruit[1 + w.levelIndex()]).toBeFalsy();
+    expect(w.hiddenAt(wall.x, wall.y, 16, 16)).toHaveLength(1);
+  });
+
+  it('marks a key the moment it is picked up, with the level fruit still out', () => {
+    const w = newWorld();
+    // Room 5 of the cart is the first with a key in it.
+    w.loadRoom(4, 0);
+    const key = w.objects.find((o) => o instanceof Key);
+    expect(key).toBeDefined();
+    if (!key) return;
+
+    expect(w.hiddenAt(key.x, key.y, 8, 8)).toEqual([]);
+    w.destroyObject(key);
+    expect(w.gotFruit[1 + w.levelIndex()]).toBeFalsy();
+    expect(w.hiddenAt(key.x, key.y, 8, 8)).toEqual([
+      {
+        x: key.x,
+        y: key.y,
+        w: 8,
+        h: 8,
+        spr: Key.tile,
+        sw: 1,
+        sh: 1,
+        outline: null,
+        draw: expect.any(Function),
+      },
+    ]);
+  });
+
+  it('marks a chest where it stood, which is not where its tile is', () => {
+    const w = newWorld();
+    w.loadRoom(4, 0);
+    const chest = w.objects.find((o) => o instanceof Chest);
+    expect(chest).toBeDefined();
+    if (!chest) return;
+
+    const { x, y } = chest;
+    w.destroyObject(chest);
+    expect(w.hiddenAt(x, y, 8, 8)).toEqual([
+      {
+        x,
+        y,
+        w: 8,
+        h: 8,
+        spr: Chest.tile,
+        sw: 1,
+        sh: 1,
+        outline: null,
+        draw: expect.any(Function),
+      },
+    ]);
+  });
+
+  it("forgets a room's sites when another room is loaded", () => {
+    const w = newWorld();
+    w.loadRoom(0, 0);
+    const wall = w.objects.find((o) => o instanceof FakeWall);
+    expect(wall).toBeDefined();
+    if (!wall) return;
+    w.destroyObject(wall);
+    expect(w.hiddenAt(0, 0, 128, 128)).toHaveLength(1);
+
+    w.loadRoom(1, 0);
+    expect(w.hiddenAt(0, 0, 128, 128)).toEqual([]);
+  });
+
+  it('marks the berry a fake wall was hiding, which never came from a tile', () => {
+    const w = newWorld();
+    w.loadRoom(0, 0);
+    const wall = w.objects.find((o) => o instanceof FakeWall);
+    expect(wall).toBeDefined();
+    if (!wall) return;
+
+    // What dashing through one does: the wall goes, a berry appears inside it.
+    w.destroyObject(wall);
+    const berry = w.initObject(Fruit, wall.x + 4, wall.y + 4);
+    expect(berry).not.toBeNull();
+    if (!berry) return;
+    // The wall's own outline is there; the berry, still uncollected, is not.
+    expect(w.hiddenAt(berry.x, berry.y, 8, 8).map((t) => t.spr)).toEqual([FakeWall.tile]);
+
+    // And what taking it does. The map has no berry tile here, so only the
+    // spawn itself can remember the spot.
+    w.gotFruit[1 + w.levelIndex()] = true;
+    w.destroyObject(berry);
+    expect(w.hiddenAt(berry.x, berry.y, 8, 8)).toContainEqual({
+      x: berry.x,
+      y: berry.y,
+      w: 8,
+      h: 8,
+      spr: Fruit.tile,
+      sw: 1,
+      sh: 1,
+      outline: null,
+      draw: expect.any(Function),
+    });
+  });
+
+  it('marks the berry a chest dropped too', () => {
+    const w = newWorld();
+    w.loadRoom(4, 0);
+    const chest = w.objects.find((o) => o instanceof Chest);
+    expect(chest).toBeDefined();
+    if (!chest) return;
+
+    w.destroyObject(chest);
+    const berry = w.initObject(Fruit, chest.x, chest.y - 4);
+    expect(berry).not.toBeNull();
+    if (!berry) return;
+    w.gotFruit[1 + w.levelIndex()] = true;
+    w.destroyObject(berry);
+
+    const sprites = w.hiddenAt(0, 0, 128, 128).map((t) => t.spr);
+    expect(sprites).toContain(Fruit.tile);
+    expect(sprites).toContain(Chest.tile);
+  });
+
+  it('outlines the volumes and draws the objects as themselves', () => {
+    expect(FakeWall.hintOutline).not.toBeNull();
+    expect(FallFloor.hintOutline).not.toBeNull();
+    for (const ctor of [Fruit, Key, Chest, Spring, Balloon]) {
+      expect(ctor.hintOutline).toBeNull();
+    }
   });
 });

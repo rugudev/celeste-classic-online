@@ -14,6 +14,9 @@ import { Smoke } from './smoke.ts';
 export class FakeWall extends GameObject {
   static override readonly tile = 64;
   static override readonly ifNotFruit = true;
+  // White carries over the rock it is set into and over the hole it leaves.
+  static override readonly hintOutline = 7;
+  static override readonly hintSize = 16;
 
   // port of: fake_wall.update
   override update(): void {

@@ -20,6 +20,7 @@ import {
   dashRadius,
   dashStencil,
   drawGhost,
+  hintAlpha,
   drawGhosts,
   ghostColour,
   GHOST_COLOURS,
@@ -316,43 +317,68 @@ describe('drawGhost', () => {
 });
 
 describe('hints for what your world is hiding', () => {
-  // Sprite 1 in the fixture is a solid 8x8 block of colour 8, so every pixel
-  // on its border is an edge pixel and the 36 inside it are not.
-  const thing = { x: 40, y: 40, w: 8, h: 8, spr: 1, sw: 1, sh: 1 };
+  // Sprite 1 in the fixture is a solid 8x8 block of colour 8.
+  const object = { x: 40, y: 40, w: 8, h: 8, spr: 1, sw: 1, sh: 1, outline: null };
+  const volume = { ...object, outline: 7 };
   const count = (x0: number, y0: number, x1: number, y1: number): number => {
     let n = 0;
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (at(x, y) !== 0) n++;
     return n;
   };
 
-  it('draws the thing itself, in its own colour, so you can tell what it was', () => {
-    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [thing] });
+  it('draws a volume as a dotted rim, and nothing inside it', () => {
+    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [volume] });
+    // The rim is 28 pixels, every other one of them drawn.
+    expect(count(40, 40, 48, 48)).toBe(14);
+    for (let y = 41; y < 47; y++) for (let x = 41; x < 47; x++) expect(at(x, y)).toBe(0);
+  });
+
+  it('draws the rim in the colour the room asked for', () => {
+    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [{ ...volume, outline: 9 }] });
     const colours = new Set<number>();
     for (let y = 40; y < 48; y++)
       for (let x = 40; x < 48; x++) if (at(x, y) !== 0) colours.add(at(x, y));
-    expect(colours).toEqual(new Set([8]));
+    expect(colours).toEqual(new Set([9]));
   });
 
-  it('draws none of it solid, so it never stops reading as gone', () => {
-    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [thing] });
-    expect(count(40, 48, 48, 48)).toBeLessThan(64);
-    expect(count(40, 40, 48, 48)).toBeGreaterThan(0);
+  it('dots alternate, so the rim never closes into a solid line', () => {
+    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [volume] });
+    for (let x = 40; x < 48; x++) expect(at(x, 40) !== 0).toBe((x + 40) % 2 === 0);
   });
 
-  it('draws the edge firmer than the body, so the shape holds together', () => {
-    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [thing] });
-    let edge = 0;
-    let body = 0;
+  it('gives a 16x16 volume one rim, not four', () => {
+    drawGhosts(gfx, [], 0, {
+      showName: false,
+      hidden: () => [{ x: 40, y: 40, w: 16, h: 16, spr: 1, sw: 2, sh: 2, outline: 7 }],
+    });
+    // Nothing is drawn across the middle, where four separate boxes would meet.
+    for (let y = 41; y < 55; y++) for (let x = 41; x < 55; x++) expect(at(x, y)).toBe(0);
+    expect(count(40, 40, 56, 56)).toBe(30);
+  });
+
+  it('draws an object whole, so you can still tell what it was', () => {
+    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [object] });
+    expect(count(40, 40, 48, 48)).toBe(64);
+  });
+
+  it('mixes that object into the room instead of drawing it solid', () => {
+    gfx.rectfill(40, 40, 47, 47, 1);
+    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [object] });
     for (let y = 40; y < 48; y++) {
       for (let x = 40; x < 48; x++) {
-        const on = at(x, y) !== 0 ? 1 : 0;
-        if (x === 40 || x === 47 || y === 40 || y === 47) edge += on;
-        else body += on;
+        // Neither the tile's own colour nor the room's: something between.
+        expect(at(x, y)).not.toBe(8);
+        expect(at(x, y)).not.toBe(1);
       }
     }
-    // 28 border pixels against 36 inside, so density has to carry this, not count.
-    expect(edge / 28).toBeGreaterThan(body / 36);
-    expect(body).toBeGreaterThan(0);
+  });
+
+  it('leaves what is behind it alone where the tile is transparent', () => {
+    // Sprite 2 is empty in the fixture, so the room shows through untouched.
+    gfx.rectfill(40, 40, 47, 47, 3);
+    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [{ ...object, spr: 2 }] });
+    expect(count(40, 40, 48, 48)).toBe(64);
+    expect(at(43, 43)).toBe(3);
   });
 
   it('asks once for the whole room, not once per ghost', () => {
@@ -371,30 +397,51 @@ describe('hints for what your world is hiding', () => {
   });
 
   it('is drawn whether or not anyone is standing on it', () => {
-    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [thing] });
+    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [volume] });
     expect(count(40, 40, 48, 48)).toBeGreaterThan(0);
   });
 
   it('goes under a climber standing on it, not over them', () => {
     const ghost = createGhost('a', '', 12);
     ghost.state = state({ x: 40, y: 40 });
-    drawGhosts(gfx, [ghost], 0, { showName: false, hidden: () => [thing] });
+    drawGhosts(gfx, [ghost], 0, { showName: false, hidden: () => [object] });
     expect(at(43, 43)).toBe(12);
   });
 
-  it("fades with the viewer's own ghost opacity", () => {
-    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [thing] });
+  it("thins a rim with the viewer's own ghost opacity", () => {
+    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [volume] });
     const plain = count(40, 40, 48, 48);
-    gfx.cls(0);
-    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [thing], dither: DITHER_HALF });
-    const faded = count(40, 40, 48, 48);
-    expect(faded).toBeLessThan(plain);
+    for (const opacity of [75, 50, 25] as const) {
+      gfx.cls(0);
+      drawGhosts(gfx, [], 0, {
+        showName: false,
+        hidden: () => [volume],
+        dither: ghostOpacityStencil(opacity),
+      });
+      expect(count(40, 40, 48, 48)).toBeLessThan(plain);
+    }
   });
 
-  it('leaves the stencil clean for whatever draws next', () => {
-    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [thing] });
+  it('mixes an object further into the room as ghost opacity drops', () => {
+    gfx.rectfill(40, 40, 47, 47, 7);
+    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [object] });
+    const plain = at(43, 43);
+    gfx.rectfill(40, 40, 47, 47, 7);
+    drawGhosts(gfx, [], 0, {
+      showName: false,
+      hidden: () => [object],
+      dither: ghostOpacityStencil(25),
+    });
+    // Closer to the white room behind it than the half-mixed one is.
+    expect(at(43, 43)).not.toBe(plain);
+    expect(hintAlpha(ghostOpacityStencil(25))).toBeLessThan(hintAlpha(0));
+  });
+
+  it('leaves the stencil and the blend clean for whatever draws next', () => {
+    drawGhosts(gfx, [], 0, { showName: false, hidden: () => [object, volume] });
     gfx.rectfill(60, 60, 67, 67, 12);
     expect(count(60, 60, 68, 68)).toBe(64);
+    expect(at(60, 60)).toBe(12);
   });
 
   it('draws nothing when the caller offers no boxes', () => {

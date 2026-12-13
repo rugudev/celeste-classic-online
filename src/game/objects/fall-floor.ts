@@ -12,6 +12,9 @@ import { Smoke } from './smoke.ts';
 // port of: fall_floor
 export class FallFloor extends GameObject {
   static override readonly tile = 23;
+  // The floor's own orange, so the outline names what dropped without
+  // having to draw it.
+  static override readonly hintOutline = 9;
 
   state = 0;
   delay = 0;

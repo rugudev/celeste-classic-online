@@ -81,7 +81,7 @@ describe('syncPlatforms', () => {
     // `behind` has not run at all, so it is 50 steps down on the same room.
     expect(xs(behind)).not.toEqual(xs(ahead));
 
-    behind.syncPlatforms(ahead.platformTicks);
+    behind.syncPlatforms(ahead.roomTicks);
     expect(xs(behind)).toEqual(xs(ahead));
   });
 
@@ -95,7 +95,7 @@ describe('syncPlatforms', () => {
 
     w.syncPlatforms(30);
     expect(xs(w)).toEqual(xs(reference));
-    expect(w.platformTicks).toBe(30);
+    expect(w.roomTicks).toBe(30);
   });
 
   it('undoes the drift a dash freeze causes, which is the whole point', () => {
@@ -113,7 +113,7 @@ describe('syncPlatforms', () => {
       age++;
     }
 
-    expect(frozen.platformTicks).toBeLessThan(free.platformTicks);
+    expect(frozen.roomTicks).toBeLessThan(free.roomTicks);
     expect(xs(frozen)).not.toEqual(xs(free));
 
     frozen.syncPlatforms(age);
@@ -129,16 +129,16 @@ describe('syncPlatforms', () => {
 
     w.syncPlatforms(500);
     expect(w.objects.map((o) => `${o.x},${o.y}`)).toEqual(before);
-    expect(w.platformTicks).toBe(500);
+    expect(w.roomTicks).toBe(500);
   });
 
   it('starts a room over at zero, so a death does not inherit a phase', () => {
     const w = roomWithPlatforms();
     w.syncPlatforms(300);
-    expect(w.platformTicks).toBe(300);
+    expect(w.roomTicks).toBe(300);
 
     w.loadRoom(PLATFORM_ROOM.x, PLATFORM_ROOM.y);
-    expect(w.platformTicks).toBe(0);
+    expect(w.roomTicks).toBe(0);
     expect(xs(w)).toEqual(xs(roomWithPlatforms()));
   });
 });

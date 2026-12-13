@@ -39,6 +39,18 @@ import {
   type MapData,
 } from './types.ts';
 
+/**
+ * A place in the room where a one-shot thing spawns, and whether it is still
+ * there. Not from the cart; see `hiddenAt`.
+ */
+interface HintSite {
+  readonly ctor: ObjectCtor;
+  readonly x: number;
+  readonly y: number;
+  /** The object that spawned here, or null if this world never spawned it. */
+  readonly obj: GameObject | null;
+}
+
 export interface Cloud {
   x: number;
   y: number;
@@ -98,13 +110,17 @@ export class World {
   musicTimer = 0;
   frames = 0;
   /**
-   * Platform integration steps taken since this room loaded.
+   * Ticks this room has been open for, counting only the ones objects were
+   * updated on.
    *
    * Not from the cart. Freeze frames skip `step`, so this counts fewer ticks
-   * than the room has been open for - which is exactly the difference
-   * `syncPlatforms` exists to close.
+   * than the room has been on screen for - which is exactly the difference
+   * `syncPlatforms` exists to close. It is also the clock a hint animates
+   * from, since a thing that has been taken no longer has one of its own.
    */
-  platformTicks = 0;
+  roomTicks = 0;
+  /** Where this room's one-shot things were. Rebuilt by `loadRoom`. */
+  private hintSites: HintSite[] = [];
   seconds = 0;
   minutes = 0;
   deaths = 0;
@@ -245,7 +261,8 @@ export class World {
   loadRoom(x: number, y: number): void {
     this.hasDashed = false;
     this.hasKey = false;
-    this.platformTicks = 0;
+    this.roomTicks = 0;
+    this.hintSites = [];
 
     for (const obj of [...this.objects]) this.destroyObject(obj);
 
@@ -278,59 +295,61 @@ export class World {
    *
    * Not from the cart. The other half of `blockedAt`: that one finds a ghost
    * inside something you have, this one finds them standing on, or reaching
-   * for, something you have not got. A floor you crumbled is gone for 75
-   * ticks, a spring for 75, a balloon you popped for 60 - and a berry or a
-   * fake wall on a level whose fruit you already took never spawns at all
-   * (`ifNotFruit`), so for those there is no object to find and the position
-   * comes from the room's tiles instead.
+   * for, something you have not got.
    *
-   * Nothing here says *what* is hidden. The drawing is meant to read as
-   * "something is here", which is all the viewer needs to make sense of
-   * somebody standing on thin air (issue #13).
+   * Two kinds of gone, because the cart has two. A floor you crumbled, a
+   * spring you flattened, a balloon you popped are all still objects in the
+   * room, just not drawing, and say so with `isHiddenFromRoom`. A berry, a
+   * fly fruit, a key, a chest or a fake wall is one-shot: using it calls
+   * `destroy_object` and there is nothing left to ask - and on a level whose
+   * fruit is already taken it never spawned in the first place. Those come
+   * from the sites `loadRoom` recorded, which covers both the same way.
+   *
+   * It used to ask the map for that second group, behind a `gotFruit` check,
+   * which is why opening a fake wall or pocketing a key showed no hint until
+   * the level's berry was taken as well (issue #13).
    */
   hiddenAt(x: number, y: number, w: number, h: number): HiddenThing[] {
     const found: HiddenThing[] = [];
     const overlaps = (bx: number, by: number, bw: number, bh: number): boolean =>
       bx + bw > x && by + bh > y && bx < x + w && by < y + h;
 
+    const add = (ctor: ObjectCtor, bx: number, by: number, obj: GameObject | null): void => {
+      // The type's tile, not the object's `spr`: hiding is what zeroes that.
+      const spr = ctor.tile ?? 0;
+      const size = ctor.hintSize;
+      if (spr === 0 || !overlaps(bx, by, size, size)) return;
+      const cells = size / 8;
+      const thing: HiddenThing = {
+        x: bx,
+        y: by,
+        w: size,
+        h: size,
+        spr,
+        sw: cells,
+        sh: cells,
+        outline: ctor.hintOutline,
+      };
+      // A thing still in the room draws itself, because it knows more than
+      // the spot does - a balloon has its own bob. One that has been
+      // destroyed, or never spawned, is drawn by its type from the spot and
+      // the room's clock: asking the object would put a fly fruit that flew
+      // off the top of the screen back on screen at the wrong height.
+      thing.draw =
+        obj !== null && !obj.destroyed
+          ? (g) => obj.drawHidden(g)
+          : (g) => ctor.drawHidden(g, this, bx, by);
+      found.push(thing);
+    };
+
     for (const other of this.objects) {
-      if (!other.isHiddenFromRoom) continue;
-      // The type's tile, not `other.spr`: hiding is what zeroes that.
-      const spr = (other.constructor as ObjectCtor).tile ?? 0;
-      if (spr !== 0 && overlaps(other.x, other.y, 8, 8)) {
-        found.push({ x: other.x, y: other.y, w: 8, h: 8, spr, sw: 1, sh: 1 });
-      }
+      if (other.isHiddenFromRoom) add(other.constructor as ObjectCtor, other.x, other.y, other);
     }
 
-    // Collected: the whole group - fruit, fly fruit, key, chest, fake wall -
-    // is skipped at `loadRoom`, so only the map remembers where they were.
-    if (this.gotFruit[1 + this.levelIndex()]) {
-      const fakeWall = typeRegistry.fakeWall;
-      for (const ctor of this.types) {
-        if (!ctor.ifNotFruit) continue;
-        const size = ctor === fakeWall ? 16 : 8;
-        for (let ty = 0; ty <= 15; ty++) {
-          for (let tx = 0; tx <= 15; tx++) {
-            if (
-              this.mget(this.room.x * ROOM_TILES + tx, this.room.y * ROOM_TILES + ty) !== ctor.tile
-            )
-              continue;
-            if (overlaps(tx * 8, ty * 8, size, size)) {
-              const cells = size / 8;
-              found.push({
-                x: tx * 8,
-                y: ty * 8,
-                w: size,
-                h: size,
-                spr: ctor.tile,
-                sw: cells,
-                sh: cells,
-              });
-            }
-          }
-        }
-      }
+    for (const site of this.hintSites) {
+      if (site.obj === null || site.obj.destroyed) add(site.ctor, site.x, site.y, site.obj);
     }
+
     return found;
   }
 
@@ -382,7 +401,7 @@ export class World {
    */
   syncPlatforms(target: number): void {
     const type = this.platformType;
-    if (type === null || this.platformTicks === target) return;
+    if (type === null || this.roomTicks === target) return;
     // Cast: only Platform is ever registered as the platform type, and these
     // two are ours rather than part of the object interface.
     const platforms = this.objects.filter((o) => o instanceof type) as (GameObject & {
@@ -390,16 +409,16 @@ export class World {
       catchUp(): void;
     })[];
     if (platforms.length === 0) {
-      this.platformTicks = target;
+      this.roomTicks = target;
       return;
     }
-    if (this.platformTicks > target) {
+    if (this.roomTicks > target) {
       for (const p of platforms) p.rewind();
-      this.platformTicks = 0;
+      this.roomTicks = 0;
     }
-    while (this.platformTicks < target) {
+    while (this.roomTicks < target) {
       for (const p of platforms) p.catchUp();
-      this.platformTicks += 1;
+      this.roomTicks += 1;
     }
   }
 
@@ -416,15 +435,27 @@ export class World {
    *
    * The object is appended to the list BEFORE `init` runs, so anything it
    * spawns lands after it and its own `collide` already excludes itself.
+   *
+   * Not from the cart: every one-shot thing is noted here as a hint site,
+   * whether it spawned or was skipped. Here rather than in `loadRoom`
+   * because not all of them come from a tile - the berry inside a fake wall
+   * and the one a chest drops are made in code, and a berry you have taken
+   * leaves the room looking the same either way (issue #13).
    */
   initObject(ctor: ObjectCtor, x: number, y: number): GameObject | null {
-    if (ctor.ifNotFruit && this.gotFruit[1 + this.levelIndex()]) return null;
+    if (ctor.ifNotFruit && this.gotFruit[1 + this.levelIndex()]) {
+      this.hintSites.push({ ctor, x, y, obj: null });
+      return null;
+    }
     const obj = new ctor(this, x, y);
     // The cart's `obj.spr = type.tile`. Several types depend on this beyond
     // being drawn: spring and balloon branch on their own sprite number.
     obj.spr = ctor.tile;
     this.objects.push(obj);
     obj.init();
+    // After `init`, so the site is where the thing actually stood: a chest
+    // moves itself 4px left of its own tile.
+    if (ctor.ifNotFruit) this.hintSites.push({ ctor, x: obj.x, y: obj.y, obj });
     return obj;
   }
 
@@ -585,7 +616,7 @@ export class World {
       }
     }
 
-    this.platformTicks += 1;
+    this.roomTicks += 1;
 
     // Move then update, per object, in one pass - so a speed set this frame
     // lands next frame, and later objects see earlier ones already moved.

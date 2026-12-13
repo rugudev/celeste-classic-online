@@ -33,6 +33,9 @@ export interface ObjectCtor {
   new (world: World, x: number, y: number): GameObject;
   readonly tile: number;
   readonly ifNotFruit: boolean;
+  readonly hintOutline: number | null;
+  readonly hintSize: number;
+  drawHidden(g: Gfx, w: World, x: number, y: number): void;
 }
 
 export abstract class GameObject {
@@ -40,6 +43,19 @@ export abstract class GameObject {
   static readonly tile: number = 0;
   /** Skip the spawn once this level's fruit has been collected. */
   static readonly ifNotFruit: boolean = false;
+
+  /**
+   * How a room hints at one of these that it is hiding (issue #13).
+   *
+   * A palette colour draws a dotted outline of the footprint and nothing
+   * else, which is what a *volume* needs - for a wall or a floor the useful
+   * fact is the space it filled, and drawing its texture only buries the
+   * shape. `null` draws the tile itself, translucent, which is what an
+   * *object* needs: there the useful fact is which object it was.
+   */
+  static readonly hintOutline: number | null = null;
+  /** The footprint that hint covers, in pixels. A fake wall is two cells. */
+  static readonly hintSize: number = 8;
 
   readonly world: World;
 
@@ -78,6 +94,32 @@ export abstract class GameObject {
    */
   get isHiddenFromRoom(): boolean {
     return false;
+  }
+
+  /**
+   * How the room draws one of these at a spot it is hiding one (issue #13).
+   *
+   * Static, because most of what a room hides has been destroyed or was
+   * never spawned - a berry you took leaves no object to ask, only the spot
+   * it stood on and the room's clock. Types whose drawing is more than their
+   * tile, or that would still be moving in a world that still has one,
+   * override this: see `fruit`, `key`, `fly_fruit`.
+   *
+   * Called under `Gfx.blend`, so it may draw and nothing else: resetting the
+   * palette would clear the blend along with it.
+   */
+  static drawHidden(g: Gfx, _w: World, x: number, y: number): void {
+    const cells = this.hintSize / 8;
+    g.spr(this.tile, x, y, cells, cells);
+  }
+
+  /**
+   * The same, for one that is still in the room and knows where it is - a
+   * crumbled floor, a flattened spring, a popped balloon. Overridden where
+   * the object's own state beats the room clock: see `balloon`.
+   */
+  drawHidden(g: Gfx): void {
+    (this.constructor as ObjectCtor).drawHidden(g, this.world, this.x, this.y);
   }
 
   /** Lets `_draw`'s summit letterboxing find the player without an import. */

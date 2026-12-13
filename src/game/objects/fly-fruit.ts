@@ -4,11 +4,15 @@
  */
 
 import type { Gfx } from '../../engine/gfx.ts';
-import { max, sin } from '../../engine/p8math.ts';
+import { flr, max, sin } from '../../engine/p8math.ts';
 import { appr, sign } from '../helpers.ts';
 import { GameObject } from '../object.ts';
+import type { World } from '../world.ts';
 import { LifeUp } from './lifeup.ts';
 import { Player } from './player.ts';
+
+/** How long the bob takes to come round: `step` climbs 0.05 of a turn a tick. */
+const FLAP_TICKS = 20;
 
 // port of: fly_fruit
 export class FlyFruit extends GameObject {
@@ -19,6 +23,43 @@ export class FlyFruit extends GameObject {
   fly = false;
   step = 0.5;
   sfxDelay = 8;
+
+  /**
+   * port of: fly_fruit.draw, waiting rather than flying.
+   *
+   * Waiting because that is the half a peer can still be in: theirs flies
+   * off the moment they dash, and one that has flown is gone from their
+   * world as surely as from this one.
+   *
+   * Its rise and fall is not a position but a speed - `sin(step) * 0.5`,
+   * added a tick at a time and rounded to whole pixels by `move` - so it is
+   * replayed a tick at a time rather than solved for. That is cheap because
+   * it repeats: `step` climbs 0.05 a tick, so twenty ticks is a whole turn
+   * of it and the fruit is back where it started, three pixels below.
+   */
+  static override drawHidden(g: Gfx, w: World, x: number, y: number): void {
+    let rem = 0;
+    let spd = 0;
+    let step = 0.5;
+    let drop = 0;
+    for (let i = w.roomTicks % FLAP_TICKS; i > 0; i--) {
+      // port of: obj.move's y half, with nothing solid to stop it
+      rem += spd;
+      const amount = flr(rem + 0.5);
+      rem -= amount;
+      drop += amount;
+      // port of: fly_fruit.update's waiting half
+      step += 0.05;
+      spd = sin(step) * 0.5;
+    }
+
+    // port of: fly_fruit.draw's wing frame, which the drop feeds
+    let off = 0;
+    if (sin(step) < 0) off = 1 + max(0, sign(drop));
+    g.spr(45 + off, x - 6, y + drop - 2, 1, 1, true, false);
+    g.spr(FlyFruit.tile, x, y + drop);
+    g.spr(45 + off, x + 6, y + drop - 2);
+  }
 
   // port of: fly_fruit.init
   override init(): void {

@@ -408,79 +408,88 @@ export interface GhostDrawOptions {
 }
 
 /**
- * The colour a hint is outlined in.
+ * How much of a hidden object's own colour survives, over the room behind it.
  *
- * Deliberately not the ghost's own: a hint belongs to the room, not to the
- * player who happens to be standing on it, and tinting it per player would
- * read as something they own or can give you. Light grey carries over both
- * the cart's stone and its snow.
+ * Half: enough that a berry is still red and a key still yellow, little
+ * enough that neither reads as something you can still collect. It is a
+ * colour mix rather than a stencil because a stencil on an 8x8 tile is
+ * speckle - see `Gfx.blend`.
  */
-/** How much of a hidden thing's body is drawn. */
-export const DITHER_HINT_BODY = DITHER_QUARTER;
-/** How much of its outline is - firmer than the body, so the shape holds. */
-export const DITHER_HINT_EDGE = DITHER_HALF;
+export const HINT_ALPHA = 0.5;
 
 /**
- * Which pixels of a sprite sit on its edge, and what colour they are there.
+ * The viewer's ghost fade, as an alpha for the hints drawn by mixing.
  *
- * Worked out from the sheet once per sprite and kept, because it cannot
- * change and the alternative is eight by eight tests every frame for every
- * hint on screen.
+ * Steps down with the ghost opacity so that turning other climbers down
+ * turns the room's hints down with them, rather than leaving a faint room
+ * full of things nobody can see any more.
  */
-const edgeCache = new Map<string, readonly (readonly [number, number, number])[]>();
+export function hintAlpha(dither: number): number {
+  if (dither === DITHER_THREE_QUARTERS) return 0.4;
+  if (dither === DITHER_HALF) return 0.3;
+  if (dither === DITHER_QUARTER) return 0.2;
+  return HINT_ALPHA;
+}
 
-export function spriteEdge(
-  g: Gfx,
-  spr: number,
-  sw = 1,
-  sh = 1,
-): readonly (readonly [number, number, number])[] {
-  const key = `${spr}:${sw}:${sh}`;
-  const cached = edgeCache.get(key);
-  if (cached) return cached;
+/**
+ * The viewer's ghost fade, as a stencil for the hints drawn as outlines.
+ *
+ * Stepped rather than OR-ed, and deliberately skipping `DITHER_HALF`: the
+ * dots sit on `(x + y) % 2`, which is exactly the checkerboard that stencil
+ * is, so OR-ing it would either leave the outline untouched or erase all of
+ * it depending on where the rim happens to fall. The same reasoning as
+ * `blockedDither`, for the same reason.
+ */
+export function outlineStencil(dither: number): number {
+  if (dither === DITHER_HALF) return DITHER_THREE_EIGHTHS;
+  if (dither === DITHER_QUARTER || dither === DITHER_THREE_QUARTERS) return dither;
+  return 0;
+}
 
-  // A sprite `sw` cells wide runs along the sheet, so pixel (x, y) of the
-  // block is pixel (x % 8, y) of the cell `spr + floor(x / 8)`.
-  const at = (x: number, y: number): number => {
-    if (x < 0 || y < 0 || x >= sw * 8 || y >= sh * 8) return 0;
-    return g.sprPixel(spr + flr(x / 8) + flr(y / 8) * 16, x % 8, y % 8);
+/** Every other pixel of a box's rim, which is as much line as a hint needs. */
+function dottedRect(g: Gfx, t: HiddenThing, colour: number): void {
+  const x1 = t.x + t.w - 1;
+  const y1 = t.y + t.h - 1;
+  const dot = (x: number, y: number): void => {
+    if ((x + y) % 2 === 0) g.pset(x, y, colour);
   };
-  const edge: (readonly [number, number, number])[] = [];
-  for (let y = 0; y < sh * 8; y++) {
-    for (let x = 0; x < sw * 8; x++) {
-      const colour = at(x, y);
-      if (colour === 0) continue;
-      if (at(x - 1, y) === 0 || at(x + 1, y) === 0 || at(x, y - 1) === 0 || at(x, y + 1) === 0) {
-        edge.push([x, y, colour]);
-      }
-    }
+  for (let x = t.x; x <= x1; x++) {
+    dot(x, t.y);
+    dot(x, y1);
   }
-  edgeCache.set(key, edge);
-  return edge;
+  for (let y = t.y + 1; y < y1; y++) {
+    dot(t.x, y);
+    dot(x1, y);
+  }
 }
 
 /**
  * Draws the things the viewer's own world is hiding.
  *
- * The thing itself, in its own sprite and its own colours, so you can tell a
- * crumbling floor from a balloon - and neither part of it solid, so it never
- * stops reading as gone. The outline is drawn firmer than the body: at one
- * flat density the shape falls apart, and holding the outline *solid* makes
- * the tile look like it is simply there, which is the thing this is for.
+ * Two treatments, because hidden things answer two different questions. A
+ * *volume* - a fake wall, a crumbling floor - is asked "what was somebody
+ * standing on", and the answer is a footprint, so it gets a dotted rim and
+ * nothing inside it: drawing the rock texture of a wall that is not there
+ * buries the one fact worth having. An *object* - a berry, a key, a spring -
+ * is asked "what are they going for", and the answer is which object it was,
+ * so it gets its own tile, mixed half-way into the room behind it.
  *
- * The viewer's own ghost fade applies on top, so turning ghosts down turns
- * these down with them.
+ * Both fade with the viewer's own ghost opacity, by different means: see
+ * `hintAlpha` and `outlineStencil`.
  */
 export function drawHints(g: Gfx, things: readonly HiddenThing[], dither = 0): void {
   for (const t of things) {
-    g.dither(dither | DITHER_HINT_BODY);
-    g.spr(t.spr, t.x, t.y, t.sw, t.sh);
-    g.dither(dither | DITHER_HINT_EDGE);
-    for (const [ox, oy, colour] of spriteEdge(g, t.spr, t.sw, t.sh)) {
-      g.pset(t.x + ox, t.y + oy, colour);
+    if (t.outline === null) {
+      g.blend(hintAlpha(dither));
+      if (t.draw) t.draw(g);
+      else g.spr(t.spr, t.x, t.y, t.sw, t.sh);
+      g.blend();
+    } else {
+      g.dither(outlineStencil(dither));
+      dottedRect(g, t, t.outline);
+      g.dither();
     }
   }
-  g.dither();
 }
 
 /**

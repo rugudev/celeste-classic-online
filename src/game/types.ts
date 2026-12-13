@@ -7,6 +7,8 @@
  * criterion) and later by a race harness (Phase 5).
  */
 
+import type { Gfx } from '../engine/gfx.ts';
+
 /** A rectangle in room pixels. */
 export interface Box {
   x: number;
@@ -21,11 +23,21 @@ export interface Box {
  *
  * `sw`/`sh` are in 8x8 cells, as `spr` takes them - a fake wall is one sprite
  * two cells wide and two tall, not four separate ones.
+ *
+ * `outline` is the type's `hintOutline`: a colour to draw the footprint's
+ * dotted rim in, or null to draw the sprite itself translucent.
+ *
+ * `draw` is how the thing draws itself when it is more than its own tile -
+ * a balloon is a balloon and a string. Only things still in the room carry
+ * one; for a thing that has been destroyed, or never spawned, there is
+ * nothing left to ask and `spr` is all there is.
  */
 export interface HiddenThing extends Box {
   spr: number;
   sw: number;
   sh: number;
+  outline: number | null;
+  draw?: (g: Gfx) => void;
 }
 
 /** Anything that can answer "is button b held this tick?". */

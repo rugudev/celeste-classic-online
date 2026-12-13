@@ -3,8 +3,10 @@
  * See LICENSE-ASSETS (CC BY-NC-SA 4.0).
  */
 
+import type { Gfx } from '../../engine/gfx.ts';
 import { sin } from '../../engine/p8math.ts';
 import { GameObject } from '../object.ts';
+import type { World } from '../world.ts';
 import { LifeUp } from './lifeup.ts';
 import { Player } from './player.ts';
 
@@ -15,6 +17,20 @@ export class Fruit extends GameObject {
 
   start = 0;
   off = 0;
+
+  /**
+   * port of: fruit.draw's position, from the room's clock.
+   *
+   * A berry bobs on `off`, which climbs a frame at a time from the moment it
+   * spawns. The one being hinted at has been taken, so it has no `off` left
+   * to climb - but the berry a peer still has is bobbing, and a hint that
+   * sits dead still reads as a drawing fault rather than as their berry. The
+   * room's clock stands in: a different phase from theirs, which nobody can
+   * see, and the same movement, which everybody can.
+   */
+  static override drawHidden(g: Gfx, w: World, x: number, y: number): void {
+    g.spr(Fruit.tile, x, y + sin(w.roomTicks / 40) * 2.5);
+  }
 
   // port of: fruit.init
   override init(): void {
