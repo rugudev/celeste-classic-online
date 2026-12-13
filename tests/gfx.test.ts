@@ -427,6 +427,70 @@ describe('sspr', () => {
   });
 });
 
+describe('blend', () => {
+  it('draws the colour as it is at full alpha, and after a bare pal()', () => {
+    gfx.blend(1);
+    gfx.pset(4, 4, 7);
+    expect(at(4, 4)).toBe(7);
+
+    gfx.blend(0.5);
+    gfx.pal();
+    gfx.pset(5, 5, 7);
+    expect(at(5, 5)).toBe(7);
+  });
+
+  it('leaves the screen as it was at zero alpha', () => {
+    gfx.rectfill(0, 0, 7, 7, 3);
+    gfx.blend(0);
+    gfx.rectfill(0, 0, 7, 7, 7);
+    gfx.blend();
+    expect(at(4, 4)).toBe(3);
+  });
+
+  it('lands between the two colours, on a palette entry that is neither', () => {
+    gfx.rectfill(0, 0, 7, 7, 0);
+    gfx.blend(0.5);
+    gfx.pset(4, 4, 7); // white over black
+    gfx.blend();
+    // The palette has no true mid grey, so the mix lands on one of the three
+    // entries that sit at half brightness: the greys, or lavender.
+    expect([5, 6, 13]).toContain(at(4, 4));
+  });
+
+  it('mixes with whatever is underneath, not with a fixed background', () => {
+    gfx.pset(1, 1, 0);
+    gfx.pset(2, 1, 12);
+    gfx.blend(0.5);
+    gfx.pset(1, 1, 7);
+    gfx.pset(2, 1, 7);
+    gfx.blend();
+    expect(at(1, 1)).not.toBe(at(2, 1));
+  });
+
+  it('applies the draw palette before mixing', () => {
+    gfx.cls(0);
+    gfx.blend(0.5);
+    gfx.pset(1, 1, 7);
+    gfx.pal(7, 0);
+    gfx.pset(2, 1, 7);
+    gfx.pal();
+    expect(at(1, 1)).not.toBe(0);
+    expect(at(2, 1)).toBe(0);
+  });
+
+  it('skips pixels the stencil skips rather than mixing them', () => {
+    gfx.cls(3);
+    gfx.dither(0x5a5a);
+    gfx.blend(0.5);
+    gfx.rectfill(0, 0, 7, 7, 7);
+    gfx.dither();
+    gfx.blend();
+    let untouched = 0;
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) if (at(x, y) === 3) untouched++;
+    expect(untouched).toBe(32);
+  });
+});
+
 describe('present', () => {
   /** A stand-in for CanvasRenderingContext2D with only what present() uses. */
   function makeCtx(): {

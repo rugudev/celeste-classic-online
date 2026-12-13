@@ -17,7 +17,7 @@
  */
 
 import { flr } from './p8math.ts';
-import { PICO8_PALETTE_ABGR } from './palette.ts';
+import { PICO8_PALETTE, PICO8_PALETTE_ABGR } from './palette.ts';
 import { CHAR_W, CHAR_H, GLYPH_W, GLYPH_H, glyph } from './font.ts';
 
 /**
@@ -36,6 +36,43 @@ export const DITHER_THREE_QUARTERS = 0x8241;
 /** Six in sixteen (37.5%): isolated pixels with no stripes, between half and a quarter. */
 export const DITHER_THREE_EIGHTHS = 0x5bda;
 export const DITHER_QUARTER = 0x7dbe;
+
+/**
+ * For every (background, foreground) pair of palette entries, the entry
+ * closest to mixing the two at a given alpha. Built once per alpha used.
+ *
+ * Sixteen colours is not many to land on, so the mix is compared with green
+ * weighted heaviest and red lightest, roughly as the eye weighs them: a
+ * nearest-colour picked on raw RGB distance tends to jump hue, which on a
+ * sprite this small reads as a different object rather than a fainter one.
+ */
+const blendTables = new Map<number, Uint8Array>();
+
+function blendTable(alpha: number): Uint8Array {
+  const cached = blendTables.get(alpha);
+  if (cached) return cached;
+
+  const channels = PICO8_PALETTE.map((c) => [(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff]);
+  const table = new Uint8Array(256);
+  for (let dst = 0; dst < 16; dst++) {
+    for (let src = 0; src < 16; src++) {
+      const mix = channels[src].map((c, i) => c * alpha + channels[dst][i] * (1 - alpha));
+      let best = 0;
+      let bestDistance = Infinity;
+      for (let c = 0; c < 16; c++) {
+        const [r, g, b] = channels[c];
+        const distance = 2 * (r - mix[0]) ** 2 + 4 * (g - mix[1]) ** 2 + 3 * (b - mix[2]) ** 2;
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = c;
+        }
+      }
+      table[dst * 16 + src] = best;
+    }
+  }
+  blendTables.set(alpha, table);
+  return table;
+}
 
 export const SCREEN_W = 128;
 export const SCREEN_H = 128;
@@ -72,6 +109,8 @@ export class Gfx {
   private ditherMask = 0;
   /** Optional per-pixel write filter in world coordinates; null draws all. */
   private pixelMask: ((x: number, y: number) => boolean) | null = null;
+  /** Mix table for `blend`; null writes the colour as it is. */
+  private blendTable: Uint8Array | null = null;
 
   private surface: { imageData: ImageData; pixels: Uint32Array } | null = null;
 
@@ -90,6 +129,7 @@ export class Gfx {
     this.palt();
     this.ditherMask = 0;
     this.pixelMask = null;
+    this.blendTable = null;
   }
 
   /**
@@ -103,6 +143,25 @@ export class Gfx {
    */
   dither(mask = 0): void {
     this.ditherMask = mask & 0xffff;
+  }
+
+  /**
+   * Draws at a fraction of full opacity by mixing each pixel with what is
+   * already on the screen, and snapping the mix back onto the palette.
+   *
+   * Our own extension, and the other half of `dither`. A stencil fades a
+   * *shape* by dropping pixels, which is right for a body-sized sprite and
+   * wrong for an 8x8 tile - a berry at half a stencil is a scatter of red
+   * dots, not a faint berry. This fades the *colour* instead, so the shape
+   * survives intact. Alpha 1, or a bare `pal()`, turns it off.
+   *
+   * Reads the screen, so it depends on what has been drawn underneath: a
+   * blended draw belongs after the room and before anything that should sit
+   * on top of it.
+   */
+  blend(alpha = 1): void {
+    const a = alpha < 0 ? 0 : alpha > 1 ? 1 : alpha;
+    this.blendTable = a >= 1 ? null : blendTable(a);
   }
 
   /**
@@ -154,7 +213,9 @@ export class Gfx {
       return;
     }
     if (this.pixelMask !== null && !this.pixelMask(x, y)) return;
-    this.screen[sy * SCREEN_W + sx] = this.drawPal[colour & 0xf];
+    const i = sy * SCREEN_W + sx;
+    const src = this.drawPal[colour & 0xf];
+    this.screen[i] = this.blendTable === null ? src : this.blendTable[this.screen[i] * 16 + src];
   }
 
   /** A direct memory fill, so - as in PICO-8 - it ignores the draw palette. */
