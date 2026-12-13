@@ -5,12 +5,15 @@ import {
   decodeRoute,
   encodeRoute,
   parseRoutes,
+  PAUSE_CAP,
   playRoute,
   preferRoutes,
   roomWorld,
+  routeEnd,
+  trimPauses,
   varyRoute,
 } from '../src/ui/routes.ts';
-import { SUMMIT_LEVEL } from '../src/game/constants.ts';
+import { K_RIGHT, SUMMIT_LEVEL } from '../src/game/constants.ts';
 import { digest, loadCartMap, loadRaceRoutes, loadRouteFile } from './helpers/cart.ts';
 
 const map = loadCartMap();
@@ -140,5 +143,70 @@ describe('varyRoute', () => {
   it('leaves a route with no pauses in it alone', () => {
     const busy = new Uint8Array([2, 2, 2]);
     expect(varyRoute(map, 0, busy, seeded(1))).toBe(busy);
+  });
+});
+
+describe('routeEnd', () => {
+  it('tells getting out, dying and getting stuck apart', () => {
+    const recorded = loadRouteFile('routes.json');
+
+    // A recording of a room does what it was recorded doing.
+    const out = routeEnd(map, 1, recorded.get(1)![0]);
+    expect(out.kind).toBe('exited');
+    if (out.kind === 'exited') expect(out.frame).toBeGreaterThanOrEqual(0);
+
+    // Standing on the start tile gets nowhere, but is not a death.
+    expect(routeEnd(map, 0, new Uint8Array(120)).kind).toBe('stranded');
+
+    // Walking into room 2 without stopping kills on frame 64.
+    const right = Uint8Array.from({ length: 200 }, () => 1 << K_RIGHT);
+    expect(routeEnd(map, 2, right).kind).toBe('died');
+  });
+
+  it('agrees with playRoute', () => {
+    const recorded = loadRouteFile('routes.json');
+    for (const [level, routes] of recorded) {
+      for (const route of routes) {
+        const end = routeEnd(map, level, route);
+        const frame = playRoute(map, level, route);
+        if (end.kind === 'exited') expect(frame).toBe(end.frame);
+        else expect(frame).toBe(-1);
+      }
+    }
+  });
+});
+
+describe('trimPauses', () => {
+  const recorded = loadRouteFile('routes.json');
+
+  it('shortens a long pause, and the run still clears the room', () => {
+    // Room 18 was recorded with 238 frames of standing still at the start.
+    const route = recorded.get(18)![0];
+    let before = 0;
+    while (route[before] === 0) before++;
+    expect(before).toBeGreaterThan(200);
+
+    const trimmed = trimPauses(map, 18, route);
+    expect(trimmed.length).toBeLessThan(route.length);
+    let after = 0;
+    while (trimmed[after] === 0) after++;
+    expect(after).toBeLessThan(before);
+    expect(playRoute(map, 18, trimmed)).toBeGreaterThanOrEqual(0);
+  });
+
+  it('never hands back a run that cannot clear its room', () => {
+    for (const [level, routes] of recorded) {
+      for (const route of routes) {
+        const trimmed = trimPauses(map, level, route);
+        expect(playRoute(map, level, trimmed), `level ${level}`).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
+  it('leaves a run whose pauses are already short alone', () => {
+    const brisk = Uint8Array.from({ length: 60 }, (_, i) =>
+      i % 10 < PAUSE_CAP ? 1 << K_RIGHT : 0,
+    );
+    expect(trimPauses(map, 0, brisk)).toBe(brisk);
   });
 });

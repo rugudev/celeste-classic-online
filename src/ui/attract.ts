@@ -29,7 +29,7 @@ import {
 } from '../ghosts/render.ts';
 import { snapshotToState } from '../ghosts/interp.ts';
 import { captureSnapshot } from '../ghosts/snapshot.ts';
-import { BitsInput, roomWorld, varyRoute, type RouteBook } from './routes.ts';
+import { BitsInput, roomWorld, routeEnd, trimPauses, varyRoute, type RouteBook } from './routes.ts';
 
 /** The racers' colours: green, pink and yellow, against your red. */
 export const RACER_COLOURS: readonly number[] = [11, 14, 10];
@@ -189,14 +189,28 @@ export class Racer {
     updateGhostDash(this.ghost);
   }
 
-  /** A copy of the route with a few frames of the wrong buttons in it. */
-  private slip(route: Uint8Array): Uint8Array {
-    const out = route.slice();
-    const length = 3 + Math.floor(this.random() * 8);
-    const at = Math.floor(this.random() * Math.max(1, out.length - length));
-    const bits = SLIP_INPUTS[Math.floor(this.random() * SLIP_INPUTS.length)];
-    out.fill(bits, at, at + length);
-    return out;
+  /**
+   * A copy of the route with a few frames of the wrong buttons in it.
+   *
+   * A fumble is meant to end one of two ways: the racer recovers and gets out
+   * late, or it dies and starts the room again. Both read as a person playing.
+   * The third way - alive, off-route and unable to finish - does not: the
+   * racer stands there running out a route that no longer fits until
+   * `STUCK_TICKS` resets the room. So every fumble is replayed first, the same
+   * way `varyRoute` checks its retimings, and one that strands the racer is
+   * thrown away. If none of `tries` fumbles is any good the clean route is
+   * used, and that run simply goes right.
+   */
+  private slip(route: Uint8Array, tries = 6): Uint8Array {
+    for (let t = 0; t < tries; t++) {
+      const out = route.slice();
+      const length = 3 + Math.floor(this.random() * 8);
+      const at = Math.floor(this.random() * Math.max(1, out.length - length));
+      const bits = SLIP_INPUTS[Math.floor(this.random() * SLIP_INPUTS.length)];
+      out.fill(bits, at, at + length);
+      if (routeEnd(this.map, this.level, out, STUCK_TICKS).kind !== 'stranded') return out;
+    }
+    return route;
   }
 }
 
@@ -216,13 +230,21 @@ export class Attract {
     this.random = random;
     this.levels = [...book.keys()].filter((l) => l < SUMMIT_LEVEL).sort((a, b) => a - b);
     if (this.levels.length === 0) throw new Error('the attract mode needs at least one route');
+    // Done once here rather than per room entry: the trim is the same every
+    // time, and checking it costs a replay.
+    const trimmed: RouteBook = new Map(
+      [...book].map(([level, routes]) => [
+        level,
+        routes.map((route) => trimPauses(map, level, route)),
+      ]),
+    );
     const first = this.levels[0];
-    this.player = new Racer(map, book, random, PLAYER_SLIP_CHANCE, null, first);
+    this.player = new Racer(map, trimmed, random, PLAYER_SLIP_CHANCE, null, first);
     this.racers = RACER_COLOURS.map(
       (colour, i) =>
         new Racer(
           map,
-          book,
+          trimmed,
           random,
           RACER_SLIP_CHANCE,
           createGhost(`racer-${i}`, '', colour),

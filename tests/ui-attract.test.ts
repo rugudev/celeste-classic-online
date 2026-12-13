@@ -111,3 +111,41 @@ describe('Attract', () => {
     expect(run(true)).toBe(run(false));
   });
 });
+
+describe('racers that go nowhere', () => {
+  /**
+   * The stuck timeout is two seconds; a racer standing still for anything
+   * near that reads as frozen rather than as someone playing. Recordings are
+   * trimmed and fumbles are replayed before use precisely to stop it.
+   */
+  const MAX_STILL = 60;
+
+  it('never leaves a racer standing still long enough to look frozen', () => {
+    for (const seed of [1, 2, 3]) {
+      const attract = new Attract(map, book, seeded(seed));
+      const still = attract.racers.map(() => 0);
+      const last = attract.racers.map(() => '');
+      let worst = 0;
+      let where = '';
+      for (let t = 0; t < 30 * 90; t++) {
+        attract.tick();
+        attract.racers.forEach((racer, i) => {
+          const them = racer.inPlay ? racer.world.objects.find((o) => o.isPlayer) : undefined;
+          if (!them) {
+            still[i] = 0;
+            last[i] = '';
+            return;
+          }
+          const at = `${Math.round(them.x)},${Math.round(them.y)}`;
+          still[i] = at === last[i] ? still[i] + 1 : 0;
+          last[i] = at;
+          if (still[i] > worst) {
+            worst = still[i];
+            where = `racer ${i} in room ${racer.level} at tick ${t}`;
+          }
+        });
+      }
+      expect(worst, `seed ${seed}: ${where}`).toBeLessThan(MAX_STILL);
+    }
+  });
+});

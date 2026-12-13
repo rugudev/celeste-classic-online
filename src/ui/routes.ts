@@ -94,19 +94,36 @@ export function parseRoutes(file: unknown): RouteBook {
 }
 
 /**
- * Plays a route in a fresh world and says how it ended: the frame it left
- * the room on, or -1 if it died or never left.
+ * How a route ended when it was replayed. Dying and never getting out are
+ * told apart on purpose: a racer who dies restarts the room straight away and
+ * looks like a person failing, while one who is merely stuck stands around
+ * until the stuck timeout, which looks like a bug.
  */
-export function playRoute(map: MapData, level: number, frames: Uint8Array, slack = 0): number {
+export type RouteEnd =
+  | { readonly kind: 'exited'; readonly frame: number }
+  | { readonly kind: 'died' }
+  | { readonly kind: 'stranded' };
+
+/** Plays a route in a fresh world and says how it ended. */
+export function routeEnd(map: MapData, level: number, frames: Uint8Array, slack = 0): RouteEnd {
   const world = roomWorld(map, level);
   const input = new BitsInput();
   for (let i = 0; i < frames.length + slack; i++) {
     input.bits = i < frames.length ? frames[i] : 0;
     world.update(input);
-    if (world.deaths > 0) return -1;
-    if (world.levelIndex() !== level) return i;
+    if (world.deaths > 0) return { kind: 'died' };
+    if (world.levelIndex() !== level) return { kind: 'exited', frame: i };
   }
-  return -1;
+  return { kind: 'stranded' };
+}
+
+/**
+ * Plays a route in a fresh world and says how it ended: the frame it left
+ * the room on, or -1 if it died or never left.
+ */
+export function playRoute(map: MapData, level: number, frames: Uint8Array, slack = 0): number {
+  const end = routeEnd(map, level, frames, slack);
+  return end.kind === 'exited' ? end.frame : -1;
 }
 
 /**
@@ -178,6 +195,57 @@ export function varyRoute(
         frames.splice(start, 0, ...new Array<number>(wait).fill(0));
       }
     }
+    const candidate = Uint8Array.from(frames);
+    if (playRoute(map, level, candidate) >= 0) return candidate;
+  }
+  return route;
+}
+
+/**
+ * The longest pause a replayed run is allowed to keep, in frames. Someone
+ * recording a hard room stands on the start tile and thinks first - room 18
+ * opens with 238 such frames, near eight seconds of a climber doing nothing -
+ * and pauses mid-room cost another second or two. On the title screen those
+ * read as a racer who has frozen.
+ */
+export const PAUSE_CAP = 20;
+
+/**
+ * Shortens the long pauses in a recording so a replayed climber keeps moving.
+ *
+ * Cutting a pause moves the rest of the run earlier against the room's clock,
+ * so the clouds and balloons are somewhere else by the time it gets there -
+ * and some pauses are load-bearing, spent waiting for exactly that. So every
+ * candidate is replayed before it is used, the same way `varyRoute` checks its
+ * retimings, and the cap is loosened until one gets out of the room. The
+ * recording is returned untouched if none does. The file on disk is never
+ * changed; this is presentation only.
+ */
+export function trimPauses(
+  map: MapData,
+  level: number,
+  route: Uint8Array,
+  cap = PAUSE_CAP,
+  tries = 6,
+): Uint8Array {
+  // The pauses, longest first, so the worst offender is cut even if a later
+  // attempt has to give the others their frames back.
+  for (let t = 0, limit = cap; t < tries; t++, limit *= 2) {
+    const frames: number[] = [];
+    let changed = false;
+    for (let i = 0; i < route.length; i++) {
+      if (route[i] !== 0) {
+        frames.push(route[i]);
+        continue;
+      }
+      let run = 0;
+      while (i + run < route.length && route[i + run] === 0) run++;
+      const keep = Math.min(run, limit);
+      for (let k = 0; k < keep; k++) frames.push(0);
+      if (keep < run) changed = true;
+      i += run - 1;
+    }
+    if (!changed) return route;
     const candidate = Uint8Array.from(frames);
     if (playRoute(map, level, candidate) >= 0) return candidate;
   }
