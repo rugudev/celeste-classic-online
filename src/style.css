@@ -1329,6 +1329,12 @@ body.touch-mode .controls {
   display: none;
 }
 
+/* Keeps the hint's room beneath the race outside a climb, without drawing it:
+   the canvas is then centred the same on the landing page as in a game. */
+.controls.controls-reserved {
+  visibility: hidden;
+}
+
 /* Dimmed while the thing this key switches is off. */
 .kgroup.off {
   opacity: 0.4;

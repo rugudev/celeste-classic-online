@@ -859,16 +859,31 @@ export class Overlay {
 
     // On wide desktop, keycaps sit directly beneath the framed game canvas and
     // chat lives in the console; on narrow screens chat moves into the overlay sheet.
-    if (this.wideGame) {
-      this.canvasCol.append(this.controlsLine);
-      this.setChatSheetOpen(false);
-    } else {
-      this.footer.prepend(this.controlsLine);
-    }
+    this.syncControls();
+    if (this.wideGame) this.setChatSheetOpen(false);
     this.mountChat();
     this.syncConsoleView();
     this.syncTopbar();
     this.refreshFooter();
+  }
+
+  /**
+   * Puts the keycap hint where the layout wants it and decides whether it is
+   * drawn. On the wide row it sits beneath the screen and keeps its box even on
+   * the landing page, so the canvas is centred the same either side of a climb -
+   * but the hint itself belongs to a climb, so outside one it is only reserving
+   * room, not on show. Called from both `show` and `setWideGame`: either can run
+   * first, and the result has to be the same.
+   */
+  private syncControls(): void {
+    const wide = this.wideGame;
+    const parent = wide ? this.canvasCol : this.footer;
+    if (this.controlsLine.parentElement !== parent) {
+      if (wide) parent.append(this.controlsLine);
+      else parent.prepend(this.controlsLine);
+    }
+    this.controlsLine.classList.toggle('hidden', !this.inGame && !wide);
+    this.controlsLine.classList.toggle('controls-reserved', !this.inGame && wide);
   }
 
   private mountChat(): void {
@@ -1041,18 +1056,8 @@ export class Overlay {
     for (const [name, view] of Object.entries(this.views)) {
       view.classList.toggle('hidden', name !== screen);
     }
-    // On the wide row the hint shows on the landing page too: it fills the room
-    // already reserved beneath the screen (GAME_CHROME_H), so the canvas is
-    // centred identically before and after a climb starts - and a first-time
-    // visitor reads the controls before playing. Narrow screens keep it to a
-    // climb, where the footer has room for it.
-    this.controlsLine.classList.toggle('hidden', !inGame && !this.wideGame);
     this.chatGroup?.classList.toggle('hidden', screen !== 'playing');
-    if (this.wideGame) {
-      this.canvasCol.append(this.controlsLine);
-    } else {
-      this.footer.prepend(this.controlsLine);
-    }
+    this.syncControls();
     // One nickname field, moved to whichever screen is asking for it.
     if (screen === 'title') {
       this.titleIdentity.append(this.identityRow);
