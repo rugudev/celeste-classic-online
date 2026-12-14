@@ -508,9 +508,17 @@ describe('ghost colours', () => {
     expect(ghostColour(GHOST_COLOURS.length)).toBe(ghostColour(0));
   });
 
-  it('never reuses the red or blue the local player wears', () => {
-    expect(GHOST_COLOURS).not.toContain(8);
-    expect(GHOST_COLOURS).not.toContain(12);
+  it('never wears a colour the cart spends on a dash count', () => {
+    // Hair says how many dashes are left: red one, blue none, green two after
+    // room 21's orb. Dark green reads as green at this size, and so does a
+    // whitening ramp that flashes through it on the way to white.
+    const dashStates = [8, 12, 11, 3];
+    for (const colour of GHOST_COLOURS) {
+      expect(dashStates).not.toContain(colour);
+      for (let heat = 0; heat <= HEAT_MAX; heat++) {
+        expect(dashStates).not.toContain(heatedColour(colour, heat));
+      }
+    }
   });
 
   it('handles negative, fractional and non-finite indices safely', () => {
@@ -650,7 +658,7 @@ describe('the dash crescent', () => {
 describe('a dash in smoke and heat', () => {
   /** A ghost one frame into a dash, through the real edge detector. */
   function dashing(): ReturnType<typeof createGhost> {
-    const ghost = createGhost('a', '', 11);
+    const ghost = createGhost('a', '', 14);
     ghost.state = state({ djump: 1 });
     updateGhostDash(ghost);
     ghost.state = state({ dashing: true, djump: 0 });
@@ -659,19 +667,19 @@ describe('a dash in smoke and heat', () => {
   }
 
   it('keeps their colour at rest and gives it up at full heat', () => {
-    expect(heatedColour(11, 0)).toBe(11);
-    expect(heatedColour(11, HEAT_MAX)).toBe(7);
+    expect(heatedColour(13, 0)).toBe(13);
+    expect(heatedColour(13, HEAT_MAX)).toBe(7);
     // The middle step keeps the hue where the palette has somewhere to go.
     expect(heatedColour(14, 1)).toBe(15);
     expect(heatedColour(9, 1)).toBe(10);
   });
 
   it('clamps rather than reading off the end of a ramp', () => {
-    expect(heatedColour(11, 99)).toBe(7);
-    expect(heatedColour(11, -3)).toBe(11);
+    expect(heatedColour(13, 99)).toBe(7);
+    expect(heatedColour(13, -3)).toBe(13);
     // A colour outside the roster still has to do something sensible.
-    expect(heatedColour(2, 0)).toBe(2);
-    expect(heatedColour(2, 1)).toBe(7);
+    expect(heatedColour(6, 0)).toBe(6);
+    expect(heatedColour(6, 1)).toBe(7);
   });
 
   it('goes white on the dash itself, not on the third one', () => {
@@ -687,7 +695,7 @@ describe('a dash in smoke and heat', () => {
     expect(ghost.heat).toBe(HEAT_MAX - 1);
     for (let i = 0; i < COOL_FRAMES; i++) updateGhostDash(ghost);
     expect(ghost.heat).toBe(0);
-    expect(heatedColour(ghost.colour, ghost.heat)).toBe(11);
+    expect(heatedColour(ghost.colour, ghost.heat)).toBe(14);
   });
 
   it('is back to itself inside a second, however many dashes went in', () => {

@@ -42,9 +42,15 @@ const SPR_DUCK = 6;
 
 /**
  * Colours ghosts are assigned, in order. All are readable against the cart's
- * snow and rock, and distinct from the player's own red and blue hair.
+ * snow and rock, and none is a colour the cart spends on dash state: hair says
+ * how many dashes are left - red one, blue none, green two after room 21's orb -
+ * so a green ghost would read as carrying a double dash. Dark green is out for
+ * the same reason, reading as green at this size.
+ *
+ * Ordered by how far each is from the ones before it, so the first few - which
+ * is all most rooms hand out - stay apart even dithered down by ghost opacity.
  */
-export const GHOST_COLOURS: readonly number[] = [11, 14, 10, 9, 3, 13, 15];
+export const GHOST_COLOURS: readonly number[] = [14, 10, 13, 9, 2, 15, 4];
 
 /**
  * A dash that has just happened, and is still being drawn.
@@ -152,13 +158,13 @@ export const COOL_FRAMES = 8;
  * the colour they return to.
  */
 const WHITEN: ReadonlyMap<number, readonly number[]> = new Map([
-  [11, [11, 6, 7]],
   [14, [14, 15, 7]],
   [10, [10, 15, 7]],
-  [9, [9, 10, 7]],
-  [3, [3, 11, 7]],
   [13, [13, 6, 7]],
+  [9, [9, 10, 7]],
+  [2, [2, 14, 7]],
   [15, [15, 7, 7]],
+  [4, [4, 15, 7]],
 ]);
 
 /** A ghost's hair colour at a given heat: their own at rest, white when hot. */

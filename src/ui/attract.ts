@@ -31,8 +31,11 @@ import { snapshotToState } from '../ghosts/interp.ts';
 import { captureSnapshot } from '../ghosts/snapshot.ts';
 import { BitsInput, roomWorld, routeEnd, trimPauses, varyRoute, type RouteBook } from './routes.ts';
 
-/** The racers' colours: green, pink and yellow, against your red. */
-export const RACER_COLOURS: readonly number[] = [11, 14, 10];
+/**
+ * The racers' colours: the first three a room would hand out, against your red.
+ * Green is not among them - in the cart it means a double dash, not a player.
+ */
+export const RACER_COLOURS: readonly number[] = [14, 10, 13];
 
 /**
  * How often a run through a room is retimed (see `varyRoute`), so racers on
