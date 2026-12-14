@@ -16,7 +16,7 @@ import { SUMMIT_LEVEL } from './game/constants.ts';
 import { CART_TYPES } from './game/objects/index.ts';
 import { NO_INPUT, type MapData } from './game/types.ts';
 import { World } from './game/world.ts';
-import { drawGhosts, ghostOpacityStencil } from './ghosts/render.ts';
+import { GHOST_COLOURS, drawGhosts, ghostOpacityStencil } from './ghosts/render.ts';
 import { BroadcastTransport } from './net/broadcast.ts';
 import { Session } from './net/session.ts';
 import { makeRoomCode, type Transport, type Unsubscribe } from './net/transport.ts';
@@ -28,7 +28,7 @@ import {
   type ErrorDetail,
   type TransportMode,
 } from './ui/overlay.ts';
-import { Attract } from './ui/attract.ts';
+import { Attract, RACER_COLOURS } from './ui/attract.ts';
 import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
 import { loadRoutes, preferRoutes } from './ui/routes.ts';
 import { HeightBar, type PeerClimber } from './ui/height-bar.ts';
@@ -40,6 +40,24 @@ import { TouchControls } from './ui/touch.ts';
 /** Everyone but us, as the climb gauge wants them. */
 function climbers(session: Session): PeerClimber[] {
   return session.roster().filter((peer) => !peer.isSelf);
+}
+
+/**
+ * The title race's other climbers, so the gauge shows the whole pack and not
+ * just the one the screen follows. Nameless: they are nobody in particular.
+ */
+function attractClimbers(attract: Attract): PeerClimber[] {
+  return attract.racers.map((racer, i) => ({
+    id: `racer${i}`,
+    name: '',
+    // The gauge takes an index into GHOST_COLOURS, while RACER_COLOURS holds the
+    // colours themselves, so look each one up rather than trusting them to line up.
+    colour: Math.max(0, GHOST_COLOURS.indexOf(RACER_COLOURS[i])),
+    // Their plain level, not `inPlay`: a racer is out of play through every
+    // room's spawn, and blinking the pack off the gauge every few seconds reads
+    // far worse than showing where they are about to land.
+    level: racer.level,
+  }));
 }
 
 function requireEl<T extends Element>(selector: string): T {
@@ -77,10 +95,6 @@ const JOIN_TIMEOUT_MS = 10_000;
 
 /** From this window width landing and gameplay lay out in two columns (style.css). */
 const WIDE_LANDING = 1100;
-/** Room the card wants beside the race: its own width and a gap for the moon. */
-const CARD_COLUMN = 640;
-/** The race leaves at least this much of the height for the mountain above it. */
-const LANDING_RACE_HEIGHT = 0.8;
 /** Desktop gameplay layout metrics (must match style.css). */
 const CONSOLE_WIDTH = 368;
 const CONSOLE_GAP = 28;
@@ -90,11 +104,6 @@ const STAGE_PAD_X = 48;
 const MOUNTAIN_MIN_RESERVE = 136;
 /** Room below the wide game screen for the keycap controls hint and padding. */
 const GAME_CHROME_H = 56;
-
-/** The race's distance from the right edge, as `margin-right` in style.css. */
-function raceMargin(width: number): number {
-  return Math.max(32, width * 0.06);
-}
 
 function updateUrlHash(code: string | null): void {
   try {
@@ -125,21 +134,20 @@ async function boot(): Promise<void> {
   let landingWide = false;
   let gameWide = false;
   let gameConsoleShown = false;
+  /** Last published `--content-left`, so the topbar is only restyled on change. */
+  let contentLeft = -1;
+  /** Last published `--slot-right`, for the same reason. */
+  let slotRight = -1;
   const { ctx, resize } = createDisplay(canvas, stage, () => {
-    if (landingWide) {
-      return Math.min(
-        stage.clientWidth - raceMargin(stage.clientWidth) - CARD_COLUMN,
-        stage.clientHeight * LANDING_RACE_HEIGHT,
-      );
-    }
-    if (gameWide) {
-      const consoleSpace = gameConsoleShown ? CONSOLE_WIDTH + CONSOLE_GAP : 0;
-      return Math.min(
-        stage.clientWidth - STAGE_PAD_X - consoleSpace - MOUNTAIN_MIN_RESERVE,
-        stage.clientHeight - GAME_CHROME_H,
-      );
-    }
-    return null;
+    if (!landingWide && !gameWide) return null;
+    // One rule for both wide screens. Landing counts the console's column even
+    // though the console is not there, so the race is sized exactly as the game
+    // canvas will be and nothing resizes when a climb starts.
+    const consoleSpace = landingWide || gameConsoleShown ? CONSOLE_WIDTH + CONSOLE_GAP : 0;
+    return Math.min(
+      stage.clientWidth - STAGE_PAD_X - consoleSpace - MOUNTAIN_MIN_RESERVE,
+      stage.clientHeight - GAME_CHROME_H,
+    );
   });
   const backdrop = new BackdropCanvas(stage);
 
@@ -629,11 +637,12 @@ async function boot(): Promise<void> {
   const layoutStage = (): void => {
     const wideLand = overlay.landing && stage.clientWidth >= WIDE_LANDING;
     const widePlay = overlay.inGame && !overlay.isTouchMode && stage.clientWidth >= WIDE_LANDING;
-    overlay.setWideGame(widePlay);
+    overlay.setWideGame(widePlay || wideLand);
     const consoleShown = overlay.consoleVisible;
 
     stage.classList.toggle('in-game', overlay.inGame);
     stage.classList.toggle('wide-game', widePlay);
+    stage.classList.toggle('wide-landing', wideLand);
     stage.classList.toggle('console-collapsed', widePlay && !consoleShown);
 
     if (wideLand !== landingWide || widePlay !== gameWide || consoleShown !== gameConsoleShown) {
@@ -652,9 +661,22 @@ async function boot(): Promise<void> {
     });
     const screenBox = box(canvas.getBoundingClientRect());
 
-    if (widePlay) {
+    // The topbar's name starts where the screen's leading box starts: the card
+    // on landing, the console or the canvas in a game. Measured rather than
+    // written as a rule, because most of those are centred and their edge
+    // depends on the race's width and the console's presence.
+    const lead = overlay.card ?? overlay.consoleBox;
+    const leadLeft = Math.round(
+      lead ? lead.getBoundingClientRect().left : screenBox.left + origin.left,
+    );
+    if (leadLeft !== contentLeft) {
+      contentLeft = leadLeft;
+      topbar.style.setProperty('--content-left', `${leadLeft}px`);
+    }
+
+    if (widePlay || wideLand) {
       stage.style.setProperty('--game-size', canvas.style.width);
-      const consoleSpace = consoleShown ? CONSOLE_WIDTH + CONSOLE_GAP : 0;
+      const consoleSpace = wideLand || consoleShown ? CONSOLE_WIDTH + CONSOLE_GAP : 0;
       const mountainRoom = Math.max(
         0,
         stage.clientWidth - STAGE_PAD_X - consoleSpace - screenBox.width - MOUNTAIN_GAP,
@@ -664,8 +686,20 @@ async function boot(): Promise<void> {
       heightBar.setAnchored(false);
     }
 
+    if (wideLand) {
+      // The card fills the column held open for the console, right edge to right
+      // edge, so it covers none of the race and the two swap without the race or
+      // the gauge moving. Published as a distance from the stage's right edge,
+      // which is what the overlay's padding needs.
+      const slotEdge = workspace.getBoundingClientRect().left - origin.left + CONSOLE_WIDTH;
+      const fromRight = Math.round(origin.width - slotEdge);
+      if (fromRight !== slotRight) {
+        slotRight = fromRight;
+        stage.style.setProperty('--slot-right', `${fromRight}px`);
+      }
+    }
+
     if (wideLand && overlay.card) {
-      stage.style.setProperty('--race-size', canvas.style.width);
       backdrop.show({
         width: origin.width,
         height: origin.height,
@@ -742,10 +776,18 @@ async function boot(): Promise<void> {
       const now = performance.now();
       session?.sample(now);
 
-      heightBar.setVisible(overlay.inGame);
+      // The gauge is on the landing page too, climbing with the title race, so
+      // starting a climb does not make it appear and shove the screen sideways.
+      // Only on the wide landing row: narrow landing has nowhere to anchor it, and
+      // the floating gauge would sit over the card.
+      heightBar.setVisible(overlay.inGame || (landingWide && attract !== null));
       touch.setVisible(overlay.inGame);
       if (overlay.inGame) {
         heightBar.set(world.levelIndex(), bestEverLevel, session ? climbers(session) : []);
+      } else if (landingWide && attract) {
+        // No best-ever line: the landing page is an invitation, not a record of
+        // climbs already made, and the dashes read as part of the mountain.
+        heightBar.set(attract.world.levelIndex(), 0, attractClimbers(attract));
       }
       overlay.setHeldButtons(overlay.inGame ? input.btnBits() : 0);
 

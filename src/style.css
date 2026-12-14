@@ -45,8 +45,11 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
+  /* The left gutter tracks the leading box below (--content-left, set in
+     main.ts), so the name starts where the card or console starts. The floor
+     keeps the notch inset when there is nothing to line up with. */
   padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px
-    max(16px, env(safe-area-inset-left));
+    max(16px, env(safe-area-inset-left), var(--content-left, 0px));
   border-bottom: 1px solid transparent;
 }
 
@@ -109,6 +112,14 @@ button.topbar-icon:focus-visible {
   color: var(--fg);
 }
 
+/* In game Leave sits next to the wordmark, so a hairline keeps the name its own
+   zone. It hangs off the wordmark, not the button: a display:none element draws
+   no box, so the rule below removes the divider along with the name. */
+#topbar:not(.shell) .wordmark {
+  padding-right: 13px;
+  border-right: 1px solid var(--border);
+}
+
 /* On narrow phones during play, drop the wordmark so Leave + toggles never crowd. */
 @media (max-width: 540px) {
   #topbar:not(.shell) .wordmark {
@@ -151,15 +162,20 @@ button.topbar-icon:focus-visible {
   }
 }
 
-/* Wide desktop gameplay: Option A two-column workspace (left console + right game & mountain). */
-#stage.wide-game {
+/* Wide desktop gameplay: Option A two-column workspace (left console + right game
+   & mountain). Wide landing uses the same row, with the console's column held
+   open but empty, so the race and the gauge sit exactly where the game puts them
+   and nothing moves when a climb starts. */
+#stage.wide-game,
+#stage.wide-landing {
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 4px 24px 16px;
 }
 
-#stage.wide-game #workspace {
+#stage.wide-game #workspace,
+#stage.wide-landing #workspace {
   position: relative;
   z-index: 1;
   display: flex;
@@ -168,22 +184,31 @@ button.topbar-icon:focus-visible {
   gap: 28px;
 }
 
-#stage.wide-game #game-area {
+#stage.wide-game #game-area,
+#stage.wide-landing #game-area {
   display: flex;
   align-items: flex-start;
   gap: 24px;
 }
 
-#stage.wide-game #canvas-col {
+#stage.wide-game #canvas-col,
+#stage.wide-landing #canvas-col {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 14px;
 }
 
-#stage.wide-game #screen {
+#stage.wide-game #screen,
+#stage.wide-landing #screen {
   outline: 2px solid var(--fg);
   box-shadow: 8px 8px 0 var(--accent-deep);
+}
+
+/* The console's column, held by padding because the console itself is hidden
+   here. Keep in step with CONSOLE_WIDTH + CONSOLE_GAP in main.ts. */
+#stage.wide-landing #workspace {
+  padding-left: 396px;
 }
 
 .hidden {
@@ -755,9 +780,13 @@ button.primary.console-cta {
   border-bottom-color: transparent;
 }
 
+/* Matches the 30px topbar controls, so the bar is the same height in every
+   state. Without it the title screen's bar is only as tall as the 10px wordmark,
+   and entering a game - where the buttons set the height - drops the bar 20px. */
 .wordmark {
   display: flex;
   align-items: center;
+  height: 30px;
 }
 
 /* Less dim than over a game: the room behind is the point of the page. */
@@ -783,29 +812,26 @@ button.primary.console-cta {
 }
 
 /*
- * Wider still, the race moves right so the card covers none of it, and the
- * card sits in the middle of what is left, over the mountain. Keep the width
- * and margin in step with WIDE_LANDING and raceMargin in main.ts.
+ * Wider still, the page becomes the gameplay row: the card takes the column the
+ * console will take, and the race and the gauge are already where the game will
+ * draw them. Keep the breakpoint in step with WIDE_LANDING in main.ts.
  */
 @media (min-width: 1100px) {
-  /* Framed like the card. An outline, not a border, so the canvas keeps its
-     exact size and the mountain's blocks stay on the race's pixel grid. */
-  #stage:has(.overlay.landing) #screen {
-    justify-self: end;
-    margin-right: max(32px, 6vw);
-    outline: 2px solid var(--fg);
-    box-shadow: 8px 8px 0 var(--accent-deep);
-  }
-
   .overlay.landing {
-    justify-items: center;
+    /* Sat in the column the console will take (--slot-right, set in main.ts).
+       The card is exactly CONSOLE_WIDTH below, so both its edges land on the
+       console's: the race is never covered, and nothing lined up with the
+       card - the topbar's name included - moves when a climb starts. */
+    justify-items: end;
     padding-left: 16px;
-    padding-right: calc(var(--race-size, 0px) + max(32px, 6vw));
+    padding-right: var(--slot-right, 16px);
     background: none;
   }
 
   .overlay.landing .screen {
-    width: min(460px, 100%);
+    /* CONSOLE_WIDTH in main.ts. Not a max: matching the console exactly is the
+       whole point, and the column is never narrower than this. */
+    width: 368px;
     padding: 32px;
     gap: 16px;
     box-shadow: 8px 8px 0 var(--accent-deep);
@@ -815,10 +841,10 @@ button.primary.console-cta {
     font-size: 14px;
   }
 
-  /* The headline at 5x rather than 3x: still whole pixels. */
+  /* The headline at 4x rather than 3x: still whole pixels. */
   .overlay.landing .headline .pixel-text {
     width: auto;
-    height: 25px;
+    height: 20px;
   }
 
   .overlay.landing .title-body {

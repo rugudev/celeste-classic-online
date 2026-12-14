@@ -790,7 +790,7 @@ export class Overlay {
 
   /** Collapses the footer when nothing inside it is shown (e.g. landing, wide desktop or solo on phone). */
   private refreshFooter(): void {
-    const inWide = this.inGame && this.wideGame;
+    const inWide = this.wideGame;
     const controlsVisible =
       !inWide && !this.touchMode && !this.controlsLine.classList.contains('hidden');
     const hasRoom = !inWide && this.roomLine.childElementCount > 0;
@@ -821,7 +821,9 @@ export class Overlay {
       }
       toggles.push(this.muteButton);
       this.topbarToggles.replaceChildren(...toggles);
-      this.topbar.replaceChildren(this.leaveButton, this.wordmark, this.topbarToggles);
+      // The wordmark stays the bar's first child so entering a game cannot shift it.
+      // Leave follows it, and takes the corner when the wordmark drops on narrow phones.
+      this.topbar.replaceChildren(this.wordmark, this.leaveButton, this.topbarToggles);
     } else if (this.screen === 'invite') {
       this.topbarToggles.replaceChildren(this.settingsButton, this.muteButton);
       this.topbar.replaceChildren(this.wordmark, this.topbarToggles);
@@ -857,7 +859,7 @@ export class Overlay {
 
     // On wide desktop, keycaps sit directly beneath the framed game canvas and
     // chat lives in the console; on narrow screens chat moves into the overlay sheet.
-    if (this.inGame && this.wideGame) {
+    if (this.wideGame) {
       this.canvasCol.append(this.controlsLine);
       this.setChatSheetOpen(false);
     } else {
@@ -1039,11 +1041,14 @@ export class Overlay {
     for (const [name, view] of Object.entries(this.views)) {
       view.classList.toggle('hidden', name !== screen);
     }
-    // The controls hint only shows during a climb; the landing screens give the
-    // full stage height to the mountain, card and race.
-    this.controlsLine.classList.toggle('hidden', !inGame);
+    // On the wide row the hint shows on the landing page too: it fills the room
+    // already reserved beneath the screen (GAME_CHROME_H), so the canvas is
+    // centred identically before and after a climb starts - and a first-time
+    // visitor reads the controls before playing. Narrow screens keep it to a
+    // climb, where the footer has room for it.
+    this.controlsLine.classList.toggle('hidden', !inGame && !this.wideGame);
     this.chatGroup?.classList.toggle('hidden', screen !== 'playing');
-    if (inGame && this.wideGame) {
+    if (this.wideGame) {
       this.canvasCol.append(this.controlsLine);
     } else {
       this.footer.prepend(this.controlsLine);
@@ -1109,6 +1114,11 @@ export class Overlay {
   /** The card on show, to lay the page out around, or null in a game. */
   get card(): HTMLElement | null {
     return this.views[this.screen] ?? null;
+  }
+
+  /** The left console while it is beside the game, for the same purpose. */
+  get consoleBox(): HTMLElement | null {
+    return this.consoleVisible ? this.gameConsole : null;
   }
 
   private copyShareLink(btn: HTMLButtonElement, defaultLabel: string): void {
