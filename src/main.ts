@@ -401,15 +401,14 @@ async function boot(): Promise<void> {
       }),
       nextTransport.onError((err) => {
         if (transport !== nextTransport) return;
-        if (err.code === 'internal') {
+        // Neither of these is fatal, so neither is worth a line of UI. A failed
+        // peer connection is routinely wrong as well as harmless: a peer that
+        // fails one attempt often connects on the next, and the notice has no
+        // way to take itself back, so it sits there beside a player who is
+        // plainly in the room, chatting. While connecting, the join deadline is
+        // the better judge of whether anyone can be reached at all.
+        if (err.code === 'internal' || err.code === 'peer-connect-failed') {
           console.warn('transport notice:', err);
-          return;
-        }
-        if (err.code === 'peer-connect-failed') {
-          // Never fatal: one unreachable peer is not the end of the room, and
-          // while connecting the join deadline is the better judge of whether
-          // anyone can be reached at all.
-          overlay.setNotice(err.message);
           return;
         }
         failToError({

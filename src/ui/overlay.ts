@@ -507,7 +507,7 @@ export class Overlay {
 
     this.chatInput.type = 'text';
     this.chatInput.maxLength = MAX_CHAT_LENGTH;
-    this.chatInput.placeholder = '[T] Message room...';
+    this.chatInput.placeholder = '[T] Message room · [Esc] climb';
     this.chatInput.setAttribute('aria-label', 'Room chat message');
     this.chatInput.autocomplete = 'off';
     this.chatInput.addEventListener('focus', () => this.callbacks.onChatFocus?.());
@@ -526,8 +526,10 @@ export class Overlay {
       const raw = this.chatInput.value;
       if (raw.trim().length > 0 && !this.callbacks.onSendChat(raw)) return;
       this.chatInput.value = '';
-      // Return keyboard control to Madeline right away on desktop.
-      if (!this.touchMode) this.chatInput.blur();
+      // The caret stays where it is. A conversation is several messages, and
+      // handing the keyboard straight back to Madeline meant clicking into the
+      // field again for every one of them. Escape gives her the keyboard back,
+      // and the placeholder says so the moment the field empties.
     });
 
     this.chatBox.append(this.chatFeed, this.chatForm);
