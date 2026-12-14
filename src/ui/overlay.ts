@@ -106,9 +106,7 @@ export class Overlay {
   private readonly backButton = button('tool-btn tool-back hidden', undefined, () =>
     this.setTitleStep('choose'),
   );
-  private readonly cardMuteButton = button('tool-btn', undefined, () =>
-    this.callbacks.onToggleMute(),
-  );
+  private readonly cardMuteButton = button('tool-btn', undefined, () => this.pressSound());
   private readonly inviteView = el('div', 'screen');
   private readonly connectingView = el('div', 'screen');
   private readonly errorView = el('div', 'screen');
@@ -199,9 +197,7 @@ export class Overlay {
   private readonly leaveButton = button('topbar-btn', undefined, () => this.callbacks.onLeave());
   /** Right-aligned topbar actions. */
   private readonly topbarToggles = el('div', 'topbar-toggles');
-  private readonly muteButton = button('topbar-icon', undefined, () =>
-    this.callbacks.onToggleMute(),
-  );
+  private readonly muteButton = button('topbar-icon', undefined, () => this.pressSound());
   /** Gear button in topbar (used on invite, narrow viewports, and touch mode). */
   private readonly settingsButton = button('topbar-icon', undefined, () =>
     this.callbacks.onOpenSettings(),
@@ -212,6 +208,7 @@ export class Overlay {
   private readonly controlsLine = el('div', 'controls');
   /** Keycaps by the button they stand for, for the held-key highlight. */
   private readonly capsByButton = new Map<number, SVGSVGElement[]>();
+  private soundBlocked = false;
   private soundGroup: HTMLElement | null = null;
   private soundLabel: HTMLElement | null = null;
   private chatGroup: HTMLElement | null = null;
@@ -701,7 +698,7 @@ export class Overlay {
     };
 
     const sound = group('sound', 'M to mute or unmute', [{ cap: letterKey('m') }], () =>
-      this.callbacks.onToggleMute(),
+      this.pressSound(),
     );
     this.soundGroup = sound.root;
     this.soundLabel = sound.text;
@@ -748,6 +745,26 @@ export class Overlay {
     this.refreshControls();
   }
 
+  /** Whether sound is wanted but the browser has not let it start. */
+  setSoundBlocked(blocked: boolean): void {
+    if (blocked === this.soundBlocked) return;
+    this.soundBlocked = blocked;
+    this.refreshControls();
+  }
+
+  /**
+   * The sound control, pressed.
+   *
+   * While the browser is holding audio back, the press only has to be a
+   * gesture - that is what unblocks the context - so muting would be exactly
+   * the wrong thing to do with it. The button says "enable sound" in that
+   * state, and this is what makes it tell the truth.
+   */
+  private pressSound(): void {
+    if (this.soundBlocked && !this.muted) return;
+    this.callbacks.onToggleMute();
+  }
+
   /** Switches the HUD between keyboard hints and touch-friendly topbar controls. */
   setTouchMode(enabled: boolean): void {
     if (enabled === this.touchMode) return;
@@ -763,20 +780,29 @@ export class Overlay {
     return this.touchMode;
   }
 
-  /** Syncs the footer's sound hint, card toggle and topbar button with mute state. */
+  /**
+   * Syncs the footer's sound hint, card toggle and topbar button.
+   *
+   * Three states, not two: on, muted by the player, and wanted but held back
+   * by the browser. The last used to wear the "on" face while nothing played,
+   * which left the one control that could fix it looking like the problem.
+   */
   private refreshControls(): void {
-    const soundText = this.muted ? 'muted' : 'sound';
-    this.soundGroup?.classList.toggle('off', this.muted);
+    const held = this.soundBlocked && !this.muted;
+    const silent = this.muted || held;
+
+    const soundText = this.muted ? 'muted' : held ? 'press for sound' : 'sound';
+    this.soundGroup?.classList.toggle('off', silent);
     if (this.soundLabel) this.soundLabel.textContent = soundText;
 
-    const label = this.muted ? 'Unmute sound' : 'Mute sound';
-    const title = `${label} (M)`;
-    const iconName = this.muted ? 'soundOff' : 'soundOn';
+    const label = this.muted ? 'Unmute sound' : held ? 'Enable sound' : 'Mute sound';
+    const title = held ? 'Press anywhere to enable sound' : `${label} (M)`;
+    const iconName = silent ? 'soundOff' : 'soundOn';
     for (const btn of [this.cardMuteButton, this.muteButton]) {
       btn.setAttribute('aria-label', label);
       btn.setAttribute('aria-pressed', String(this.muted));
       btn.title = title;
-      btn.classList.toggle('off', this.muted);
+      btn.classList.toggle('off', silent);
       btn.replaceChildren(uiIcon(iconName));
     }
   }

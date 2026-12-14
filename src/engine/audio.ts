@@ -77,6 +77,12 @@ export interface Pico8AudioOptions {
   /** Master volume, 0 to 1, where 1 is the cart's normal loudness. */
   volume?: number;
   muted?: boolean;
+  /**
+   * Called whenever sound starts or stops being audible, including when the
+   * browser lets a blocked context through later. The UI follows this rather
+   * than guessing, since the moment it happens is not ours to choose.
+   */
+  onStateChange?(): void;
 }
 
 function clampVolume(volume: number): number {
@@ -117,11 +123,28 @@ export class Pico8Audio implements AudioSink {
 
   private isMuted: boolean;
   private detach: (() => void) | null = null;
+  /** Set once we know this browser will never give us a context at all. */
+  private unsupported = false;
+  private readonly notify: (() => void) | null;
 
   constructor(data: CartAudio, options: Pico8AudioOptions = {}) {
     this.data = data;
     this.level = clampVolume(options.volume ?? 1);
     this.isMuted = options.muted ?? false;
+    this.notify = options.onStateChange ?? null;
+  }
+
+  /**
+   * Sound is wanted, but the browser has not let it start yet.
+   *
+   * There is no permission to ask for here. Chrome decides from an engagement
+   * score it keeps to itself; Safari and Firefox only offer a per-site setting
+   * in their own UI. So the context is built and resumed at boot, and if it
+   * stays suspended this is true until some gesture gets it through.
+   */
+  get blocked(): boolean {
+    if (this.unsupported || this.isMuted) return false;
+    return this.ctx === null || this.ctx.state !== 'running';
   }
 
   // -------------------------------------------------------------------------
@@ -129,11 +152,18 @@ export class Pico8Audio implements AudioSink {
   // -------------------------------------------------------------------------
 
   /**
-   * Starts listening for the first user gesture, which is the earliest moment
-   * a browser will let audio play. Returns a function that stops listening.
+   * Brings audio up if the browser allows it, and listens for the first user
+   * gesture in case it does not. Returns a function that stops listening.
+   *
+   * Trying first costs nothing: a browser that refuses simply leaves the
+   * context suspended, and the listeners below still catch the first gesture.
+   * A browser that allows it - a reload, a site the player has allowed, a
+   * returning visitor Chrome has scored highly enough - starts the title music
+   * on load, which is the whole point.
    */
   attach(target: EventTarget = window): () => void {
     this.detach?.();
+    this.unlock();
 
     const events = ['pointerdown', 'keydown', 'touchstart'] as const;
     const onGesture = (): void => {
@@ -156,18 +186,23 @@ export class Pico8Audio implements AudioSink {
    * often as you like; browsers only honour it inside a gesture.
    */
   private unlock(): void {
+    if (this.unsupported) return;
     if (!this.ctx) {
       const Ctor: typeof AudioContext | undefined =
         window.AudioContext ??
         // Older WebKit. Cast because the prefixed name is not in the DOM types.
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!Ctor) return;
+      if (!Ctor) {
+        this.unsupported = true;
+        return;
+      }
 
       let ctx: AudioContext;
       try {
         ctx = new Ctor();
       } catch {
         // Audio is never important enough to stop the game.
+        this.unsupported = true;
         return;
       }
 
@@ -182,9 +217,10 @@ export class Pico8Audio implements AudioSink {
       this.musicGain = ctx.createGain();
       this.musicGain.connect(this.master);
 
-      const pending = this.pending;
-      this.pending = null;
-      if (pending) this.music(pending.row, pending.fadeMs, pending.mask);
+      // A context can be let through long after it was built - a gesture, or
+      // the browser changing its mind - so the settling is watched for rather
+      // than assumed to have happened by the time `resume` returns.
+      ctx.addEventListener('statechange', () => this.settle());
     }
 
     if (!this.isMuted && this.ctx.state === 'suspended') {
@@ -192,6 +228,17 @@ export class Pico8Audio implements AudioSink {
         // Still locked; the next gesture will try again.
       });
     }
+    this.settle();
+  }
+
+  /** Plays whatever was waiting on a silent context, and tells the UI. */
+  private settle(): void {
+    if (this.ctx?.state === 'running') {
+      const pending = this.pending;
+      this.pending = null;
+      if (pending) this.music(pending.row, pending.fadeMs, pending.mask);
+    }
+    this.notify?.();
   }
 
   get muted(): boolean {
@@ -204,8 +251,15 @@ export class Pico8Audio implements AudioSink {
    */
   setMuted(muted: boolean): void {
     this.isMuted = muted;
+    // Turning sound back on is a gesture in its own right: if it was never let
+    // through in the first place, this is the moment to ask again.
+    if (!muted) this.unlock();
+
     const { ctx, master } = this;
-    if (!ctx || !master) return;
+    if (!ctx || !master) {
+      this.notify?.();
+      return;
+    }
 
     master.gain.cancelScheduledValues(ctx.currentTime);
     master.gain.value = muted ? 0 : this.gain;
@@ -215,6 +269,7 @@ export class Pico8Audio implements AudioSink {
     } else if (ctx.state === 'suspended') {
       void ctx.resume().catch(() => {});
     }
+    this.notify?.();
   }
 
   /** Sets the volume, 0 to 1. Takes effect at once, and is kept while muted. */
@@ -326,9 +381,11 @@ export class Pico8Audio implements AudioSink {
   music(n: number, fadeMs = 0, mask = 0): void {
     if (n >= this.data.music.length) return;
 
-    if (!this.ctx) {
-      // Boot order: the title screen asks for music before any gesture has
-      // let us build a context. Remember the request and honour it later.
+    // Not just a missing context: a suspended one has a frozen clock, so rows
+    // scheduled against it would never be heard. The title screen asks for
+    // music before the browser has let any through, so remember the request
+    // and let `settle` play it the moment it does.
+    if (!this.ctx || this.ctx.state !== 'running') {
       this.pending = n < 0 ? null : { row: n, fadeMs, mask };
       return;
     }

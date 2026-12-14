@@ -161,11 +161,15 @@ async function boot(): Promise<void> {
   // auto-assigned colour in particular - and it should stay put from now on.
   saveSettings(settings);
 
+  // Set once the overlay exists: the audio is built before it, and can report
+  // a change the moment it is attached.
+  let showSoundState: (() => void) | null = null;
   const audio = new Pico8Audio(assets.audio, {
     muted: settings.muted,
     volume: settings.volume,
+    onStateChange: () => showSoundState?.(),
   });
-  // Browsers block audio until the page has been interacted with.
+  // Tries straight away, and waits for a gesture if the browser says no.
   audio.attach(window);
 
   const cartMap: MapData = {
@@ -541,6 +545,11 @@ async function boot(): Promise<void> {
 
   overlay.setName(settings.name);
   overlay.setMuted(audio.muted);
+  showSoundState = (): void => {
+    overlay.setMuted(audio.muted);
+    overlay.setSoundBlocked(audio.blocked);
+  };
+  showSoundState();
   overlay.syncPreferences(settings);
   overlay.setBestAltitude(bestEverLevel);
 
