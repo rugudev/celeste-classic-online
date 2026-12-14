@@ -150,7 +150,7 @@ export class Overlay {
   private readonly consoleSoloHead = el('div', 'console-head hidden');
   private readonly soloBestValue = el('span', 'console-code', '100 M');
   private readonly soloCollapseBtn = button('topbar-icon', undefined, () =>
-    this.setSoloCollapsed(true),
+    this.setSoloCollapsed(!this.soloCollapsed),
   );
   private readonly consoleTabs = el('div', 'console-tabs');
   private readonly roomTabBtn = button('console-tab active', 'ROOM', () =>
@@ -204,10 +204,6 @@ export class Overlay {
   /** Gear button in topbar (used on invite, narrow viewports, and touch mode). */
   private readonly settingsButton = button('topbar-icon', undefined, () =>
     this.callbacks.onOpenSettings(),
-  );
-  /** Restores the collapsed solo side panel on wide desktops. */
-  private readonly expandPanelButton = button('topbar-btn hidden', undefined, () =>
-    this.setSoloCollapsed(false),
   );
   /** The project's name, kept in the top bar across landing and gameplay. */
   private readonly wordmark = el('span', 'wordmark');
@@ -490,12 +486,8 @@ export class Overlay {
     this.chatToggleButton.setAttribute('aria-label', 'Room chat');
     this.chatToggleButton.title = 'Room chat (T)';
 
-    this.expandPanelButton.append(uiIcon('panelOpen', 1), el('span', '', 'PANEL'));
-    this.expandPanelButton.setAttribute('aria-label', 'Show side panel');
-    this.expandPanelButton.title = 'Show settings panel';
-
     // Mouse clicks on topbar actions should not trap keyboard input during play.
-    for (const btn of [this.muteButton, this.expandPanelButton, this.chatToggleButton]) {
+    for (const btn of [this.muteButton, this.chatToggleButton]) {
       btn.addEventListener('click', (e) => {
         if (e.detail > 0) btn.blur();
       });
@@ -569,9 +561,7 @@ export class Overlay {
 
     const soloInfo = el('div', 'console-head-info');
     soloInfo.append(el('span', 'micro-label', 'SOLO CLIMB · BEST'), this.soloBestValue);
-    this.soloCollapseBtn.append(uiIcon('panelClose'));
-    this.soloCollapseBtn.setAttribute('aria-label', 'Hide side panel');
-    this.soloCollapseBtn.title = 'Hide side panel';
+    // Its icon and label follow the state; `syncConsoleView` sets them.
     this.consoleSoloHead.append(soloInfo, this.soloCollapseBtn);
 
     this.consoleTabs.setAttribute('role', 'tablist');
@@ -807,12 +797,6 @@ export class Overlay {
     const inGame = this.inGame;
     if (inGame) {
       const toggles: HTMLElement[] = [];
-      if (this.wideGame && this.screen === 'solo' && this.soloCollapsed) {
-        this.expandPanelButton.classList.remove('hidden');
-        toggles.push(this.expandPanelButton);
-      } else {
-        this.expandPanelButton.classList.add('hidden');
-      }
       // On wide desktops settings & chat live inline inside the console; on
       // narrow or touch screens topbar buttons open them as overlay sheets.
       if (!this.wideGame) {
@@ -840,13 +824,24 @@ export class Overlay {
     this.gameConsole.classList.toggle('hidden', !visible);
     if (!visible) return;
 
+    // Collapsed, the panel folds up into its own head: the best-altitude figure
+    // and this toggle stay exactly where they were, and the game beside it and
+    // the name above it have nothing to react to.
+    const collapsed = solo && this.soloCollapsed;
+    this.gameConsole.classList.toggle('collapsed', collapsed);
+    this.soloCollapseBtn.replaceChildren(uiIcon(collapsed ? 'panelOpen' : 'panelClose'));
+    const toggleLabel = collapsed ? 'Show side panel' : 'Hide side panel';
+    this.soloCollapseBtn.setAttribute('aria-label', toggleLabel);
+    this.soloCollapseBtn.setAttribute('aria-expanded', String(!collapsed));
+    this.soloCollapseBtn.title = toggleLabel;
+
     this.consoleRoomHead.classList.toggle('hidden', solo);
     this.consoleSoloHead.classList.toggle('hidden', !solo);
-    this.consoleTabs.classList.toggle('hidden', solo);
+    this.consoleTabs.classList.toggle('hidden', solo || collapsed);
 
     const showSettings = solo || this.consoleTab === 'settings';
-    this.consoleRoomPane.classList.toggle('hidden', showSettings);
-    this.consoleSettingsPane.classList.toggle('hidden', !showSettings);
+    this.consoleRoomPane.classList.toggle('hidden', showSettings || collapsed);
+    this.consoleSettingsPane.classList.toggle('hidden', !showSettings || collapsed);
     this.consoleSettings.setSoloHint(solo);
     this.consoleSettingsNote.classList.toggle('hidden', solo);
   }
@@ -1100,10 +1095,13 @@ export class Overlay {
     return isInGame(this.screen);
   }
 
-  /** Whether the desktop left console is currently visible beside the game. */
+  /**
+   * Whether the desktop left console stands beside the game. Collapsing folds it
+   * up into its own head rather than taking it away, so this stays true: the
+   * column, and everything lined up with it, does not depend on the panel's state.
+   */
   get consoleVisible(): boolean {
-    if (!this.inGame || !this.wideGame) return false;
-    return !(this.screen === 'solo' && this.soloCollapsed);
+    return this.inGame && this.wideGame;
   }
 
   /** The screen showing right now. */

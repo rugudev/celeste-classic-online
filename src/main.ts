@@ -133,19 +133,17 @@ async function boot(): Promise<void> {
   // companion card or the mountain beside it.
   let landingWide = false;
   let gameWide = false;
-  let gameConsoleShown = false;
   /** Last published `--content-left`, so the topbar is only restyled on change. */
   let contentLeft = -1;
   /** Last published `--slot-right`, for the same reason. */
   let slotRight = -1;
   const { ctx, resize } = createDisplay(canvas, stage, () => {
     if (!landingWide && !gameWide) return null;
-    // One rule for both wide screens. Landing counts the console's column even
-    // though the console is not there, so the race is sized exactly as the game
-    // canvas will be and nothing resizes when a climb starts.
-    const consoleSpace = landingWide || gameConsoleShown ? CONSOLE_WIDTH + CONSOLE_GAP : 0;
+    // One rule for both wide screens, and the console's column always counted:
+    // landing has no console yet and a collapsed one leaves a handle in its
+    // place, so the canvas is this size throughout and never resizes.
     return Math.min(
-      stage.clientWidth - STAGE_PAD_X - consoleSpace - MOUNTAIN_MIN_RESERVE,
+      stage.clientWidth - STAGE_PAD_X - (CONSOLE_WIDTH + CONSOLE_GAP) - MOUNTAIN_MIN_RESERVE,
       stage.clientHeight - GAME_CHROME_H,
     );
   });
@@ -638,17 +636,14 @@ async function boot(): Promise<void> {
     const wideLand = overlay.landing && stage.clientWidth >= WIDE_LANDING;
     const widePlay = overlay.inGame && !overlay.isTouchMode && stage.clientWidth >= WIDE_LANDING;
     overlay.setWideGame(widePlay || wideLand);
-    const consoleShown = overlay.consoleVisible;
 
     stage.classList.toggle('in-game', overlay.inGame);
     stage.classList.toggle('wide-game', widePlay);
     stage.classList.toggle('wide-landing', wideLand);
-    stage.classList.toggle('console-collapsed', widePlay && !consoleShown);
 
-    if (wideLand !== landingWide || widePlay !== gameWide || consoleShown !== gameConsoleShown) {
+    if (wideLand !== landingWide || widePlay !== gameWide) {
       landingWide = wideLand;
       gameWide = widePlay;
-      gameConsoleShown = consoleShown;
       resize();
     }
 
@@ -676,10 +671,13 @@ async function boot(): Promise<void> {
 
     if (widePlay || wideLand) {
       stage.style.setProperty('--game-size', canvas.style.width);
-      const consoleSpace = wideLand || consoleShown ? CONSOLE_WIDTH + CONSOLE_GAP : 0;
       const mountainRoom = Math.max(
         0,
-        stage.clientWidth - STAGE_PAD_X - consoleSpace - screenBox.width - MOUNTAIN_GAP,
+        stage.clientWidth -
+          STAGE_PAD_X -
+          (CONSOLE_WIDTH + CONSOLE_GAP) -
+          screenBox.width -
+          MOUNTAIN_GAP,
       );
       heightBar.setAnchored(true, mountainRoom);
     } else {

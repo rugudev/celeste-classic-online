@@ -477,6 +477,16 @@ button:disabled:active {
   min-height: 0;
 }
 
+/* Collapsed, the panel is just its head: it folds upwards, keeping its width and
+   its top edge, so the game beside it never moves. */
+.game-console.collapsed {
+  height: auto;
+}
+
+.game-console.collapsed .console-head {
+  border-bottom: 0;
+}
+
 .console-head {
   flex: none;
   display: flex;
