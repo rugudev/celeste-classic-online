@@ -499,9 +499,17 @@ describe('ghost hair', () => {
 });
 
 describe('ghost colours', () => {
-  it('gives the seven other players in a full room distinct colours', () => {
-    const colours = Array.from({ length: 7 }, (_, i) => ghostColour(i));
-    expect(new Set(colours).size).toBe(7);
+  it('gives every player it can a colour of their own', () => {
+    expect(new Set(GHOST_COLOURS).size).toBe(GHOST_COLOURS.length);
+  });
+
+  it('repeats a colour rather than borrowing one that means something', () => {
+    // A full room is you and seven others, one more than the palette holds.
+    // Between them the two games spend red, blue, green and white on dash
+    // state, and pink too, which leaves only greys that fight the snow. Two
+    // players sharing a colour is the smaller problem.
+    expect(GHOST_COLOURS.length).toBe(6);
+    expect(ghostColour(6)).toBe(ghostColour(0));
   });
 
   it('wraps around beyond the palette', () => {
@@ -509,10 +517,11 @@ describe('ghost colours', () => {
   });
 
   it('never wears a colour the cart spends on a dash count', () => {
-    // Hair says how many dashes are left: red one, blue none, green two after
-    // room 21's orb. Dark green reads as green at this size, and so does a
-    // whitening ramp that flashes through it on the way to white.
-    const dashStates = [8, 12, 11, 3];
+    // Hair says how many dashes are left: the cart spends red on one, blue on
+    // none and a white/green flash on two after room 21's orb, and Celeste
+    // (2018) spends pink on two. Dark green reads as the cart's green at this
+    // size - and so does a whitening ramp that flashes through any of them.
+    const dashStates = [8, 12, 11, 3, 14];
     for (const colour of GHOST_COLOURS) {
       expect(dashStates).not.toContain(colour);
       for (let heat = 0; heat <= HEAT_MAX; heat++) {
@@ -658,7 +667,7 @@ describe('the dash crescent', () => {
 describe('a dash in smoke and heat', () => {
   /** A ghost one frame into a dash, through the real edge detector. */
   function dashing(): ReturnType<typeof createGhost> {
-    const ghost = createGhost('a', '', 14);
+    const ghost = createGhost('a', '', 10);
     ghost.state = state({ djump: 1 });
     updateGhostDash(ghost);
     ghost.state = state({ dashing: true, djump: 0 });
@@ -670,7 +679,7 @@ describe('a dash in smoke and heat', () => {
     expect(heatedColour(13, 0)).toBe(13);
     expect(heatedColour(13, HEAT_MAX)).toBe(7);
     // The middle step keeps the hue where the palette has somewhere to go.
-    expect(heatedColour(14, 1)).toBe(15);
+    expect(heatedColour(10, 1)).toBe(15);
     expect(heatedColour(9, 1)).toBe(10);
   });
 
@@ -695,7 +704,7 @@ describe('a dash in smoke and heat', () => {
     expect(ghost.heat).toBe(HEAT_MAX - 1);
     for (let i = 0; i < COOL_FRAMES; i++) updateGhostDash(ghost);
     expect(ghost.heat).toBe(0);
-    expect(heatedColour(ghost.colour, ghost.heat)).toBe(14);
+    expect(heatedColour(ghost.colour, ghost.heat)).toBe(10);
   });
 
   it('is back to itself inside a second, however many dashes went in', () => {

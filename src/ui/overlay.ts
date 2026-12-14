@@ -34,7 +34,7 @@ const GITHUB_URL = 'https://github.com/rugudev/celeste-classic-online';
 const HOW_IT_WORKS_URL = 'https://github.com/rugudev/celeste-classic-online#readme';
 /** Red (you), green and pink: the climbers shown on the multiplayer buttons. */
 /** You in red, then the first two colours a room hands out. */
-const TOGETHER_COLOURS = [8, 14, 10] as const;
+const TOGETHER_COLOURS = [8, 10, 13] as const;
 
 export type ScreenName = 'title' | 'invite' | 'connecting' | 'solo' | 'playing' | 'error';
 

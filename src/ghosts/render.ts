@@ -42,15 +42,23 @@ const SPR_DUCK = 6;
 
 /**
  * Colours ghosts are assigned, in order. All are readable against the cart's
- * snow and rock, and none is a colour the cart spends on dash state: hair says
- * how many dashes are left - red one, blue none, green two after room 21's orb -
- * so a green ghost would read as carrying a double dash. Dark green is out for
- * the same reason, reading as green at this size.
+ * snow and rock, and none of them says anything about dashes.
+ *
+ * Hair is how both games count your dashes. The cart spends red on one, blue on
+ * none, and a white/green flash on two once room 21's orb has raised max_djump;
+ * dark green reads as that green at this size. Celeste (2018) spends pink on
+ * two, which its players know far better than they know the cart's flash. So
+ * red, blue, green, dark green, white and pink are all spoken for.
+ *
+ * That leaves too little for the seven others a full room can hold: the only
+ * candidates left are greys that fight the snow and the rock. Six colours that
+ * each mean nothing but "another player" beats seven where one is noise or a
+ * half-truth, so a full room repeats a colour rather than borrowing a meaning.
  *
  * Ordered by how far each is from the ones before it, so the first few - which
  * is all most rooms hand out - stay apart even dithered down by ghost opacity.
  */
-export const GHOST_COLOURS: readonly number[] = [14, 10, 13, 9, 2, 15, 4];
+export const GHOST_COLOURS: readonly number[] = [10, 13, 9, 15, 2, 4];
 
 /**
  * A dash that has just happened, and is still being drawn.
@@ -158,12 +166,13 @@ export const COOL_FRAMES = 8;
  * the colour they return to.
  */
 const WHITEN: ReadonlyMap<number, readonly number[]> = new Map([
-  [14, [14, 15, 7]],
   [10, [10, 15, 7]],
   [13, [13, 6, 7]],
   [9, [9, 10, 7]],
-  [2, [2, 14, 7]],
   [15, [15, 7, 7]],
+  // Not through pink, the obvious lightening of this one: a dark purple ghost
+  // would then flash the colour Celeste uses for a double dash on every dash.
+  [2, [2, 15, 7]],
   [4, [4, 15, 7]],
 ]);
 

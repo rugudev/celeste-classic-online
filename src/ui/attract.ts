@@ -33,9 +33,9 @@ import { BitsInput, roomWorld, routeEnd, trimPauses, varyRoute, type RouteBook }
 
 /**
  * The racers' colours: the first three a room would hand out, against your red.
- * Green is not among them - in the cart it means a double dash, not a player.
+ * No green and no pink - both games spend those on a double dash.
  */
-export const RACER_COLOURS: readonly number[] = [14, 10, 13];
+export const RACER_COLOURS: readonly number[] = [10, 13, 9];
 
 /**
  * How often a run through a room is retimed (see `varyRoute`), so racers on
