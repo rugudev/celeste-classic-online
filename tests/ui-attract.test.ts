@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Gfx } from '../src/engine/gfx.ts';
 import { SUMMIT_LEVEL } from '../src/game/constants.ts';
-import { Attract, SUMMIT_TICKS } from '../src/ui/attract.ts';
+import { Attract, Racer, SUMMIT_TICKS } from '../src/ui/attract.ts';
 import type { RouteBook } from '../src/ui/routes.ts';
 import { digest, loadCartMap, loadRaceRoutes } from './helpers/cart.ts';
 
@@ -50,6 +50,24 @@ describe('Attract', () => {
     // And the switch only changes the drawing: the same frame, drawn twice
     // with hints back on, is the frame it was before.
     expect(shot(true)).toBe(on);
+  });
+
+  it('enters a room standing, with the spawn already spent', () => {
+    const racer = new Racer(map, book, seeded(3), 0, null, 0);
+    const standing = (): boolean => racer.world.objects.some((o) => o.isPlayer);
+
+    // No climber is ever caught mid-entrance: the spawn runs inside `enter`.
+    expect(standing()).toBe(true);
+    expect(racer.inPlay).toBe(true);
+    // It really ran, rather than the room having started with a player in it.
+    expect(racer.roomAge).toBeGreaterThan(0);
+    // And the room clock counted those frames, or `syncPlatforms` would rewind
+    // the platforms the spawn had just moved.
+    expect(racer.roomAge).toBe(racer.world.roomTicks);
+
+    racer.enter(5);
+    expect(standing()).toBe(true);
+    expect(racer.roomAge).toBe(racer.world.roomTicks);
   });
 
   it('needs routes', () => {

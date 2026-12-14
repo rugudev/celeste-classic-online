@@ -57,6 +57,12 @@ export const SUMMIT_TICKS = 6 * TICK_HZ;
 /** The most a racer waits before setting off up the mountain, in ticks. */
 const START_STAGGER = 40;
 
+/**
+ * A bound on `spawnIn`. A spawn is about thirty ticks; this is only here so
+ * that a room which somehow never produces a player cannot hang the title.
+ */
+const SPAWN_LIMIT = 120;
+
 /** Frames into a room before a still frame is worth showing, and the limit. */
 const PREROLL_MIN = 45;
 const MAX_PREROLL = 20 * TICK_HZ;
@@ -136,10 +142,39 @@ export class Racer {
       if (this.random() < VARY_CHANCE) route = varyRoute(this.map, level, route, this.random);
       this.route = maySlip && this.random() < this.slipChance ? this.slip(route) : route;
     }
+    this.spawnIn();
     if (this.ghost) {
       this.syncGhost();
       resetGhostHair(this.ghost);
       clearGhostDash(this.ghost);
+    }
+  }
+
+  /**
+   * Plays the room's spawn out here rather than on screen.
+   *
+   * `player_spawn` shoots the climber up from under the screen, hangs her three
+   * frames at the apex and drops her on the tile with a shake - about a second
+   * before anyone moves. The ghost racers never showed theirs: a snapshot needs
+   * a `Player` and a spawn is not one, so they simply appeared standing. Only
+   * the climber the screen follows made an entrance, and that mismatch is what
+   * read badly, not the entrance itself.
+   *
+   * The route's leading frames are spent here exactly as they were recorded -
+   * while the game was ignoring them - so the run through the room is the same
+   * one, and `roomAge` counts these ticks so the room clock still matches
+   * `world.roomTicks` for `syncPlatforms`.
+   *
+   * This is the title race only. A real climb keeps the cart's timing, spawn
+   * included, because race times depend on it.
+   */
+  private spawnIn(): void {
+    for (let i = 0; i < SPAWN_LIMIT; i++) {
+      if (this.world.objects.some((o) => o.isPlayer)) return;
+      this.input.bits = this.frame < this.route.length ? this.route[this.frame] : 0;
+      this.frame++;
+      this.world.update(this.input);
+      this.roomAge++;
     }
   }
 
