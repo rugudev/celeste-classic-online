@@ -36,6 +36,7 @@ import { bestLevel, loadRuns, saveRun } from './ui/runs.ts';
 import { loadSettings, saveSettings, suggestName, type Preferences } from './ui/settings.ts';
 import { SettingsMenu, type MenuContext } from './ui/settings-menu.ts';
 import { TouchControls } from './ui/touch.ts';
+import { buildTutorialMap, LESSON_COUNT, TUTORIAL_TYPES } from './tutorial/index.ts';
 
 /** Everyone but us, as the climb gauge wants them. */
 function climbers(session: Session): PeerClimber[] {
@@ -179,6 +180,10 @@ async function boot(): Promise<void> {
     height: assets.mapHeight,
   };
   let world = makeWorld(cartMap, audio);
+  /** The tutorial's rooms: the cart's tiles, a course of our own. */
+  const tutorialMap = buildTutorialMap(assets.flags);
+  /** Whether `world` is the tutorial rather than the mountain. */
+  let inTutorial = false;
   /**
    * The race that plays itself behind the title screens. Without routes the
    * cart's own title screen shows there instead, as it always did.
@@ -242,6 +247,8 @@ async function boot(): Promise<void> {
   }
 
   function beginClimb(): void {
+    inTutorial = false;
+    overlay.setLesson(null);
     world = makeWorld(cartMap, audio);
     world.beginGame();
     tickCount = 0;
@@ -287,7 +294,14 @@ async function boot(): Promise<void> {
     }
     menu.close();
     resetControls();
-    world.titleScreen();
+    if (inTutorial) {
+      // The tutorial's map has no title screen of its own: back to the cart.
+      inTutorial = false;
+      overlay.setLesson(null);
+      world = makeWorld(cartMap, audio);
+    } else {
+      world.titleScreen();
+    }
   }
 
   function failToError(detail: ErrorDetail): void {
@@ -313,6 +327,32 @@ async function boot(): Promise<void> {
     soloRun = { startedAt: Date.now(), maxLevel: 0 };
 
     overlay.show('solo');
+  }
+
+  /** The course that teaches the climb, one skill a room. Solo, never filed. */
+  function startTutorial(): void {
+    tearDownSession();
+    hosting = false;
+    updateUrlHash(null);
+
+    world = new World(tutorialMap, {
+      ...TUTORIAL_TYPES,
+      seed: Math.floor(Math.random() * 0x7fffffff),
+      audio,
+    });
+    world.beginGame();
+    inTutorial = true;
+    tickCount = 0;
+    resetControls();
+    overlay.setLesson(1, LESSON_COUNT);
+    overlay.show('solo');
+  }
+
+  /** Called once the last lesson's room has been left through the top. */
+  function finishTutorial(): void {
+    const deaths = world.deaths;
+    exitPlay();
+    overlay.showLearned(deaths);
   }
 
   async function enterRoom(
@@ -502,6 +542,7 @@ async function boot(): Promise<void> {
     hud,
     {
       onSolo: () => startSolo(),
+      onTutorial: () => startTutorial(),
       onHost: (name) => {
         // Reuse the last room: a host who reloads would otherwise come back
         // under a new code, silently killing every link they had already sent.
@@ -761,6 +802,13 @@ async function boot(): Promise<void> {
         if (phase !== null) world.syncPlatforms(phase);
         tickCount++;
 
+        if (inTutorial) {
+          // Leaving the last lesson lands in the empty room after it.
+          const level = world.levelIndex();
+          if (level >= LESSON_COUNT) finishTutorial();
+          else overlay.setLesson(level + 1, LESSON_COUNT);
+        }
+
         if (soloRun) {
           const level = world.levelIndex();
           // Level 31 is the cart's own title screen, which is not progress.
@@ -786,7 +834,8 @@ async function boot(): Promise<void> {
       // starting a climb does not make it appear and shove the screen sideways.
       // Only on the wide landing row: narrow landing has nowhere to anchor it, and
       // the floating gauge would sit over the card.
-      heightBar.setVisible(overlay.inGame || (landingWide && attract !== null));
+      // Not in the tutorial: its rooms are not the mountain's, and have no altitude.
+      heightBar.setVisible((overlay.inGame && !inTutorial) || (landingWide && attract !== null));
       touch.setVisible(overlay.inGame);
       if (overlay.inGame) {
         heightBar.set(world.levelIndex(), bestEverLevel, session ? climbers(session) : []);

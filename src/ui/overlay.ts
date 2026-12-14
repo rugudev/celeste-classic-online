@@ -17,6 +17,7 @@ import { button, el } from './dom.ts';
 import {
   IDLE_CLIMBER_SPRITE,
   KEY_SPRITE,
+  SPRING_SPRITE,
   SUMMIT_FLAG_SPRITE,
   arrowKey,
   climberGroupIcon,
@@ -36,7 +37,8 @@ const HOW_IT_WORKS_URL = 'https://github.com/rugudev/celeste-classic-online#read
 /** You in red, then the first two colours a room hands out. */
 const TOGETHER_COLOURS = [8, 10, 13] as const;
 
-export type ScreenName = 'title' | 'invite' | 'connecting' | 'solo' | 'playing' | 'error';
+export type ScreenName =
+  'title' | 'invite' | 'connecting' | 'solo' | 'playing' | 'error' | 'learned';
 
 /**
  * A share link that has been opened: the room, and who sent it.
@@ -59,6 +61,7 @@ export type TransportMode = 'trystero' | 'broadcast';
 
 export interface OverlayCallbacks {
   onSolo(): void;
+  onTutorial(): void;
   onHost(name: string): void;
   onJoin(code: string, name: string): void;
   onLeave(): void;
@@ -110,11 +113,13 @@ export class Overlay {
   private readonly inviteView = el('div', 'screen');
   private readonly connectingView = el('div', 'screen');
   private readonly errorView = el('div', 'screen');
+  private readonly learnedView = el('div', 'screen');
   private readonly views: Readonly<Partial<Record<ScreenName, HTMLElement>>> = {
     title: this.titleView,
     invite: this.inviteView,
     connecting: this.connectingView,
     error: this.errorView,
+    learned: this.learnedView,
   };
 
   private readonly nameInput = el('input', 'field');
@@ -137,6 +142,7 @@ export class Overlay {
   private readonly errorText = el('p', 'big');
   private readonly errorActions = el('div', 'row actions');
   private readonly retryButton = button('primary modal-cta', 'TRY AGAIN', () => this.retry());
+  private readonly learnedText = el('p', 'big');
 
   // -- desktop left console (Option A: Unified Tabbed Console) ---------------
   private readonly gameConsole = el('aside', 'game-console hidden');
@@ -147,7 +153,12 @@ export class Overlay {
     this.copyShareLink(this.consoleCopyBtn, 'COPY LINK'),
   );
   private readonly consoleSoloHead = el('div', 'console-head hidden');
+  private readonly soloLabel = el('span', 'micro-label', 'SOLO CLIMB · BEST');
   private readonly soloBestValue = el('span', 'console-code', '100 M');
+  /** The best altitude, kept while the panel shows a lesson instead. */
+  private bestAltitude = '100 M';
+  /** The lesson being played, or null outside the tutorial. */
+  private lesson: { at: number; of: number } | null = null;
   private readonly soloCollapseBtn = button('topbar-icon', undefined, () =>
     this.setSoloCollapsed(!this.soloCollapsed),
   );
@@ -256,13 +267,20 @@ export class Overlay {
     this.buildInvite();
     this.buildConnecting();
     this.buildError();
+    this.buildLearned();
     this.buildControls();
     this.buildTopbarControls();
     this.buildChat();
     this.buildConsole();
     this.refreshControls();
 
-    this.panel.append(this.titleView, this.inviteView, this.connectingView, this.errorView);
+    this.panel.append(
+      this.titleView,
+      this.inviteView,
+      this.connectingView,
+      this.errorView,
+      this.learnedView,
+    );
     this.host.append(this.panel, this.chatOverlay, this.chatToast);
     this.workspace.prepend(this.gameConsole);
     // The controls hint comes first, so the keys are always directly under the
@@ -313,7 +331,10 @@ export class Overlay {
       'CLIMB TOGETHER',
       () => this.setTitleStep('together'),
     );
-    this.titleChoose.append(sub, soloChoice, togetherChoice);
+    const tutorialChoice = modeButton(spriteIcon(this.sprites, SPRING_SPRITE, 3), 'TUTORIAL', () =>
+      this.callbacks.onTutorial(),
+    );
+    this.titleChoose.append(sub, soloChoice, togetherChoice, tutorialChoice);
 
     this.buildIdentity();
 
@@ -467,6 +488,33 @@ export class Overlay {
     this.errorView.append(this.errorHeading, this.errorText, this.retryButton, this.errorActions);
   }
 
+  /** The end of the tutorial, pointing on to the mountain. */
+  private buildLearned(): void {
+    const heading = el('h2', 'modal-heading');
+    heading.append(el('span', 'sr-only', 'well done'), pixelText('well done', 3));
+    const actions = el('div', 'row actions');
+    actions.append(
+      button('modal-action', 'AGAIN', () => this.callbacks.onTutorial()),
+      button('modal-action', 'BACK', () => this.callbacks.onLeave()),
+    );
+    this.learnedView.append(
+      heading,
+      this.learnedText,
+      button('primary modal-cta', 'CLIMB THE MOUNTAIN', () => this.callbacks.onSolo()),
+      actions,
+    );
+  }
+
+  /** Shows the end of the tutorial. */
+  showLearned(deaths: number): void {
+    const tries = deaths === 1 ? '1 fall' : `${deaths} falls`;
+    this.learnedText.textContent =
+      deaths === 0
+        ? 'You finished the tutorial without a single fall. The summit is waiting.'
+        : `You finished the tutorial, with ${tries} along the way. The summit is waiting.`;
+    this.show('learned');
+  }
+
   private setErrorHeading(title: string): void {
     this.errorHeading.replaceChildren(el('span', 'sr-only', title), pixelText(title, 3));
   }
@@ -560,7 +608,7 @@ export class Overlay {
     this.consoleRoomHead.append(roomInfo, this.consoleCopyBtn);
 
     const soloInfo = el('div', 'console-head-info');
-    soloInfo.append(el('span', 'micro-label', 'SOLO CLIMB · BEST'), this.soloBestValue);
+    soloInfo.append(this.soloLabel, this.soloBestValue);
     // Its icon and label follow the state; `syncConsoleView` sets them.
     this.consoleSoloHead.append(soloInfo, this.soloCollapseBtn);
 
@@ -1051,7 +1099,26 @@ export class Overlay {
 
   /** Updates the solo panel's best-altitude readout. */
   setBestAltitude(level: number): void {
-    this.soloBestValue.textContent = formatAltitude(level).toUpperCase();
+    this.bestAltitude = formatAltitude(level).toUpperCase();
+    this.syncSoloHead();
+  }
+
+  /**
+   * Shows the lesson being played in the solo panel, in place of the best
+   * altitude: a tutorial is not a climb, and has nothing to do with records.
+   * Null puts the altitude back.
+   */
+  setLesson(at: number | null, of = 0): void {
+    if (at === this.lesson?.at && of === this.lesson.of) return;
+    if (at === null && this.lesson === null) return;
+    this.lesson = at === null ? null : { at, of };
+    this.syncSoloHead();
+  }
+
+  private syncSoloHead(): void {
+    const lesson = this.lesson;
+    this.soloLabel.textContent = lesson ? 'TUTORIAL · LESSON' : 'SOLO CLIMB · BEST';
+    this.soloBestValue.textContent = lesson ? `${lesson.at} / ${lesson.of}` : this.bestAltitude;
   }
 
   /** Flips between Room and Settings tabs inside the desktop multiplayer console. */

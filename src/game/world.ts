@@ -696,6 +696,10 @@ export class World {
   draw(g: Gfx): void {
     if (this.drawFrozen) return;
 
+    // Not from the cart, which has one map: this world's rooms may not be the
+    // ones the screen was made with (the tutorial's are not).
+    g.useMap(this.map);
+
     g.pal();
 
     // port of: the start-game flash palette remap

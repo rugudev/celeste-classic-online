@@ -29,10 +29,11 @@ Project: a browser-based, serverless P2P racing mode for Celeste Classic. See PL
 - `npm run extract`: regenerate `public/assets` from `reference/celeste.p8`
 - `npm run routes -- --import <file>`: add recorded title-race routes to `public/assets/routes.json` (record with `?record=0-29` in dev)
 - `npm run routes`: search for routes into `public/assets/routes-searched.json` (slow; frame-perfect, used only for unrecorded rooms, or with `?race=searched`)
+- `npm run tutorial`: check the tutorial's rooms (`src/tutorial/rooms.ts`) by playing them, and save the routes `tests/tutorial.test.ts` replays. Rerun after changing a room
 - `npm run dev`: dev server
 - `npm run build`: production build to `dist/`
 - `npm test` / `npm run typecheck` / `npm run lint`
 
 ## Licensing
-- Our own code (engine, net, race, ghosts, ui, tools): MIT.
+- Our own code (engine, net, race, ghosts, ui, tutorial, tools): MIT.
 - `src/game/` and `public/assets/`: CC BY-NC-SA 4.0 (derived from Celeste Classic by Maddy Thorson & Noel Berry). Keep the credit in the README.

@@ -274,6 +274,8 @@ const CLIMBER_HAIR_COLOUR = 8;
 /** The golden key and green summit flag sprites from the cart. */
 export const KEY_SPRITE = 8;
 export const SUMMIT_FLAG_SPRITE = 118;
+/** The cart's spring, for the tutorial: the climb's simplest helping hand. */
+export const SPRING_SPRITE = 18;
 
 /** Paints one 8x8 sprite from the sheet into `parent`, skipping index 0. */
 function paintSprite(

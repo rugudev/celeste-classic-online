@@ -8,6 +8,7 @@
     "extract": "node tools/extract-cart.ts",
     "routes": "node tools/solve-routes.ts",
     "capture": "node tools/capture-race.ts",
+    "tutorial": "node tools/check-tutorial.ts",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",

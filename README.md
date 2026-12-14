@@ -14,6 +14,11 @@ run history.
 climb gauge beside the screen shows how high you are against the summit, with
 a marker for your best ever stored locally in `localStorage`.
 
+**Tutorial** is a short course of ten rooms, separate from the mountain, that
+teaches one skill at a time: jumping, spikes, wall jumps, the dash (sideways,
+up and diagonal), springs, balloons and crumbling blocks, then one room that
+puts them together. It keeps no records.
+
 **Host a room** / **join** is the peer-to-peer racing mode, where everyone
 else shows up as a non-colliding ghost.
 
@@ -120,7 +125,7 @@ Celeste Classic by **Maddy Thorson and Noel Berry** (EXOK Games). This is an
 unofficial, non-commercial fan project and is not affiliated with or endorsed
 by its authors.
 
-- Our own code (`src/engine`, `src/net`, `src/race`, `src/ghosts`, `src/ui`, `tools`): MIT.
+- Our own code (`src/engine`, `src/net`, `src/race`, `src/ghosts`, `src/ui`, `src/tutorial`, `tools`): MIT.
 - Ported game code (`src/game`) and extracted assets (`public/assets`, which
   covers the sprites, the map, the sound data and the routes through the
   rooms): CC BY-NC-SA 4.0, derived

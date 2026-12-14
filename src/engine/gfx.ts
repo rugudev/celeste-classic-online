@@ -114,9 +114,33 @@ export class Gfx {
 
   private surface: { imageData: ImageData; pixels: Uint32Array } | null = null;
 
+  /** The map `map`, `mget` and `mset` read: the assets' own, until `useMap`. */
+  private tiles: Uint8Array;
+  private mapWidth: number;
+  private mapHeight: number;
+
   constructor(assets: GfxAssets) {
     this.assets = assets;
+    this.tiles = assets.tiles;
+    this.mapWidth = assets.mapWidth;
+    this.mapHeight = assets.mapHeight;
     this.resetPalette();
+  }
+
+  /**
+   * Draws from another map from now on. A world calls this before it draws,
+   * so one screen can show the cart's mountain and the tutorial's rooms in
+   * turn: the map belongs to the world, not to the screen. The sprites and
+   * their flags stay the cart's.
+   */
+  useMap(map: {
+    readonly tiles: Uint8Array;
+    readonly width: number;
+    readonly height: number;
+  }): void {
+    this.tiles = map.tiles;
+    this.mapWidth = map.width;
+    this.mapHeight = map.height;
   }
 
   // -- palette ------------------------------------------------------------
@@ -416,13 +440,13 @@ export class Gfx {
   }
 
   mget(x: number, y: number): number {
-    const { tiles, mapWidth, mapHeight } = this.assets;
+    const { tiles, mapWidth, mapHeight } = this;
     if (x < 0 || y < 0 || x >= mapWidth || y >= mapHeight) return 0;
     return tiles[y * mapWidth + x];
   }
 
   mset(x: number, y: number, tile: number): void {
-    const { tiles, mapWidth, mapHeight } = this.assets;
+    const { tiles, mapWidth, mapHeight } = this;
     if (x < 0 || y < 0 || x >= mapWidth || y >= mapHeight) return;
     tiles[y * mapWidth + x] = tile & 0xff;
   }
