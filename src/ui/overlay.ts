@@ -103,6 +103,10 @@ export class Overlay {
   private readonly titleView = el('div', 'screen');
   private readonly titleChoose = el('div', 'title-body');
   private readonly titleTogether = el('div', 'title-body hidden');
+  private readonly landingSettingsView = el('div', 'screen settings hidden');
+  private readonly landingSettings: SettingsControls;
+  private landingSettingsOpen = false;
+  private settingsReturnFocus: HTMLElement | null = null;
   private readonly titleTools = el('div', 'card-tools');
   private readonly backButton = button('tool-btn tool-back hidden', undefined, () =>
     this.setTitleStep('choose'),
@@ -252,8 +256,13 @@ export class Overlay {
       (patch) => this.callbacks.onPreferencesChange(patch),
       { blurOnPointer: true, ...(previews ? { previews } : {}) },
     );
+    this.landingSettings = new SettingsControls(
+      (patch) => this.callbacks.onPreferencesChange(patch),
+      { ...(previews ? { previews } : {}) },
+    );
 
     this.buildTitle();
+    this.buildLandingSettings();
     this.buildInvite();
     this.buildConnecting();
     this.buildError();
@@ -263,13 +272,20 @@ export class Overlay {
     this.buildConsole();
     this.refreshControls();
 
-    this.panel.append(this.titleView, this.inviteView, this.connectingView, this.errorView);
+    this.panel.append(
+      this.titleView,
+      this.inviteView,
+      this.landingSettingsView,
+      this.connectingView,
+      this.errorView,
+    );
     this.host.append(this.panel, this.chatOverlay, this.chatToast);
     this.workspace.prepend(this.gameConsole);
     // The controls hint comes first, so the keys are always directly under the
     // canvas instead of after however much room and roster happens to be there.
     this.footer.replaceChildren(this.controlsLine, this.roomLine, this.roster, this.noticeLine);
     const goHome = (): void => {
+      this.closeLandingSettings(false);
       if (this.screen === 'title') this.setTitleStep('choose');
       else this.callbacks.onLeave();
     };
@@ -408,6 +424,48 @@ export class Overlay {
     this.backButton.classList.toggle('hidden', !together);
     this.titleTools.classList.toggle('compact', together);
     if (!together) this.joinHint.textContent = '';
+  }
+
+  private buildLandingSettings(): void {
+    const heading = el('h2', 'headline');
+    heading.append(el('span', 'sr-only', 'settings'), pixelText('settings', 3));
+    const back = button('tool-btn tool-back', undefined, () => this.closeLandingSettings());
+    back.setAttribute('aria-label', 'Back');
+    back.title = 'Back (Esc)';
+    back.append(uiIcon('back'));
+    const tools = el('div', 'card-tools compact');
+    tools.append(back);
+    this.landingSettingsView.setAttribute('aria-label', 'Settings');
+    this.landingSettingsView.append(heading, this.landingSettings.root, tools);
+  }
+
+  /** Replace the landing card's contents, preserving the screen and any form input. */
+  openLandingSettings(prefs: Readonly<Preferences>): void {
+    if (!this.landing || this.landingSettingsOpen) return;
+    const active = document.activeElement;
+    this.settingsReturnFocus = active instanceof HTMLElement ? active : null;
+    this.landingSettings.sync(prefs);
+    this.landingSettingsOpen = true;
+    this.views[this.screen]?.classList.add('hidden');
+    this.landingSettingsView.classList.remove('hidden');
+    this.callbacks.onLayoutChange?.();
+    this.landingSettings.focusFirst();
+  }
+
+  closeLandingSettings(restoreFocus = true): void {
+    if (!this.landingSettingsOpen) return;
+    this.landingSettings.hidePreview();
+    this.landingSettingsOpen = false;
+    this.landingSettingsView.classList.add('hidden');
+    this.views[this.screen]?.classList.remove('hidden');
+    const back = this.settingsReturnFocus;
+    this.settingsReturnFocus = null;
+    this.callbacks.onLayoutChange?.();
+    if (restoreFocus && back?.isConnected) back.focus();
+  }
+
+  get isLandingSettingsOpen(): boolean {
+    return this.landingSettingsOpen;
   }
 
   /** The nickname field, shared between the title and invite screens. */
@@ -1076,6 +1134,7 @@ export class Overlay {
   /** Keeps the inline desktop settings synced with the player's preferences. */
   syncPreferences(prefs: Readonly<Preferences>): void {
     this.consoleSettings.sync(prefs);
+    this.landingSettings.sync(prefs);
   }
 
   /** Updates the solo panel's best-altitude readout. */
@@ -1099,6 +1158,7 @@ export class Overlay {
   }
 
   show(screen: ScreenName, detail = ''): void {
+    this.closeLandingSettings(false);
     const prev = this.screen;
     this.screen = screen;
     const inGame = isInGame(screen);
@@ -1174,6 +1234,7 @@ export class Overlay {
 
   /** The card on show, to lay the page out around, or null in a game. */
   get card(): HTMLElement | null {
+    if (this.landingSettingsOpen) return this.landingSettingsView;
     return this.views[this.screen] ?? null;
   }
 

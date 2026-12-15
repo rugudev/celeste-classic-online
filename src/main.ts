@@ -194,7 +194,7 @@ async function boot(): Promise<void> {
     ? parseLevelList(new URLSearchParams(location.search).get('record') ?? '')
     : [];
   let recorder = recordList.length > 0 ? new RouteRecorder(cartMap, recordList) : null;
-  // It plays unless turned off in the settings menu.
+  // The title race shares the room-hint preference with live play.
   attract?.showHints(settings.roomHints);
   let session: Session | null = null;
   let transport: Transport | null = null;
@@ -487,10 +487,16 @@ async function boot(): Promise<void> {
     const context = menuContext();
     if (!context) return;
     resetControls();
-    menu.open(settings, context);
+    if (context === 'title') overlay.openLandingSettings(settings);
+    else menu.open(settings, context);
   }
 
   function closeSettings(): void {
+    if (overlay.isLandingSettingsOpen) {
+      overlay.closeLandingSettings();
+      resetControls();
+      return;
+    }
     if (!menu.isOpen) return;
     menu.close();
     resetControls();
@@ -527,7 +533,8 @@ async function boot(): Promise<void> {
         session?.setIdentity(name, settings.colour);
       },
       onToggleMute: () => toggleMute(),
-      onOpenSettings: () => (menu.isOpen ? closeSettings() : openSettings()),
+      onOpenSettings: () =>
+        menu.isOpen || overlay.isLandingSettingsOpen ? closeSettings() : openSettings(),
       onPreferencesChange: (patch) => applyPreferences(patch),
       onLayoutChange: () => layoutStage(),
       onSendChat: (text) => session?.sendChat(text) ?? false,
@@ -612,7 +619,7 @@ async function boot(): Promise<void> {
     // Esc flips the console tab instead of blocking the live climb; in solo it
     // opens the pause/settings modal.
     if (e.key === 'Escape') {
-      if (menu.isOpen) {
+      if (menu.isOpen || overlay.isLandingSettingsOpen) {
         closeSettings();
       } else if (overlay.isChatSheetOpen) {
         overlay.closeChatSheet();
