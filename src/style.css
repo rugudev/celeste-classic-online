@@ -448,8 +448,201 @@ button:disabled:active {
   gap: 9px;
 }
 
+.settings-row-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-controls .label-group {
+  width: 82px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
 .settings-controls .label {
-  width: 64px;
+  width: auto;
+}
+
+.sound-row {
+  gap: 10px;
+}
+
+button.mute-btn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  color: #c2c3c7;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
+}
+
+button.mute-btn.off {
+  color: var(--muted);
+}
+
+button.mute-btn:hover,
+button.mute-btn:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
+.slider.muted,
+.value.muted {
+  opacity: 0.4;
+}
+
+button.info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  flex: none;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0;
+  cursor: help;
+}
+
+button.info-btn:hover,
+button.info-btn:focus-visible,
+button.info-btn.active {
+  color: var(--fg);
+  background: var(--surface);
+  border-color: var(--accent);
+}
+
+button.info-btn:active {
+  background: var(--accent-deep);
+  border-color: var(--accent);
+}
+
+body.touch-mode button.info-btn {
+  width: 24px;
+  height: 24px;
+  cursor: pointer;
+}
+
+/* Floating visual preview card for hovered/focused (i) buttons. Mounted on
+   document.body with fixed positioning so scrollable panels never clip it. */
+.settings-popover {
+  position: fixed;
+  z-index: 20;
+  width: 304px;
+  max-width: calc(100vw - 24px);
+  padding: 12px;
+  background: #000;
+  border: 2px solid var(--fg);
+  border-radius: 0;
+  box-shadow: 6px 6px 0 var(--accent-deep);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-4px);
+  transition:
+    opacity 90ms ease,
+    transform 90ms ease,
+    visibility 0ms linear 90ms;
+}
+
+.settings-popover.visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(0);
+  transition:
+    opacity 90ms ease,
+    transform 90ms ease,
+    visibility 0ms linear 0ms;
+}
+
+/* Inline tap-to-toggle preview drawer used on touch screens. */
+.settings-inline-preview {
+  padding: 10px;
+  background: #07080d;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pop-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.pop-desc {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #c2c3c7;
+}
+
+.pop-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.pop-frame {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pop-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 56 / 40;
+  image-rendering: pixelated;
+  border: 2px solid var(--border);
+  background: #000;
+}
+
+.pop-frame.active .pop-canvas {
+  border-color: var(--accent);
+}
+
+.pop-cap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.pop-frame.active .pop-cap {
+  color: var(--fg);
+  font-weight: 700;
+}
+
+.pop-badge {
+  padding: 0 4px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 9px;
+  line-height: 1.4;
 }
 
 .settings-controls .hint:empty,
@@ -797,6 +990,17 @@ button.primary.console-cta {
   display: flex;
   align-items: center;
   height: 30px;
+  cursor: pointer;
+}
+
+.wordmark:hover .pixel-text,
+.wordmark:focus-visible .pixel-text {
+  color: var(--accent-hover);
+}
+
+.wordmark:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
 }
 
 /* Less dim than over a game: the room behind is the point of the page. */
@@ -862,17 +1066,13 @@ button.primary.console-cta {
   }
 
   .overlay.landing .card-tools {
-    gap: 12px;
+    --tool-size: 56px;
+    --tool-gap: 12px;
     margin-top: 40px;
   }
 
   .overlay.landing .card-tools.compact {
     margin-top: 8px;
-  }
-
-  .overlay.landing .tool-btn {
-    width: 56px;
-    height: 56px;
   }
 }
 
@@ -982,6 +1182,12 @@ button.primary.console-cta {
   box-shadow: 0 4px 0 var(--accent-deep);
 }
 
+.screen.lobby button.modal-action {
+  height: 48px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+
 .screen.lobby .row.join {
   align-items: stretch;
   gap: 10px;
@@ -1000,9 +1206,11 @@ button.primary.console-cta {
 }
 
 .card-tools {
+  --tool-size: 48px;
+  --tool-gap: 8px;
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--tool-gap);
   margin-top: 24px;
 }
 
@@ -1012,11 +1220,13 @@ button.primary.console-cta {
 
 .tool-btn {
   display: flex;
+  /* Reserve room for five tools even when Back is hidden, keeping both screens consistent. */
   flex: none;
+  min-width: 0;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: min(var(--tool-size), calc((100% - 4 * var(--tool-gap)) / 5));
+  aspect-ratio: 1;
   padding: 0;
   color: #c2c3c7;
   background: var(--surface);
@@ -1054,12 +1264,8 @@ button.primary.console-cta {
 
 @media (max-width: 350px) {
   .card-tools {
-    gap: 6px;
-  }
-
-  .tool-btn {
-    width: 44px;
-    height: 44px;
+    --tool-size: 44px;
+    --tool-gap: 6px;
   }
 }
 

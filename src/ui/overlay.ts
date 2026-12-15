@@ -28,6 +28,7 @@ import {
 import { formatAltitude } from './runs.ts';
 import type { Preferences } from './settings.ts';
 import { SettingsControls } from './settings-menu.ts';
+import type { SettingsPreviewBank } from './settings-preview.ts';
 
 const GITHUB_URL = 'https://github.com/rugudev/celeste-classic-online';
 /** Placeholder until the write-up is published; swap in the blog post URL here. */
@@ -183,7 +184,6 @@ export class Overlay {
   );
   private readonly chatToggleBadge = el('span', 'unread-dot hidden');
   private readonly consoleSettingsPane = el('div', 'console-pane console-settings hidden');
-  private readonly consoleSettingsNote = el('p', 'hint small', 'changes apply live');
   private readonly consoleSettings: SettingsControls;
   private readonly consoleNotice = el('div', 'notice console-notice hidden');
 
@@ -246,10 +246,11 @@ export class Overlay {
     private readonly footer: HTMLElement,
     private readonly callbacks: OverlayCallbacks,
     private readonly sprites: Uint8Array,
+    previews?: SettingsPreviewBank,
   ) {
     this.consoleSettings = new SettingsControls(
       (patch) => this.callbacks.onPreferencesChange(patch),
-      { blurOnPointer: true },
+      { blurOnPointer: true, ...(previews ? { previews } : {}) },
     );
 
     this.buildTitle();
@@ -268,8 +269,25 @@ export class Overlay {
     // The controls hint comes first, so the keys are always directly under the
     // canvas instead of after however much room and roster happens to be there.
     this.footer.replaceChildren(this.controlsLine, this.roomLine, this.roster, this.noticeLine);
+    const goHome = (): void => {
+      if (this.screen === 'title') this.setTitleStep('choose');
+      else this.callbacks.onLeave();
+    };
+    this.wordmark.setAttribute('role', 'button');
+    this.wordmark.tabIndex = 0;
     this.wordmark.setAttribute('aria-label', 'Celeste Classic Online');
+    this.wordmark.title = 'Go to main menu';
     this.wordmark.append(pixelText('celeste classic online', 2));
+    this.wordmark.addEventListener('click', (e) => {
+      goHome();
+      if (e.detail > 0) this.wordmark.blur();
+    });
+    this.wordmark.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        goHome();
+      }
+    });
 
     this.show('title');
   }
@@ -417,12 +435,20 @@ export class Overlay {
    * below a divider - puts everything except that one thing in their way.
    */
   private buildInvite(): void {
-    // Someone followed a link to a particular room: joining it is the only
-    // thing they came to do, so it is the only thing offered.
+    // Someone followed a link to a particular room: joining it is the primary
+    // action, with a secondary exit to the landing page if they'd rather climb
+    // solo or host their own room.
     const joinBtn = button('primary icon-btn', undefined, () => this.tryJoin());
     joinBtn.append(spriteIcon(this.sprites, KEY_SPRITE, 3), el('span', '', 'JOIN THE ROOM'));
+    const homeBtn = button('modal-action', 'MAIN MENU', () => this.callbacks.onLeave());
     this.inviteView.classList.add('lobby');
-    this.inviteView.append(this.inviteHeading, this.inviteRoom, this.inviteIdentity, joinBtn);
+    this.inviteView.append(
+      this.inviteHeading,
+      this.inviteRoom,
+      this.inviteIdentity,
+      joinBtn,
+      homeBtn,
+    );
   }
 
   /**
@@ -593,7 +619,7 @@ export class Overlay {
 
     this.consoleRoomPane.append(this.consoleRoster, this.consoleHostAlone, this.chatBox);
 
-    this.consoleSettingsPane.append(this.consoleSettingsNote, this.consoleSettings.root);
+    this.consoleSettingsPane.append(this.consoleSettings.root);
 
     this.gameConsole.setAttribute('aria-label', 'Session panel');
     this.gameConsole.append(
@@ -851,7 +877,10 @@ export class Overlay {
     const solo = this.screen === 'solo';
     const visible = this.consoleVisible;
     this.gameConsole.classList.toggle('hidden', !visible);
-    if (!visible) return;
+    if (!visible) {
+      this.consoleSettings.hidePreview();
+      return;
+    }
 
     // Collapsed, the panel folds up into its own head: the best-altitude figure
     // and this toggle stay exactly where they were, and the game beside it and
@@ -871,8 +900,8 @@ export class Overlay {
     const showSettings = solo || this.consoleTab === 'settings';
     this.consoleRoomPane.classList.toggle('hidden', showSettings || collapsed);
     this.consoleSettingsPane.classList.toggle('hidden', !showSettings || collapsed);
+    if (!showSettings || collapsed) this.consoleSettings.hidePreview();
     this.consoleSettings.setSoloHint(solo);
-    this.consoleSettingsNote.classList.toggle('hidden', solo);
   }
 
   /** Switches between the wide 2-column desktop gameplay layout and the narrow/touch stack. */

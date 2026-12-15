@@ -79,9 +79,7 @@ describe('preferences', () => {
       showGhosts: false,
       showNames: false,
       dashEffects: false,
-      ghostOpacity: 50,
       roomHints: false,
-      titleRace: false,
     });
     expect(loadSettings()).toMatchObject({
       muted: true,
@@ -89,9 +87,7 @@ describe('preferences', () => {
       showGhosts: false,
       showNames: false,
       dashEffects: false,
-      ghostOpacity: 50,
       roomHints: false,
-      titleRace: false,
     });
   });
 
@@ -101,9 +97,7 @@ describe('preferences', () => {
     expect(settings).toMatchObject({ name: 'rugu', colour: 2, muted: true, room: 'K7QF2' });
     expect(settings.volume).toBe(1);
     expect(settings.showGhosts).toBe(true);
-    expect(settings.ghostOpacity).toBe(100);
     expect(settings.roomHints).toBe(true);
-    expect(settings.titleRace).toBe(true);
   });
 
   it('replaces stored values that are out of range or the wrong type', () => {
@@ -114,9 +108,7 @@ describe('preferences', () => {
         showGhosts: 'yes',
         showNames: 0,
         dashEffects: null,
-        ghostOpacity: 33,
         roomHints: 1,
-        titleRace: 'no',
       }),
     );
     const settings = loadSettings();
@@ -124,9 +116,7 @@ describe('preferences', () => {
     expect(settings.showGhosts).toBe(true);
     expect(settings.showNames).toBe(true);
     expect(settings.dashEffects).toBe(true);
-    expect(settings.ghostOpacity).toBe(100);
     expect(settings.roomHints).toBe(true);
-    expect(settings.titleRace).toBe(true);
 
     store.write(KEY, JSON.stringify({ volume: -1 }));
     expect(loadSettings().volume).toBe(0);

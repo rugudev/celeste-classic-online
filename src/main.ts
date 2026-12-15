@@ -16,7 +16,7 @@ import { SUMMIT_LEVEL } from './game/constants.ts';
 import { CART_TYPES } from './game/objects/index.ts';
 import { NO_INPUT, type MapData } from './game/types.ts';
 import { World } from './game/world.ts';
-import { GHOST_COLOURS, drawGhosts, ghostOpacityStencil } from './ghosts/render.ts';
+import { GHOST_COLOURS, drawGhosts } from './ghosts/render.ts';
 import { BroadcastTransport } from './net/broadcast.ts';
 import { Session } from './net/session.ts';
 import { makeRoomCode, type Transport, type Unsubscribe } from './net/transport.ts';
@@ -35,6 +35,7 @@ import { HeightBar, type PeerClimber } from './ui/height-bar.ts';
 import { bestLevel, loadRuns, saveRun } from './ui/runs.ts';
 import { loadSettings, saveSettings, suggestName, type Preferences } from './ui/settings.ts';
 import { SettingsMenu, type MenuContext } from './ui/settings-menu.ts';
+import { SettingsPreviewBank } from './ui/settings-preview.ts';
 import { TouchControls } from './ui/touch.ts';
 
 /** Everyone but us, as the climb gauge wants them. */
@@ -194,7 +195,6 @@ async function boot(): Promise<void> {
     : [];
   let recorder = recordList.length > 0 ? new RouteRecorder(cartMap, recordList) : null;
   // It plays unless turned off in the settings menu.
-  attract?.holdStill(!settings.titleRace);
   attract?.showHints(settings.roomHints);
   let session: Session | null = null;
   let transport: Transport | null = null;
@@ -296,11 +296,14 @@ async function boot(): Promise<void> {
   }
 
   /**
-   * Back to the title, keeping the room in the URL. The code is the one thing
-   * needed to try again, and wiping it turned every failure into retyping it.
+   * Back to the title, keeping the room in the URL when returning from a game
+   * or error (so retrying doesn't require retyping). Dismissing an invite clears
+   * the hash so reloading stays on the landing page.
    */
   function leaveToTitle(): void {
+    const fromInvite = overlay.current === 'invite';
     exitPlay();
+    if (fromInvite) updateUrlHash(null);
     overlay.show('title');
   }
 
@@ -451,7 +454,6 @@ async function boot(): Promise<void> {
       overlay.setMuted(settings.muted);
     }
     if (patch.volume !== undefined) audio.setVolume(settings.volume);
-    if (patch.titleRace !== undefined) attract?.holdStill(!settings.titleRace);
     if (patch.roomHints !== undefined) attract?.showHints(settings.roomHints);
     saveSettings(settings);
     menu.sync(settings);
@@ -494,6 +496,8 @@ async function boot(): Promise<void> {
     resetControls();
   }
 
+  const settingsPreviews = new SettingsPreviewBank(assets);
+
   const overlay = new Overlay(
     stage,
     workspace,
@@ -530,12 +534,17 @@ async function boot(): Promise<void> {
       onChatFocus: () => resetControls(),
     },
     assets.sprites,
+    settingsPreviews,
   );
 
-  const menu = new SettingsMenu(stage, {
-    onChange: (patch) => applyPreferences(patch),
-    onClose: () => closeSettings(),
-  });
+  const menu = new SettingsMenu(
+    stage,
+    {
+      onChange: (patch) => applyPreferences(patch),
+      onClose: () => closeSettings(),
+    },
+    settingsPreviews,
+  );
 
   const touch = new TouchControls(
     touchRoot,
@@ -588,6 +597,7 @@ async function boot(): Promise<void> {
   window.addEventListener('hashchange', () => {
     const next = inviteFromHash();
     if (next) overlay.setInvite(next);
+    else if (overlay.current === 'invite') overlay.show('title');
   });
 
   window.addEventListener('pagehide', () => {
@@ -801,7 +811,6 @@ async function boot(): Promise<void> {
       else world.draw(gfx);
       if (overlay.inGame && !world.isFrozen && session && settings.showGhosts) {
         drawGhosts(gfx, session.visibleGhosts(), world.levelIndex(), {
-          dither: ghostOpacityStencil(settings.ghostOpacity),
           showName: settings.showNames,
           dashEffects: settings.dashEffects,
           blocked: (x, y, w, h) => world.blockedAt(x, y, w, h),

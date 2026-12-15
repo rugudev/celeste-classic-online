@@ -98,8 +98,7 @@ the simulation itself. They work, but they are frame-perfect and look it. The
 race only uses them for rooms nobody has recorded yet; open the page with
 `?race=searched` to watch the race run on them instead.
 
-The race plays by default. Settings → title screen → race: **still** stops it
-on a single frame, and that choice is remembered.
+The race plays automatically behind the title screen.
 
 ## Commands
 

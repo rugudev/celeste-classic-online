@@ -6,7 +6,7 @@
  * important enough to stop the game starting.
  */
 
-import { GHOST_COLOURS, GHOST_OPACITIES, type GhostOpacity } from '../ghosts/render.ts';
+import { GHOST_COLOURS } from '../ghosts/render.ts';
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import { normaliseRoomCode } from '../net/transport.ts';
 
@@ -36,8 +36,6 @@ export interface Settings {
   showNames: boolean;
   /** Whether their dashes flash, puff smoke and leave a crescent. */
   dashEffects: boolean;
-  /** How much of each ghost is drawn, as a percentage. */
-  ghostOpacity: GhostOpacity;
   /**
    * Whether the room marks what it is hiding: a wall somebody else can still
    * dash through, a floor they have not crumbled, a berry still sitting
@@ -46,25 +44,12 @@ export interface Settings {
    * that draws what your own climb has already dealt with, so it can go.
    */
   roomHints: boolean;
-  /**
-   * Whether the race behind the title screen plays. On unless turned off:
-   * it is the page's centrepiece, and the system's reduced-motion signal is
-   * too often just "desktop animations off" to stop it on its own.
-   */
-  titleRace: boolean;
 }
 
 /** The preferences a player can change in the settings menu. */
 export type Preferences = Pick<
   Settings,
-  | 'muted'
-  | 'volume'
-  | 'showGhosts'
-  | 'showNames'
-  | 'dashEffects'
-  | 'ghostOpacity'
-  | 'roomHints'
-  | 'titleRace'
+  'muted' | 'volume' | 'showGhosts' | 'showNames' | 'dashEffects' | 'roomHints'
 >;
 
 export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
@@ -73,9 +58,7 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
   showGhosts: true,
   showNames: true,
   dashEffects: true,
-  ghostOpacity: 100,
   roomHints: true,
-  titleRace: true,
 };
 
 function read(): unknown {
@@ -112,9 +95,7 @@ export function loadSettings(): Settings {
     showGhosts: bool(s.showGhosts, d.showGhosts),
     showNames: bool(s.showNames, d.showNames),
     dashEffects: bool(s.dashEffects, d.dashEffects),
-    ghostOpacity: GHOST_OPACITIES.find((o) => o === s.ghostOpacity) ?? d.ghostOpacity,
     roomHints: bool(s.roomHints, d.roomHints),
-    titleRace: bool(s.titleRace, d.titleRace),
   };
 }
 
