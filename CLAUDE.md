@@ -17,7 +17,7 @@ Project: a browser-based, serverless P2P racing mode for Celeste Classic. See PL
 
 ## Networking
 - All networking goes through the `Transport` interface in `src/net/transport.ts`. Game and race code never imports Trystero directly.
-- Use `BroadcastChannel` transport for local multi-tab testing; Trystero for real play. Check the current Trystero README before using its API.
+- Use Trystero for all browser play, including local testing in two visible windows. Check the current Trystero README before using its API.
 - Every protocol message carries a protocol version. Peers with a mismatched version are refused with a clear message.
 
 ## Code style

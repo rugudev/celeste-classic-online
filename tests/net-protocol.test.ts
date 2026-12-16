@@ -9,7 +9,7 @@ import {
   versionMismatchReason,
 } from '../src/net/protocol.ts';
 import { makeRoomCode, normaliseRoomCode } from '../src/net/transport.ts';
-import { inviteFromHash, roomCodeFromHash, transportModeFromSearch } from '../src/ui/overlay.ts';
+import { inviteFromHash, roomCodeFromHash } from '../src/ui/overlay.ts';
 
 describe('isProtocolMessage', () => {
   it('accepts every valid message variant', () => {
@@ -140,21 +140,5 @@ describe('room codes', () => {
     expect(inviteFromHash('#room=INVALID1&from=rugu')).toBeNull();
     expect(inviteFromHash('')).toBeNull();
     expect(inviteFromHash('#room=AB23C')).toEqual({ code: 'AB23C', from: '' });
-  });
-
-  it('reads transport mode from the URL query string', () => {
-    expect(transportModeFromSearch('', true)).toBe('trystero');
-    expect(transportModeFromSearch('?transport=trystero', true)).toBe('trystero');
-    expect(transportModeFromSearch('?transport=local', true)).toBe('broadcast');
-    expect(transportModeFromSearch('?transport=broadcast', true)).toBe('broadcast');
-    expect(transportModeFromSearch('?local', true)).toBe('broadcast');
-  });
-
-  it('refuses the local transport when it is not allowed', () => {
-    // Production builds pass allowLocal=false, so a crafted link cannot put a
-    // player on the dev-only BroadcastChannel transport.
-    expect(transportModeFromSearch('?transport=local', false)).toBe('trystero');
-    expect(transportModeFromSearch('?transport=broadcast', false)).toBe('trystero');
-    expect(transportModeFromSearch('?local', false)).toBe('trystero');
   });
 });

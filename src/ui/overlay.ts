@@ -56,7 +56,6 @@ export interface Invite {
 function isInGame(screen: ScreenName): boolean {
   return screen === 'solo' || screen === 'playing';
 }
-export type TransportMode = 'trystero' | 'broadcast';
 
 export interface OverlayCallbacks {
   onSolo(): void;
@@ -147,7 +146,6 @@ export class Overlay {
   private readonly gameConsole = el('aside', 'game-console hidden');
   private readonly consoleRoomHead = el('div', 'console-head');
   private readonly consoleRoomCode = el('span', 'console-code');
-  private readonly consoleLocalTag = el('span', 'tag hidden', 'local');
   private readonly consoleCopyBtn = button('console-btn', 'COPY LINK', () =>
     this.copyShareLink(this.consoleCopyBtn, 'COPY LINK'),
   );
@@ -233,7 +231,7 @@ export class Overlay {
   private unreadCount = 0;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   /** Current room share parameters for copy-link buttons. */
-  private activeRoom: { code: string; mode: TransportMode } | null = null;
+  private activeRoomCode: string | null = null;
   private readonly copyTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
   /** The room the error screen's "try again" would rejoin, if any. */
   private retryCode: string | null = null;
@@ -639,7 +637,7 @@ export class Overlay {
   private buildConsole(): void {
     const roomInfo = el('div', 'console-head-info');
     const roomMeta = el('div', 'console-meta-row');
-    roomMeta.append(el('span', 'micro-label', 'ROOM'), this.consoleLocalTag);
+    roomMeta.append(el('span', 'micro-label', 'ROOM'));
     roomInfo.append(roomMeta, this.consoleRoomCode);
     this.consoleRoomHead.append(roomInfo, this.consoleCopyBtn);
 
@@ -1190,7 +1188,7 @@ export class Overlay {
     if (screen === 'playing') this.setConsoleTab('room');
     if (screen === 'connecting') this.connectingText.textContent = detail || 'connecting...';
     if (!inGame) {
-      this.activeRoom = null;
+      this.activeRoomCode = null;
       this.roomLine.replaceChildren();
       this.roster.replaceChildren();
       this.consoleRoster.replaceChildren();
@@ -1244,13 +1242,12 @@ export class Overlay {
   }
 
   private copyShareLink(btn: HTMLButtonElement, defaultLabel: string): void {
-    const room = this.activeRoom;
-    if (!room) return;
-    const query = room.mode === 'broadcast' ? '?transport=local' : '';
+    const code = this.activeRoomCode;
+    if (!code) return;
     // Built when the button is pressed, not when the room opens, so that a
     // host who renames themselves mid-session shares the name they now have.
     const from = this.name ? `&from=${encodeURIComponent(this.name)}` : '';
-    const link = `${location.origin}${location.pathname}${query}#room=${room.code}${from}`;
+    const link = `${location.origin}${location.pathname}#room=${code}${from}`;
 
     if (!navigator.clipboard?.writeText) {
       btn.textContent = link;
@@ -1276,22 +1273,15 @@ export class Overlay {
   }
 
   /** The room code line, with a share link people can copy. */
-  setRoom(code: string, mode: TransportMode): void {
-    this.activeRoom = { code, mode };
+  setRoom(code: string): void {
+    this.activeRoomCode = code;
     this.consoleRoomCode.textContent = code;
     this.hostAloneCode.textContent = code;
-    this.consoleLocalTag.classList.toggle('hidden', mode !== 'broadcast');
     this.consoleCopyBtn.textContent = 'COPY LINK';
     this.hostAloneCopyBtn.textContent = 'COPY INVITE LINK';
 
     const copy = button('tiny', 'COPY LINK', () => this.copyShareLink(copy, 'COPY LINK'));
-    // No transport tag in the normal case: how the room is carried is our
-    // problem, not the player's. The local-tabs transport is still called out,
-    // because during development it is the one thing worth knowing.
-    const parts: (HTMLElement | string)[] = [el('span', '', 'ROOM '), el('b', '', code)];
-    if (mode === 'broadcast') parts.push(el('span', 'tag', 'local'));
-    parts.push(copy);
-    this.roomLine.replaceChildren(...parts);
+    this.roomLine.replaceChildren(el('span', '', 'ROOM '), el('b', '', code), copy);
     this.refreshFooter();
   }
 
@@ -1348,23 +1338,4 @@ export function inviteFromHash(hash: string = location.hash): Invite | null {
 export function roomCodeFromHash(hash: string = location.hash): string | null {
   const raw = hashParam(hash, 'room');
   return raw ? normaliseRoomCode(raw) : null;
-}
-
-/**
- * Reads `?transport=local` / `?transport=broadcast` from the query string.
- *
- * The BroadcastChannel transport only exists so that several tabs on one
- * machine can see each other while developing; there is no reason to play that
- * way. So it is not offered in the UI, and `allowLocal` keeps it out of
- * production builds entirely.
- */
-export function transportModeFromSearch(
-  search: string = location.search,
-  allowLocal: boolean = import.meta.env.DEV,
-): TransportMode {
-  if (!allowLocal) return 'trystero';
-  const params = new URLSearchParams(search);
-  const raw = params.get('transport')?.toLowerCase();
-  if (raw === 'local' || raw === 'broadcast' || params.has('local')) return 'broadcast';
-  return 'trystero';
 }

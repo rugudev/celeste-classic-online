@@ -2,9 +2,7 @@
  * An in-process transport, for tests.
  *
  * Delivery is synchronous, so a test can send a message and assert on the
- * result on the very next line with no waiting and no flakiness. That makes
- * it the right tool for exercising the session and protocol layers; the
- * BroadcastChannel transport covers the asynchronous case for real.
+ * result on the very next line.
  */
 
 import {

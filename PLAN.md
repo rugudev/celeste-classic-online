@@ -52,8 +52,8 @@ These decisions keep the project small. Don't revisit them without a good reason
 6. **The topology is a star.** All peers connect to the host, and the host
    relays ghost snapshots and race events. The target is up to 8 players.
 7. **Networking goes through a `Transport` interface.**
-   - `BroadcastChannel` transport: for offline development (several tabs on one machine).
-   - `Trystero` transport: for real play over the internet.
+   - `MemoryTransport` for automated tests.
+   - Trystero for all browser sessions.
 8. **There's no server of any kind.** Trystero uses public infrastructure
    (Nostr relays by default) for signaling, and public STUN servers for NAT
    traversal. Without TURN, a few players on strict networks won't be able to
@@ -96,7 +96,7 @@ celeste-classic-online/
 │  │  └─ render.ts           # draw ghosts (tinted, name tags)
 │  ├─ net/
 │  │  ├─ transport.ts        # interface
-│  │  ├─ broadcast.ts        # BroadcastChannel impl (dev)
+│  │  ├─ memory.ts           # In-process transport for tests
 │  │  ├─ trystero.ts         # Trystero impl (prod)
 │  │  ├─ protocol.ts         # message types, versioning
 │  │  └─ clock.ts            # ping/pong offset estimation
@@ -188,7 +188,6 @@ no jitter even with simulated packet loss and jitter (add a debug toggle for thi
 
 - `transport.ts` interface: `join(roomCode)`, `leave()`, `send(peerId | 'all', msg)`,
   `onMessage`, `onPeerJoin`, `onPeerLeave`, `selfId`.
-- `broadcast.ts`: a `BroadcastChannel` implementation for multi-tab development, offline.
 - `trystero.ts`: a Trystero implementation (`joinRoom({ appId }, roomCode)`,
   `makeAction`). Read the current Trystero README before writing it, because
   its API changes between versions. Use public STUN only.
@@ -204,8 +203,8 @@ no jitter even with simulated packet loss and jitter (add a debug toggle for thi
   link with `#room=CODE`) or "Join" (enter a code or open the link). Plus a name
   and colour picker, and a lobby list showing ping.
 
-**Done when:** two tabs (BroadcastChannel) and two different machines
-(Trystero) can join the same lobby and see each other's ghosts move live.
+**Done when:** two visible windows on one machine or two different machines
+can join the same Trystero lobby and see each other's ghosts move live.
 
 ### Phase 4.5 — Joining a room
 
@@ -238,9 +237,8 @@ empty, and they should be told so rather than let in.
   sent.
 
 **Done when:** joining a made-up code waits, then fails with a clear reason and
-working exits, and never starts the game. Two local tabs still connect with no
-perceptible delay. A host who reloads keeps their code, and a link sent before
-the reload still works.
+working exits, and never starts the game. A host who reloads keeps their code,
+and a link sent before the reload still works.
 
 **Step 2 - the invite is an invitation, not a form**
 

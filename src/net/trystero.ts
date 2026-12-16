@@ -1,11 +1,8 @@
 /**
  * The real transport: WebRTC peer-to-peer via Trystero.
  *
- * This file is kept deliberately thin. It is the one implementation that
- * cannot be exercised in a test here - opening a real peer connection needs
- * two machines and a network - so everything above it (protocol, session,
- * clock, buffering) is written against the `Transport` interface and tested
- * against the in-process and BroadcastChannel implementations instead.
+ * Automated tests exercise the protocol and session through MemoryTransport.
+ * Use two visible browser windows to test this adapter over WebRTC.
  *
  * Written against Trystero 0.27.0, which is a near-total rewrite of earlier
  * versions. The version is pinned exactly in package.json for that reason:
@@ -115,8 +112,7 @@ export class TrysteroTransport extends BaseTransport {
       this.errors.emit(toTransportError(error));
     });
 
-    // Identify peers by peerId, not userId: two tabs of the same browser
-    // profile share a userId, and our model is one player per tab.
+    // Track each connected peer independently.
     room.onPeerJoin(({ peerId }) => {
       if (this.room !== room) return;
       this.addPeer(peerId);

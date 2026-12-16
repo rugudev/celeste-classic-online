@@ -1,7 +1,7 @@
 /**
  * The seam between the game and whatever is moving bytes around.
  *
- * Nothing above this file knows about WebRTC, BroadcastChannel or Trystero.
+ * Nothing above this file knows about WebRTC or Trystero.
  * That is what lets the whole protocol, session and lobby be tested in
  * process, and it means swapping the signalling strategy later is a change
  * to exactly one implementation file.
@@ -26,7 +26,7 @@ export type Target = PeerId | typeof ALL;
 export type Unsubscribe = () => void;
 
 export type TransportErrorCode =
-  'join-failed' | 'peer-connect-failed' | 'relay-failed' | 'room-full' | 'unsupported' | 'internal';
+  'join-failed' | 'peer-connect-failed' | 'relay-failed' | 'room-full' | 'internal';
 
 export class TransportError extends Error {
   readonly code: TransportErrorCode;

@@ -38,24 +38,13 @@ shipped and never imported at runtime.
 
 ### Testing multiplayer on one machine
 
-`npm run dev` and open `http://localhost:5173/?transport=local`, host a room,
-then use **copy link** to open the same room in a second browser window. That
-swaps the WebRTC transport for a `BroadcastChannel` one, so the two can see
-each other with no network at all. The copied link carries `?transport=local`
-along with the room code, so the second window picks up both.
+Run `npm run dev`, open `http://localhost:5173/`, and host a room. Use
+**Copy link** to open the invite in a second visible browser window. Both
+windows use Trystero, so you need internet access for signalling even on
+localhost. Each window gets its own player identity.
 
-**Use two separate windows, not two tabs of one window.** Only one tab of a
-window is ever visible, and a hidden tab gets no `requestAnimationFrame`
-callbacks, so its simulation stops and it sends no snapshots — the other player
-sees its ghost freeze or never appear at all. Two visible windows both keep
-simulating. This only affects local testing; in real play everyone has their
-own window.
-
-The local transport exists purely for development and is not offered in the
-UI: the query string is only honoured when `import.meta.env.DEV` is set, so in
-a production build the switch is hard-closed and a crafted link cannot reach
-it. (The transport itself is still bundled; it is unreachable, not
-tree-shaken.)
+Keep both windows visible. Browsers can pause `requestAnimationFrame` in
+hidden tabs, freezing the simulation and outgoing ghost updates.
 
 ## Sound
 

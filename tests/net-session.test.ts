@@ -4,7 +4,6 @@ import { TICK_MS } from '../src/engine/loop.ts';
 import { CART_TYPES } from '../src/game/objects/index.ts';
 import { World } from '../src/game/world.ts';
 import { INTERP_DELAY_MS } from '../src/ghosts/interp.ts';
-import { BroadcastTransport } from '../src/net/broadcast.ts';
 import { connectedPair, MemoryNetwork, MemoryTransport } from '../src/net/memory.ts';
 import { PLATFORM_CYCLE } from '../src/game/objects/platform.ts';
 import { PROTOCOL_VERSION } from '../src/net/protocol.ts';
@@ -200,59 +199,6 @@ describe('Session', () => {
     expect(joinXs[joinXs.length - 1]).toBeGreaterThan(joinXs[0] + 5);
     expect(finalAtHost?.room).toBe(0);
     expect(finalAtJoiner?.room).toBe(0);
-  });
-
-  it('works end-to-end over BroadcastTransport between two rooms', async () => {
-    const room = makeRoomCode();
-    const hostT = new BroadcastTransport({ heartbeatMs: 10_000, timeoutMs: 30_000 });
-    const joinT = new BroadcastTransport({ heartbeatMs: 10_000, timeoutMs: 30_000 });
-    await hostT.join(room);
-    await joinT.join(room);
-    await settle();
-
-    let clock = 5000;
-    const host = new Session({
-      transport: hostT,
-      name: 'tab1',
-      colour: 1,
-      isHost: true,
-      now: () => clock,
-    });
-    const joiner = new Session({
-      transport: joinT,
-      name: 'tab2',
-      colour: 3,
-      isHost: false,
-      now: () => clock,
-    });
-    track(host, hostT);
-    track(joiner, joinT);
-
-    host.start();
-    joiner.start();
-    await settle();
-
-    expect(host.roster().map((p) => p.name)).toEqual(['tab1', 'tab2']);
-    expect(joiner.roster().map((p) => p.name)).toEqual(['tab2', 'tab1']);
-
-    const w1 = makeWorld(10);
-    const w2 = makeWorld(20);
-    const inp = new TestInput();
-    for (let f = 0; f < 30; f++) {
-      w1.update(inp);
-      w2.update(inp);
-      host.tick(w1, f);
-      joiner.tick(w2, f);
-      clock += TICK_MS;
-    }
-    await settle();
-
-    clock += INTERP_DELAY_MS;
-    host.sample(clock);
-    joiner.sample(clock);
-
-    expect(host.visibleGhosts()[0]?.state).not.toBeNull();
-    expect(joiner.visibleGhosts()[0]?.state).not.toBeNull();
   });
 
   it('refuses a joiner running a mismatched protocol version and ignores its snapshots', async () => {

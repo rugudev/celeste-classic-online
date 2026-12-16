@@ -17,17 +17,10 @@ import { CART_TYPES } from './game/objects/index.ts';
 import { NO_INPUT, type MapData } from './game/types.ts';
 import { World } from './game/world.ts';
 import { GHOST_COLOURS, drawGhosts } from './ghosts/render.ts';
-import { BroadcastTransport } from './net/broadcast.ts';
 import { Session } from './net/session.ts';
 import { makeRoomCode, type Transport, type Unsubscribe } from './net/transport.ts';
 import { TrysteroTransport } from './net/trystero.ts';
-import {
-  Overlay,
-  inviteFromHash,
-  transportModeFromSearch,
-  type ErrorDetail,
-  type TransportMode,
-} from './ui/overlay.ts';
+import { Overlay, inviteFromHash, type ErrorDetail } from './ui/overlay.ts';
 import { Attract, RACER_COLOURS } from './ui/attract.ts';
 import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
 import { loadRoutes, preferRoutes } from './ui/routes.ts';
@@ -78,10 +71,6 @@ const touchRoot = requireEl<HTMLElement>('#touch');
 
 function makeWorld(map: MapData, audio: Pico8Audio): World {
   return new World(map, { ...CART_TYPES, seed: Math.floor(Math.random() * 0x7fffffff), audio });
-}
-
-function makeTransport(mode: TransportMode): Transport {
-  return mode === 'broadcast' ? new BroadcastTransport() : new TrysteroTransport();
 }
 
 /**
@@ -152,9 +141,6 @@ async function boot(): Promise<void> {
 
   const input = new Input();
   input.attach(window);
-
-  // Decided once at boot: players are never offered the local-tabs transport.
-  const transportMode = transportModeFromSearch();
 
   const settings = loadSettings();
   if (!settings.name) settings.name = suggestName();
@@ -322,7 +308,6 @@ async function boot(): Promise<void> {
     code: string,
     rawName: string,
     colour: number,
-    mode: TransportMode,
     isHost: boolean,
   ): Promise<void> {
     tearDownSession();
@@ -336,7 +321,7 @@ async function boot(): Promise<void> {
 
     overlay.show('connecting', isHost ? `creating room ${code}...` : `joining room ${code}...`);
 
-    const nextTransport = makeTransport(mode);
+    const nextTransport = new TrysteroTransport();
     transport = nextTransport;
 
     try {
@@ -370,7 +355,7 @@ async function boot(): Promise<void> {
 
       updateUrlHash(code);
       overlay.show('playing');
-      overlay.setRoom(code, mode);
+      overlay.setRoom(code);
       overlay.setRoster(nextSession.roster());
     };
 
@@ -521,10 +506,10 @@ async function boot(): Promise<void> {
         const code = settings.room || makeRoomCode();
         settings.room = code;
         saveSettings(settings);
-        void enterRoom(code, name, settings.colour, transportMode, true);
+        void enterRoom(code, name, settings.colour, true);
       },
       onJoin: (code, name) => {
-        void enterRoom(code, name, settings.colour, transportMode, false);
+        void enterRoom(code, name, settings.colour, false);
       },
       onLeave: () => leaveToTitle(),
       onNameChange: (name) => {
