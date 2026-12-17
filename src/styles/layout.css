@@ -1,0 +1,297 @@
+/* The header strip above the screen: wordmark everywhere, plus session controls in game. */
+#topbar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* The left gutter tracks the leading box below (--content-left, set in
+     ui/layout.ts), so the name starts where the card or console starts. The floor
+     keeps the notch inset when there is nothing to line up with. */
+  padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px
+    max(16px, env(safe-area-inset-left), var(--content-left, 0px));
+  border-bottom: 1px solid transparent;
+}
+
+#topbar:empty {
+  display: none;
+}
+
+.topbar-toggles {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#topbar button.topbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #c2c3c7;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
+}
+
+button.topbar-icon,
+button.mute-btn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  color: #c2c3c7;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
+}
+
+button.topbar-icon.off,
+button.mute-btn.off {
+  color: var(--muted);
+}
+
+#topbar button.topbar-btn:hover,
+#topbar button.topbar-btn:focus-visible,
+button.mute-btn:hover,
+button.mute-btn:focus-visible,
+button.topbar-icon:hover,
+button.topbar-icon:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
+/* In game Leave sits next to the wordmark, so a hairline keeps the name its own
+   zone. It hangs off the wordmark, not the button: a display:none element draws
+   no box, so the rule below removes the divider along with the name. */
+#topbar:not(.shell) .wordmark {
+  padding-right: 13px;
+  border-right: 1px solid var(--border);
+}
+
+/* On narrow phones during play, drop the wordmark so Leave + toggles never crowd. */
+@media (max-width: 540px) {
+  #topbar:not(.shell) .wordmark {
+    display: none;
+  }
+}
+
+#stage {
+  position: relative;
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+}
+
+/* Transparent wrappers outside wide gameplay so #screen remains a direct stage grid item. */
+#workspace,
+#game-area,
+#canvas-col {
+  display: contents;
+}
+
+#screen {
+  position: relative;
+  z-index: 1;
+  display: block;
+  /* Nearest-neighbour upscaling: PICO-8 pixels must stay square and hard-edged. */
+  image-rendering: pixelated;
+  background: #000;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Carry the landing page's pixel frame into gameplay whenever there is room. */
+@media (min-width: 520px) {
+  #stage.in-game #screen {
+    outline: 2px solid var(--fg);
+    box-shadow: 6px 6px 0 var(--accent-deep);
+  }
+}
+
+/* Reserve the console column on landing to keep the canvas in place during a climb. */
+#stage:is(.wide-game, .wide-landing) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px var(--stage-pad) 16px;
+}
+
+#stage:is(.wide-game, .wide-landing) #workspace {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--console-gap);
+}
+
+#stage:is(.wide-game, .wide-landing) #game-area {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--mountain-gap);
+}
+
+#stage:is(.wide-game, .wide-landing) #canvas-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+#stage:is(.wide-game, .wide-landing) #screen {
+  outline: 2px solid var(--fg);
+  box-shadow: 8px 8px 0 var(--accent-deep);
+}
+
+#stage.wide-landing #workspace {
+  padding-left: calc(var(--console-width) + var(--console-gap));
+}
+
+/* The mountain behind wide landing and the quiet starfield behind gameplay (ui/backdrop.ts). */
+#backdrop {
+  position: absolute;
+  z-index: 0;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+#stage:has(#backdrop:not(.hidden)) {
+  overflow: hidden;
+}
+
+/* Outside a game the bar is the app's header: the name, then settings. */
+#topbar.shell {
+  justify-content: space-between;
+  border-bottom-color: transparent;
+}
+
+/* Matches the 30px topbar controls, so the bar is the same height in every
+   state. Without it the title screen's bar is only as tall as the 10px wordmark,
+   and entering a game - where the buttons set the height - drops the bar 20px. */
+.wordmark {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  cursor: pointer;
+}
+
+.wordmark:hover .pixel-text,
+.wordmark:focus-visible .pixel-text {
+  color: var(--accent-hover);
+}
+
+.wordmark:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+/* -- climb gauge ---------------------------------------------------------- */
+
+.heightbar {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  /* Never steal a click from the game. */
+  pointer-events: none;
+  font-size: 10px;
+  color: var(--muted);
+  text-transform: lowercase;
+}
+
+/* Anchored right beside the framed canvas on wide desktops. */
+.heightbar.hb-anchored {
+  position: relative;
+  top: auto;
+  right: auto;
+  transform: none;
+  height: var(--game-size, 512px);
+  justify-content: center;
+  flex: none;
+}
+
+.heightbar.hb-anchored .hb-label {
+  right: auto;
+  left: 100%;
+  margin-right: 0;
+  margin-left: 5px;
+}
+
+.hb-cap {
+  display: flex;
+  align-items: center;
+  line-height: 0;
+  /* Centre the pole (column 1 of 6) on the peak, so the flag flies right of it. */
+  transform: translateX(3px);
+}
+
+/* Width and height are set in code: they follow the room beside the screen. */
+.hb-track {
+  position: relative;
+}
+
+.hb-mountain {
+  position: absolute;
+  inset: 0;
+  /* The mountain is drawn at half size, so keep its pixels square and hard. */
+  image-rendering: pixelated;
+}
+
+.hb-line {
+  position: absolute;
+  inset: 0;
+}
+
+.hb-rope,
+.hb-rung {
+  fill: #2b3147;
+}
+
+.hb-rope-lit,
+.hb-rung.lit {
+  fill: #c2c3c7;
+}
+
+.hb-best {
+  position: absolute;
+  height: 1px;
+  background: repeating-linear-gradient(to right, var(--warn) 0 2px, transparent 2px 5px);
+  opacity: 0.85;
+}
+
+.hb-climber {
+  position: absolute;
+  line-height: 0;
+}
+
+.hb-label {
+  position: absolute;
+  right: 100%;
+  bottom: 0;
+  margin-right: 4px;
+  white-space: nowrap;
+  text-shadow: 1px 1px 0 #000;
+}
+
+.hb-self .hb-label {
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}

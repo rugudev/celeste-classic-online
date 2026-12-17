@@ -110,17 +110,9 @@ export class RoomChat {
   private mountChat(): void {
     const showAlone = this.wideGame && this.peerCount <= 1 && !this.chatFeed.childElementCount;
     this.consoleHostAlone.classList.toggle('hidden', !showAlone);
-    if (this.wideGame) {
-      if (this.chatBox.parentElement !== this.consoleRoomPane) {
-        this.consoleRoomPane.append(this.chatBox);
-      }
-      this.chatBox.classList.toggle('hidden', showAlone);
-    } else {
-      if (this.chatBox.parentElement !== this.chatSheetBody) {
-        this.chatSheetBody.append(this.chatBox);
-      }
-      this.chatBox.classList.remove('hidden');
-    }
+    const parent = this.wideGame ? this.consoleRoomPane : this.chatSheetBody;
+    if (this.chatBox.parentElement !== parent) parent.append(this.chatBox);
+    this.chatBox.classList.toggle('hidden', showAlone);
   }
 
   private setChatSheetOpen(open: boolean): void {

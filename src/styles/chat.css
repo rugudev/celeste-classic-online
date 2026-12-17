@@ -1,0 +1,117 @@
+.chat-box {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+}
+
+.chat-msg {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}
+
+.chat-msg.sys {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.chat-who {
+  font-weight: 700;
+  margin-right: 6px;
+}
+
+.chat-form {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: #07080d;
+}
+
+.chat-input {
+  border-radius: 0;
+  font-size: 12px;
+  padding: 6px 9px;
+}
+
+.chat-send {
+  flex: none;
+  padding: 6px 12px;
+}
+
+.unread-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  background: var(--accent);
+  color: var(--fg);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.chat-toggle {
+  position: relative;
+}
+
+.unread-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+}
+
+.chat-overlay {
+  z-index: 5;
+}
+
+.chat-sheet {
+  width: min(400px, 100%);
+  height: min(460px, 85%);
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.chat-sheet-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-toast {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  max-width: min(460px, calc(100% - 32px));
+  padding: 6px 12px;
+  background: #000;
+  border: 2px solid var(--fg);
+  box-shadow: 4px 4px 0 var(--accent-deep);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}

@@ -69,9 +69,7 @@ export class GameConsole {
       this.setConsoleTab('room'),
     );
     const roomInfo = el('div', 'console-head-info');
-    const roomMeta = el('div', 'console-meta-row');
-    roomMeta.append(el('span', 'micro-label', 'ROOM'));
-    roomInfo.append(roomMeta, this.consoleRoomCode);
+    roomInfo.append(el('span', 'micro-label', 'ROOM'), this.consoleRoomCode);
     this.consoleRoomHead.append(roomInfo, this.consoleCopyBtn);
 
     const soloInfo = el('div', 'console-head-info');

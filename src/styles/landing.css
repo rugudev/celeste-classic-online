@@ -1,0 +1,279 @@
+/* Less dim than over a game: the room behind is the point of the page. */
+.overlay.landing {
+  background: rgba(10, 11, 16, 0.25);
+}
+
+/* Wide windows: the card moves left, leaving the room on show beside it. */
+@media (min-width: 900px) {
+  .overlay.landing {
+    justify-items: start;
+    padding-left: max(32px, 6vw);
+  }
+}
+
+.overlay.landing .screen {
+  width: min(380px, 100%);
+  padding: 24px;
+  background: #000;
+  border: 2px solid var(--fg);
+  border-radius: 0;
+  box-shadow: 6px 6px 0 var(--accent-deep);
+}
+
+/* Align the card with the desktop console slot. */
+@media (min-width: 1100px) {
+  .overlay.landing {
+    justify-items: end;
+    padding-left: 16px;
+    padding-right: var(--slot-right, 16px);
+    background: none;
+  }
+
+  .overlay.landing .screen {
+    width: var(--console-width);
+    padding: 32px;
+    gap: 16px;
+    box-shadow: 8px 8px 0 var(--accent-deep);
+  }
+
+  .overlay.landing .lede {
+    font-size: 14px;
+  }
+
+  /* The headline at 4x rather than 3x: still whole pixels. */
+  .overlay.landing .headline .pixel-text {
+    width: auto;
+    height: 20px;
+  }
+
+  .overlay.landing .title-body {
+    gap: 16px;
+  }
+
+  .overlay.landing .card-tools {
+    --tool-size: 56px;
+    --tool-gap: 12px;
+    margin-top: 40px;
+  }
+
+  .overlay.landing .card-tools.compact {
+    margin-top: 8px;
+  }
+}
+
+.px,
+.ui-icon {
+  display: block;
+  flex: none;
+  image-rendering: pixelated;
+}
+
+.headline {
+  margin: 0;
+}
+
+.title-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lede {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #c2c3c7;
+}
+
+.mode-choice {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 52px;
+  padding: 0 16px 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-align: left;
+}
+
+.mode-slot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 80px;
+  height: 40px;
+  background: #000;
+  border-radius: 2px;
+}
+
+.together-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.together-badge {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 4px 6px;
+  background: var(--surface);
+  border-radius: 2px;
+}
+
+.together-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+/* The join hint only takes room when it has something to say. */
+.screen.lobby .hint:empty {
+  display: none;
+}
+
+.screen.lobby .row {
+  gap: 12px;
+}
+
+.screen.lobby .label {
+  width: 58px;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.screen.lobby .field {
+  height: 38px;
+  padding: 0 10px;
+}
+
+.screen.lobby .icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.screen.lobby button.primary {
+  height: 52px;
+  padding: 0 16px;
+  font-size: 14px;
+  border: 0;
+  box-shadow: 0 4px 0 var(--accent-deep);
+}
+
+.screen.lobby button.modal-action {
+  height: 48px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+
+.screen.lobby .row.join {
+  align-items: stretch;
+  gap: 10px;
+}
+
+.screen.lobby .row.join .field {
+  height: 48px;
+  letter-spacing: 0.2em;
+}
+
+.screen.lobby .row.join button {
+  flex: none;
+  width: 112px;
+  gap: 10px;
+  padding: 0 12px;
+}
+
+.card-tools {
+  --tool-size: 48px;
+  --tool-gap: 8px;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--tool-gap);
+  margin-top: 24px;
+}
+
+.card-tools.compact {
+  margin-top: 8px;
+}
+
+.tool-btn {
+  display: flex;
+  /* Reserve room for five tools even when Back is hidden, keeping both screens consistent. */
+  flex: none;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  width: min(var(--tool-size), calc((100% - 4 * var(--tool-gap)) / 5));
+  aspect-ratio: 1;
+  padding: 0;
+  color: #c2c3c7;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tool-btn.off {
+  color: var(--muted);
+}
+
+.tool-btn:hover,
+.tool-btn:focus-visible {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
+.tool-btn:active {
+  background: var(--accent-active);
+  border-color: var(--accent-active);
+  color: var(--fg);
+}
+
+.tool-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tool-back {
+  margin-right: auto;
+}
+
+@media (max-width: 350px) {
+  .card-tools {
+    --tool-size: 44px;
+    --tool-gap: 6px;
+  }
+}
+
+/* -- invite + identity ---------------------------------------------------- */
+
+/* The heading of an opened share link: who sent it, not what this app is. */
+.invited {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: center;
+  color: var(--fg);
+  /* A name can be anything, including one long unbroken word. */
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Holds the one identity widget wherever it currently lives. `contents` keeps
+ * it in the screen's own column, so moving it between screens does not add a
+ * wrapper that the layout has to account for.
+ */
+.slot {
+  display: contents;
+}

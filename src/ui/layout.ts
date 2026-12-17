@@ -5,11 +5,12 @@ import type { Overlay } from './overlay.ts';
 
 /** From this window width landing and gameplay lay out in two columns (style.css). */
 const WIDE_LANDING = 1100;
-/** Desktop gameplay layout metrics (must match style.css). */
+/** Shared by the canvas sizing calculations and the CSS layout. */
 const CONSOLE_WIDTH = 368;
 const CONSOLE_GAP = 28;
 const MOUNTAIN_GAP = 24;
-const STAGE_PAD_X = 48;
+const STAGE_PAD = 24;
+const SIDE_SPACE = 2 * STAGE_PAD + CONSOLE_WIDTH + CONSOLE_GAP;
 /** Reserve room for at least the 112px mountain gauge beside the wide game screen. */
 const MOUNTAIN_MIN_RESERVE = 136;
 /** Room below the wide game screen for the keycap controls hint and padding. */
@@ -22,22 +23,26 @@ export function createLayout(
   workspace: HTMLElement,
   topbar: HTMLElement,
 ) {
+  stage.style.setProperty('--console-width', `${CONSOLE_WIDTH}px`);
+  stage.style.setProperty('--console-gap', `${CONSOLE_GAP}px`);
+  stage.style.setProperty('--mountain-gap', `${MOUNTAIN_GAP}px`);
+  stage.style.setProperty('--stage-pad', `${STAGE_PAD}px`);
+
   // On a wide window both landing and gameplay lay out in two columns. The
   // canvas yields an integer scale step if it would otherwise crowd its
   // companion card or the mountain beside it.
-  let landingWide = false;
-  let gameWide = false;
+  let wide = false;
   /** Last published `--content-left`, so the topbar is only restyled on change. */
   let contentLeft = -1;
   /** Last published `--slot-right`, for the same reason. */
   let slotRight = -1;
   const { ctx, resize } = createDisplay(canvas, stage, () => {
-    if (!landingWide && !gameWide) return null;
+    if (!wide) return null;
     // One rule for both wide screens, and the console's column always counted:
     // landing has no console yet and a collapsed one leaves a handle in its
     // place, so the canvas is this size throughout and never resizes.
     return Math.min(
-      stage.clientWidth - STAGE_PAD_X - (CONSOLE_WIDTH + CONSOLE_GAP) - MOUNTAIN_MIN_RESERVE,
+      stage.clientWidth - SIDE_SPACE - MOUNTAIN_MIN_RESERVE,
       stage.clientHeight - GAME_CHROME_H,
     );
   });
@@ -50,17 +55,16 @@ export function createLayout(
    * Run every frame; it measures, and only resizes or repaints on change.
    */
   const layoutStage = (overlay: Overlay): boolean => {
-    const wideLand = overlay.landing && stage.clientWidth >= WIDE_LANDING;
-    const widePlay = overlay.inGame && !overlay.isTouchMode && stage.clientWidth >= WIDE_LANDING;
-    overlay.setWideGame(widePlay || wideLand);
-
+    const enoughSpace = stage.clientWidth >= WIDE_LANDING;
+    const wideLand = overlay.landing && enoughSpace;
+    const widePlay = overlay.inGame && !overlay.isTouchMode && enoughSpace;
+    const nextWide = widePlay || wideLand;
+    overlay.setWideGame(nextWide);
     stage.classList.toggle('in-game', overlay.inGame);
     stage.classList.toggle('wide-game', widePlay);
     stage.classList.toggle('wide-landing', wideLand);
-
-    if (wideLand !== landingWide || widePlay !== gameWide) {
-      landingWide = wideLand;
-      gameWide = widePlay;
+    if (wide !== nextWide) {
+      wide = nextWide;
       resize();
     }
 
@@ -86,15 +90,11 @@ export function createLayout(
       topbar.style.setProperty('--content-left', `${leadLeft}px`);
     }
 
-    if (widePlay || wideLand) {
+    if (wide) {
       stage.style.setProperty('--game-size', canvas.style.width);
       const mountainRoom = Math.max(
         0,
-        stage.clientWidth -
-          STAGE_PAD_X -
-          (CONSOLE_WIDTH + CONSOLE_GAP) -
-          screenBox.width -
-          MOUNTAIN_GAP,
+        stage.clientWidth - SIDE_SPACE - screenBox.width - MOUNTAIN_GAP,
       );
       heightBar.setAnchored(true, mountainRoom);
     } else {
@@ -133,7 +133,7 @@ export function createLayout(
     } else {
       backdrop.show(null);
     }
-    return landingWide;
+    return wideLand;
   };
 
   return { ctx, heightBar, layoutStage };

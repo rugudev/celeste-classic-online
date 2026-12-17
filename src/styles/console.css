@@ -1,0 +1,260 @@
+.game-console {
+  width: var(--console-width);
+  height: var(--game-size, 512px);
+  flex: none;
+  background: #000;
+  border: 2px solid var(--fg);
+  border-radius: 0;
+  box-shadow: 8px 8px 0 var(--accent-deep);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* Collapsed, the panel is just its head: it folds upwards, keeping its width and
+   its top edge, so the game beside it never moves. */
+.game-console.collapsed {
+  height: auto;
+}
+
+.game-console.collapsed .console-head {
+  border-bottom: 0;
+}
+
+.console-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.console-head-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.micro-label {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.console-code {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--fg);
+}
+
+.console-btn {
+  flex: none;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-radius: 0;
+}
+
+.console-tabs {
+  flex: none;
+  display: flex;
+  border-bottom: 1px solid var(--border);
+}
+
+.console-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: #08090e;
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.console-tab:last-child {
+  border-right: 0;
+}
+
+.console-tab:hover {
+  background: #151724;
+  border-color: var(--border);
+  color: var(--fg);
+}
+
+.console-tab.active,
+.console-tab.active:hover {
+  background: #000;
+  color: var(--fg);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.console-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.console-roster {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: #07080d;
+}
+
+.console-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 20px 18px;
+  gap: 12px;
+}
+
+.console-empty-code {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: var(--fg);
+}
+
+.console-empty-copy {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #c2c3c7;
+  max-width: 260px;
+}
+
+button.primary.console-cta {
+  height: 44px;
+  padding: 0 18px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  border: 0;
+  border-radius: 0;
+  box-shadow: 0 4px 0 var(--accent-deep);
+}
+
+.console-settings {
+  padding: 12px 14px;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.console-notice {
+  flex: none;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: #07080d;
+}
+
+/* -- footer / lobby bar --------------------------------------------------- */
+
+#hud {
+  position: relative;
+  z-index: 2;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  border-top: 1px solid rgba(58, 63, 88, 0.45);
+}
+
+#hud:empty {
+  display: none;
+}
+
+.roomline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.roomline:empty {
+  display: none;
+}
+
+.roomline b {
+  color: var(--fg);
+  letter-spacing: 0.14em;
+}
+
+.roster {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 12px;
+}
+
+.console-roster:empty,
+.roster:empty {
+  display: none;
+}
+
+.player {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0;
+  font-size: 12px;
+}
+
+.player-swatch {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border: 1px solid #000;
+}
+
+.pname {
+  color: var(--fg);
+}
+
+.tag {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ping {
+  color: var(--muted);
+  font-size: 11px;
+  min-width: 28px;
+  text-align: right;
+}
+
+.notice {
+  color: var(--warn);
+  font-size: 12px;
+  text-align: center;
+}

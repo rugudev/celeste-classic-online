@@ -1,0 +1,196 @@
+body.touch-mode .field {
+  /* 16px stops iOS Safari from auto-zooming the page when focusing an input. */
+  font-size: 16px;
+}
+
+#touch {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 176px;
+  padding: 14px max(22px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom))
+    max(22px, env(safe-area-inset-left));
+  border-top: 1px solid rgba(58, 63, 88, 0.45);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+#touch * {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tc-zone {
+  display: grid;
+  place-items: center;
+  padding: 6px;
+}
+
+.tc-dpad {
+  display: block;
+  width: 140px;
+  height: 140px;
+  overflow: visible;
+}
+
+.tc-well {
+  fill: #10121a;
+  stroke: var(--border);
+  stroke-width: 2;
+}
+
+.tc-disc {
+  transition: transform 40ms ease-out;
+}
+
+.tc-disc-base {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 2;
+}
+
+.tc-cross {
+  fill: #262b40;
+  stroke: #4b5273;
+  stroke-width: 1.5;
+}
+
+.tc-hub {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.tc-mark {
+  fill: var(--muted);
+  transition: fill 50ms ease;
+}
+
+.tc-mark.active {
+  fill: var(--accent);
+}
+
+.tc-dimple {
+  fill: #151724;
+  stroke: var(--border);
+  stroke-width: 1.5;
+  transition:
+    fill 50ms ease,
+    stroke 50ms ease;
+}
+
+.tc-dimple.active {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+.tc-rim-arc {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 4;
+  stroke-linecap: round;
+  opacity: 0;
+  transition: opacity 50ms ease;
+}
+
+.tc-rim-arc.active {
+  opacity: 1;
+}
+
+.tc-actions {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  padding-top: 22px;
+}
+
+.tc-btn {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  border: 2px solid var(--border);
+  color: var(--fg);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: lowercase;
+}
+
+.tc-dash {
+  transform: translateY(-22px);
+}
+
+.tc-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* Landscape phones: keep the canvas full-height and flank it with the pads. */
+@media (orientation: landscape) and (max-height: 540px) {
+  body.touch-mode #topbar {
+    padding-top: max(4px, env(safe-area-inset-top));
+    padding-bottom: 4px;
+  }
+
+  body.touch-mode #hud {
+    padding: 4px 12px;
+    gap: 4px;
+  }
+
+  body.touch-mode .heightbar {
+    display: none;
+  }
+
+  #touch {
+    position: fixed;
+    top: 40px;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    min-height: 0;
+    padding: 0;
+    border-top: 0;
+    align-items: flex-end;
+    pointer-events: none;
+  }
+
+  #touch .tc-zone {
+    pointer-events: auto;
+    padding: 12px 16px max(14px, env(safe-area-inset-bottom));
+  }
+
+  #touch .tc-zone-left {
+    padding-left: max(18px, env(safe-area-inset-left));
+  }
+
+  #touch .tc-zone-right {
+    padding-right: max(18px, env(safe-area-inset-right));
+  }
+
+  .tc-dpad {
+    width: 120px;
+    height: 120px;
+  }
+
+  .tc-btn {
+    width: 60px;
+    height: 60px;
+  }
+
+  .tc-actions {
+    gap: 12px;
+    padding-top: 18px;
+  }
+
+  .tc-dash {
+    transform: translateY(-18px);
+  }
+}

@@ -431,6 +431,8 @@ async function boot(): Promise<void> {
     }
   });
 
+  // Size the landing card and canvas before the first paint.
+  layoutStage(overlay);
   startLoop({
     update: () => {
       if (overlay.inGame) {
