@@ -8,7 +8,7 @@
  * new values back through `sync`.
  */
 
-import { button, el } from './dom.ts';
+import { button, el, releaseOnClick } from './dom.ts';
 import { pixelText, uiIcon } from './icons.ts';
 import {
   blitPreviewFrame,
@@ -17,9 +17,6 @@ import {
   type SettingsPreviewBank,
 } from './settings-preview.ts';
 import { type Preferences, isSilent, toggleSound, DEFAULT_PREFERENCES } from './settings.ts';
-
-/** Where the menu was opened from, which decides what it says about the game. */
-export type MenuContext = 'title' | 'solo' | 'room';
 
 export interface SettingsMenuCallbacks {
   onChange(patch: Partial<Preferences>): void;
@@ -46,12 +43,7 @@ class Segmented<T> {
     for (const { value, text } of options) {
       const node = button('', text, () => onPick(value));
       node.setAttribute('role', 'radio');
-      if (blurOnPointer) {
-        // Clicking a live control beside the game must not trap arrow/enter keys.
-        node.addEventListener('click', (e) => {
-          if (e.detail > 0) node.blur();
-        });
-      }
+      if (blurOnPointer) releaseOnClick(node);
       this.buttons.push({ value, node });
       this.root.append(node);
     }
@@ -199,11 +191,7 @@ export class SettingsControls {
 
     this.muteBtn = button('mute-btn', undefined, () => onChange(toggleSound(this.lastPrefs)));
     this.muteBtn.append(uiIcon('soundOn', 2));
-    if (blurOnPointer) {
-      this.muteBtn.addEventListener('click', (e) => {
-        if (e.detail > 0) this.muteBtn.blur();
-      });
-    }
+    if (blurOnPointer) releaseOnClick(this.muteBtn);
 
     this.volume.type = 'range';
     this.volume.min = '0';
@@ -257,11 +245,7 @@ export class SettingsControls {
         infoBtn.addEventListener('focus', show);
         infoBtn.addEventListener('mouseleave', hide);
         infoBtn.addEventListener('blur', hide);
-        if (blurOnPointer) {
-          infoBtn.addEventListener('click', (e) => {
-            if (e.detail > 0) infoBtn.blur();
-          });
-        }
+        if (blurOnPointer) releaseOnClick(infoBtn);
 
         this.infoButtons.set(infoKey, infoBtn);
         this.infoRows.set(infoKey, wrap);
@@ -482,15 +466,10 @@ export class SettingsMenu {
     return this.opened;
   }
 
-  open(prefs: Readonly<Preferences>, context: MenuContext): void {
+  open(prefs: Readonly<Preferences>, solo: boolean): void {
     this.sync(prefs);
-    this.status.textContent =
-      context === 'solo'
-        ? 'paused'
-        : context === 'room'
-          ? 'the climb carries on while this is open'
-          : '';
-    this.controls.setSoloHint(context === 'solo');
+    this.status.textContent = solo ? 'paused' : 'the climb carries on while this is open';
+    this.controls.setSoloHint(solo);
 
     if (!this.opened) {
       const active = document.activeElement;

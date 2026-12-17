@@ -8,8 +8,8 @@
 
 import { loadCartAssets } from './assets.ts';
 import { Pico8Audio } from './engine/audio.ts';
-import { Gfx, SCREEN_W, createDisplay } from './engine/gfx.ts';
-import { BackdropCanvas, type Box } from './ui/backdrop.ts';
+import { Gfx } from './engine/gfx.ts';
+import { createLayout } from './ui/layout.ts';
 import { Input, isEditableTarget } from './engine/input.ts';
 import { startLoop } from './engine/loop.ts';
 import { SUMMIT_LEVEL } from './game/constants.ts';
@@ -21,11 +21,12 @@ import { RoomConnection } from './net/connection.ts';
 import type { Session } from './net/session.ts';
 import { makeRoomCode } from './net/transport.ts';
 import { TrysteroTransport } from './net/trystero.ts';
-import { Overlay, inviteFromHash } from './ui/overlay.ts';
+import { inviteFromHash } from './ui/landing.ts';
+import { Overlay } from './ui/overlay.ts';
 import { Attract, RACER_COLOURS } from './ui/attract.ts';
 import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
 import { loadRoutes, preferRoutes } from './ui/routes.ts';
-import { HeightBar, type PeerClimber } from './ui/height-bar.ts';
+import type { PeerClimber } from './ui/height-bar.ts';
 import { loadBestLevel, SoloRun } from './ui/runs.ts';
 import {
   loadSettings,
@@ -35,7 +36,7 @@ import {
   suggestName,
   type Preferences,
 } from './ui/settings.ts';
-import { SettingsMenu, type MenuContext } from './ui/settings-menu.ts';
+import { SettingsMenu } from './ui/settings-menu.ts';
 import { SettingsPreviewBank } from './ui/settings-preview.ts';
 import { TouchControls } from './ui/touch.ts';
 
@@ -81,18 +82,6 @@ function makeWorld(map: MapData, audio: Pico8Audio): World {
   return new World(map, { ...CART_TYPES, seed: Math.floor(Math.random() * 0x7fffffff), audio });
 }
 
-/** From this window width landing and gameplay lay out in two columns (style.css). */
-const WIDE_LANDING = 1100;
-/** Desktop gameplay layout metrics (must match style.css). */
-const CONSOLE_WIDTH = 368;
-const CONSOLE_GAP = 28;
-const MOUNTAIN_GAP = 24;
-const STAGE_PAD_X = 48;
-/** Reserve room for at least the 112px mountain gauge beside the wide game screen. */
-const MOUNTAIN_MIN_RESERVE = 136;
-/** Room below the wide game screen for the keycap controls hint and padding. */
-const GAME_CHROME_H = 56;
-
 function updateUrlHash(code: string | null): void {
   try {
     const base = `${location.pathname}${location.search}`;
@@ -116,27 +105,7 @@ async function boot(): Promise<void> {
       ? preferRoutes(searchedRoutes, recordedRoutes)
       : preferRoutes(recordedRoutes, searchedRoutes);
   const gfx = new Gfx(assets);
-  // On a wide window both landing and gameplay lay out in two columns. The
-  // canvas yields an integer scale step if it would otherwise crowd its
-  // companion card or the mountain beside it.
-  let landingWide = false;
-  let gameWide = false;
-  /** Last published `--content-left`, so the topbar is only restyled on change. */
-  let contentLeft = -1;
-  /** Last published `--slot-right`, for the same reason. */
-  let slotRight = -1;
-  const { ctx, resize } = createDisplay(canvas, stage, () => {
-    if (!landingWide && !gameWide) return null;
-    // One rule for both wide screens, and the console's column always counted:
-    // landing has no console yet and a collapsed one leaves a handle in its
-    // place, so the canvas is this size throughout and never resizes.
-    return Math.min(
-      stage.clientWidth - STAGE_PAD_X - (CONSOLE_WIDTH + CONSOLE_GAP) - MOUNTAIN_MIN_RESERVE,
-      stage.clientHeight - GAME_CHROME_H,
-    );
-  });
-  const backdrop = new BackdropCanvas(stage);
-
+  const { ctx, heightBar, layoutStage } = createLayout(stage, canvas, gameArea, workspace, topbar);
   const input = new Input();
   input.attach(window);
 
@@ -186,7 +155,6 @@ async function boot(): Promise<void> {
   /** The solo run in progress, if any. Null in multiplayer and on the title. */
   let soloRun: SoloRun | null = null;
 
-  const heightBar = new HeightBar(stage, canvas, gameArea);
   let bestEverLevel = loadBestLevel();
 
   function tearDownSession(): void {
@@ -217,7 +185,7 @@ async function boot(): Promise<void> {
     soloRun.finish(world);
     bestEverLevel = Math.max(bestEverLevel, soloRun.level, loadBestLevel());
     soloRun = null;
-    overlay.setBestAltitude(bestEverLevel);
+    overlay.side.setBestAltitude(bestEverLevel);
   }
 
   function exitPlay(): void {
@@ -258,7 +226,7 @@ async function boot(): Promise<void> {
     const name = rawName.trim() || suggestName();
     settings.name = name;
     saveSettings(settings);
-    overlay.setName(name);
+    overlay.cards.setName(name);
 
     overlay.show('connecting', isHost ? `creating room ${code}...` : `joining room ${code}...`);
 
@@ -274,15 +242,15 @@ async function boot(): Promise<void> {
         beginClimb();
         updateUrlHash(code);
         overlay.show('playing');
-        overlay.setRoom(code);
-        overlay.setRoster(room.roster());
+        overlay.side.setRoom(code);
+        overlay.side.setRoster(room.roster());
       },
       failed(detail) {
         exitPlay();
         overlay.showError(detail);
       },
-      roster: (players) => overlay.setRoster(players),
-      chat: (event) => overlay.addChat(event),
+      roster: (players) => overlay.side.setRoster(players),
+      chat: (event) => overlay.side.chat.addChat(event),
     });
   }
 
@@ -302,41 +270,17 @@ async function boot(): Promise<void> {
     applyPreferences(toggleSound(settings));
   }
 
-  /** Where the menu can be opened from: wherever there is a game or a menu. */
-  function menuContext(): MenuContext | null {
-    switch (overlay.current) {
-      case 'title':
-      case 'invite':
-        return 'title';
-      case 'solo':
-        return 'solo';
-      case 'playing':
-        return 'room';
-      default:
-        return null;
-    }
-  }
-
-  /**
-   * Keys and touches held when the menu opens or closes are dropped, so that
-   * nothing pressed to work the menu carries on into the game, or back again.
-   */
   function openSettings(): void {
-    const context = menuContext();
-    if (!context) return;
+    if (!overlay.landing && !overlay.inGame) return;
     resetControls();
-    if (context === 'title') overlay.openLandingSettings(settings);
-    else menu.open(settings, context);
+    if (overlay.landing) overlay.cards.openLandingSettings(settings);
+    else menu.open(settings, overlay.current === 'solo');
   }
 
   function closeSettings(): void {
-    if (overlay.isLandingSettingsOpen) {
-      overlay.closeLandingSettings();
-      resetControls();
-      return;
-    }
-    if (!menu.isOpen) return;
-    menu.close();
+    if (overlay.cards.isLandingSettingsOpen) overlay.cards.closeLandingSettings();
+    else if (menu.isOpen) menu.close();
+    else return;
     resetControls();
   }
 
@@ -372,9 +316,9 @@ async function boot(): Promise<void> {
       },
       onToggleMute: () => toggleMute(),
       onOpenSettings: () =>
-        menu.isOpen || overlay.isLandingSettingsOpen ? closeSettings() : openSettings(),
+        menu.isOpen || overlay.cards.isLandingSettingsOpen ? closeSettings() : openSettings(),
       onPreferencesChange: (patch) => applyPreferences(patch),
-      onLayoutChange: () => layoutStage(),
+      onLayoutChange: () => layoutStage(overlay),
       onSendChat: (text) => session?.sendChat(text) ?? false,
       onChatFocus: () => resetControls(),
     },
@@ -397,14 +341,13 @@ async function boot(): Promise<void> {
     () => overlay.setTouchMode(true),
   );
 
-  overlay.setName(settings.name);
+  overlay.cards.setName(settings.name);
   showSoundState = (): void => {
-    overlay.setMuted(isSilent(settings));
-    overlay.setSoundBlocked(audio.blocked);
+    overlay.controls.setSound(isSilent(settings), audio.blocked);
   };
   showSoundState();
   overlay.syncPreferences(settings);
-  overlay.setBestAltitude(bestEverLevel);
+  overlay.side.setBestAltitude(bestEverLevel);
 
   /** Saves whatever has been recorded, and stops recording. */
   function finishRecording(): void {
@@ -456,14 +399,14 @@ async function boot(): Promise<void> {
     // Esc flips the console tab instead of blocking the live climb; in solo it
     // opens the pause/settings modal.
     if (e.key === 'Escape') {
-      if (menu.isOpen || overlay.isLandingSettingsOpen) {
+      if (menu.isOpen || overlay.cards.isLandingSettingsOpen) {
         closeSettings();
-      } else if (overlay.isChatSheetOpen) {
-        overlay.closeChatSheet();
+      } else if (overlay.side.chat.isChatSheetOpen) {
+        overlay.side.chat.closeChatSheet();
         resetControls();
       } else if (!isEditableTarget(e.target)) {
         if (overlay.consoleVisible && overlay.current === 'playing') {
-          overlay.toggleConsoleSettingsTab();
+          overlay.side.toggleConsoleSettingsTab();
         } else {
           openSettings();
         }
@@ -483,102 +426,10 @@ async function boot(): Promise<void> {
 
     if ((key === 't' || e.key === '/') && !menu.isOpen && overlay.current === 'playing') {
       resetControls();
-      overlay.openChatInput();
+      overlay.side.chat.openChatInput();
       e.preventDefault();
     }
   });
-
-  /**
-   * Keeps landing and gameplay layouts in step with the window and screen:
-   * integer canvas sizing, the desktop left console, anchored mountain gauge,
-   * and the pixel-grid backdrop (mountain on landing, quiet stars in game).
-   * Run every frame; it measures, and only resizes or repaints on change.
-   */
-  const layoutStage = (): void => {
-    const wideLand = overlay.landing && stage.clientWidth >= WIDE_LANDING;
-    const widePlay = overlay.inGame && !overlay.isTouchMode && stage.clientWidth >= WIDE_LANDING;
-    overlay.setWideGame(widePlay || wideLand);
-
-    stage.classList.toggle('in-game', overlay.inGame);
-    stage.classList.toggle('wide-game', widePlay);
-    stage.classList.toggle('wide-landing', wideLand);
-
-    if (wideLand !== landingWide || widePlay !== gameWide) {
-      landingWide = wideLand;
-      gameWide = widePlay;
-      resize();
-    }
-
-    const origin = stage.getBoundingClientRect();
-    const box = (rect: DOMRect): Box => ({
-      left: rect.left - origin.left,
-      top: rect.top - origin.top,
-      width: rect.width,
-      height: rect.height,
-    });
-    const screenBox = box(canvas.getBoundingClientRect());
-
-    // The topbar's name starts where the screen's leading box starts: the card
-    // on landing, the console or the canvas in a game. Measured rather than
-    // written as a rule, because most of those are centred and their edge
-    // depends on the race's width and the console's presence.
-    const lead = overlay.card ?? overlay.consoleBox;
-    const leadLeft = Math.round(
-      lead ? lead.getBoundingClientRect().left : screenBox.left + origin.left,
-    );
-    if (leadLeft !== contentLeft) {
-      contentLeft = leadLeft;
-      topbar.style.setProperty('--content-left', `${leadLeft}px`);
-    }
-
-    if (widePlay || wideLand) {
-      stage.style.setProperty('--game-size', canvas.style.width);
-      const mountainRoom = Math.max(
-        0,
-        stage.clientWidth -
-          STAGE_PAD_X -
-          (CONSOLE_WIDTH + CONSOLE_GAP) -
-          screenBox.width -
-          MOUNTAIN_GAP,
-      );
-      heightBar.setAnchored(true, mountainRoom);
-    } else {
-      heightBar.setAnchored(false);
-    }
-
-    if (wideLand) {
-      // The card fills the column held open for the console, right edge to right
-      // edge, so it covers none of the race and the two swap without the race or
-      // the gauge moving. Published as a distance from the stage's right edge,
-      // which is what the overlay's padding needs.
-      const slotEdge = workspace.getBoundingClientRect().left - origin.left + CONSOLE_WIDTH;
-      const fromRight = Math.round(origin.width - slotEdge);
-      if (fromRight !== slotRight) {
-        slotRight = fromRight;
-        stage.style.setProperty('--slot-right', `${fromRight}px`);
-      }
-    }
-
-    if (wideLand && overlay.card) {
-      backdrop.show({
-        width: origin.width,
-        height: origin.height,
-        scale: screenBox.width / SCREEN_W,
-        race: screenBox,
-        card: box(overlay.card.getBoundingClientRect()),
-      });
-    } else if (overlay.inGame) {
-      backdrop.showSky({
-        width: origin.width,
-        height: origin.height,
-        scale: Math.max(1, screenBox.width / SCREEN_W),
-        originX: screenBox.left,
-        originY: screenBox.top,
-      });
-    } else {
-      backdrop.show(null);
-    }
-  };
 
   startLoop({
     update: () => {
@@ -616,7 +467,7 @@ async function boot(): Promise<void> {
         tickCount++;
 
         if (soloRun?.advance(world.levelIndex())) {
-          overlay.setBestAltitude(Math.max(bestEverLevel, soloRun.level));
+          overlay.side.setBestAltitude(Math.max(bestEverLevel, soloRun.level));
           if (soloRun.level === SUMMIT_LEVEL) finishSoloRun();
         }
       } else {
@@ -626,7 +477,7 @@ async function boot(): Promise<void> {
     },
 
     render: () => {
-      layoutStage();
+      const landingWide = layoutStage(overlay);
       const now = performance.now();
       session?.sample(now);
 
@@ -643,7 +494,7 @@ async function boot(): Promise<void> {
         // climbs already made, and the dashes read as part of the mountain.
         heightBar.set(attract.world.levelIndex(), 0, attractClimbers(attract));
       }
-      overlay.setHeldButtons(overlay.inGame ? input.btnBits() : 0);
+      overlay.controls.setHeldButtons(overlay.inGame ? input.btnBits() : 0);
 
       if (!overlay.inGame && attract) attract.draw(gfx);
       else world.draw(gfx);

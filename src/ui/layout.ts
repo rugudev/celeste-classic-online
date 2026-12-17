@@ -1,0 +1,140 @@
+import { SCREEN_W, createDisplay } from '../engine/gfx.ts';
+import { BackdropCanvas, type Box } from './backdrop.ts';
+import { HeightBar } from './height-bar.ts';
+import type { Overlay } from './overlay.ts';
+
+/** From this window width landing and gameplay lay out in two columns (style.css). */
+const WIDE_LANDING = 1100;
+/** Desktop gameplay layout metrics (must match style.css). */
+const CONSOLE_WIDTH = 368;
+const CONSOLE_GAP = 28;
+const MOUNTAIN_GAP = 24;
+const STAGE_PAD_X = 48;
+/** Reserve room for at least the 112px mountain gauge beside the wide game screen. */
+const MOUNTAIN_MIN_RESERVE = 136;
+/** Room below the wide game screen for the keycap controls hint and padding. */
+const GAME_CHROME_H = 56;
+
+export function createLayout(
+  stage: HTMLElement,
+  canvas: HTMLCanvasElement,
+  gameArea: HTMLElement,
+  workspace: HTMLElement,
+  topbar: HTMLElement,
+) {
+  // On a wide window both landing and gameplay lay out in two columns. The
+  // canvas yields an integer scale step if it would otherwise crowd its
+  // companion card or the mountain beside it.
+  let landingWide = false;
+  let gameWide = false;
+  /** Last published `--content-left`, so the topbar is only restyled on change. */
+  let contentLeft = -1;
+  /** Last published `--slot-right`, for the same reason. */
+  let slotRight = -1;
+  const { ctx, resize } = createDisplay(canvas, stage, () => {
+    if (!landingWide && !gameWide) return null;
+    // One rule for both wide screens, and the console's column always counted:
+    // landing has no console yet and a collapsed one leaves a handle in its
+    // place, so the canvas is this size throughout and never resizes.
+    return Math.min(
+      stage.clientWidth - STAGE_PAD_X - (CONSOLE_WIDTH + CONSOLE_GAP) - MOUNTAIN_MIN_RESERVE,
+      stage.clientHeight - GAME_CHROME_H,
+    );
+  });
+  const backdrop = new BackdropCanvas(stage);
+  const heightBar = new HeightBar(stage, canvas, gameArea);
+  /**
+   * Keeps landing and gameplay layouts in step with the window and screen:
+   * integer canvas sizing, the desktop left console, anchored mountain gauge,
+   * and the pixel-grid backdrop (mountain on landing, quiet stars in game).
+   * Run every frame; it measures, and only resizes or repaints on change.
+   */
+  const layoutStage = (overlay: Overlay): boolean => {
+    const wideLand = overlay.landing && stage.clientWidth >= WIDE_LANDING;
+    const widePlay = overlay.inGame && !overlay.isTouchMode && stage.clientWidth >= WIDE_LANDING;
+    overlay.setWideGame(widePlay || wideLand);
+
+    stage.classList.toggle('in-game', overlay.inGame);
+    stage.classList.toggle('wide-game', widePlay);
+    stage.classList.toggle('wide-landing', wideLand);
+
+    if (wideLand !== landingWide || widePlay !== gameWide) {
+      landingWide = wideLand;
+      gameWide = widePlay;
+      resize();
+    }
+
+    const origin = stage.getBoundingClientRect();
+    const box = (rect: DOMRect): Box => ({
+      left: rect.left - origin.left,
+      top: rect.top - origin.top,
+      width: rect.width,
+      height: rect.height,
+    });
+    const screenBox = box(canvas.getBoundingClientRect());
+
+    // The topbar's name starts where the screen's leading box starts: the card
+    // on landing, the console or the canvas in a game. Measured rather than
+    // written as a rule, because most of those are centred and their edge
+    // depends on the race's width and the console's presence.
+    const lead = overlay.cards.card ?? overlay.consoleBox;
+    const leadLeft = Math.round(
+      lead ? lead.getBoundingClientRect().left : screenBox.left + origin.left,
+    );
+    if (leadLeft !== contentLeft) {
+      contentLeft = leadLeft;
+      topbar.style.setProperty('--content-left', `${leadLeft}px`);
+    }
+
+    if (widePlay || wideLand) {
+      stage.style.setProperty('--game-size', canvas.style.width);
+      const mountainRoom = Math.max(
+        0,
+        stage.clientWidth -
+          STAGE_PAD_X -
+          (CONSOLE_WIDTH + CONSOLE_GAP) -
+          screenBox.width -
+          MOUNTAIN_GAP,
+      );
+      heightBar.setAnchored(true, mountainRoom);
+    } else {
+      heightBar.setAnchored(false);
+    }
+
+    if (wideLand) {
+      // The card fills the column held open for the console, right edge to right
+      // edge, so it covers none of the race and the two swap without the race or
+      // the gauge moving. Published as a distance from the stage's right edge,
+      // which is what the overlay's padding needs.
+      const slotEdge = workspace.getBoundingClientRect().left - origin.left + CONSOLE_WIDTH;
+      const fromRight = Math.round(origin.width - slotEdge);
+      if (fromRight !== slotRight) {
+        slotRight = fromRight;
+        stage.style.setProperty('--slot-right', `${fromRight}px`);
+      }
+    }
+
+    if (wideLand && overlay.cards.card) {
+      backdrop.show({
+        width: origin.width,
+        height: origin.height,
+        scale: screenBox.width / SCREEN_W,
+        race: screenBox,
+        card: box(overlay.cards.card.getBoundingClientRect()),
+      });
+    } else if (overlay.inGame) {
+      backdrop.showSky({
+        width: origin.width,
+        height: origin.height,
+        scale: Math.max(1, screenBox.width / SCREEN_W),
+        originX: screenBox.left,
+        originY: screenBox.top,
+      });
+    } else {
+      backdrop.show(null);
+    }
+    return landingWide;
+  };
+
+  return { ctx, heightBar, layoutStage };
+}

@@ -21,3 +21,11 @@ export function button(
   node.addEventListener('click', onClick);
   return node;
 }
+
+/** Pointer clicks release gameplay keys. Keyboard activation keeps focus. */
+export function releaseOnClick(...buttons: HTMLButtonElement[]): void {
+  for (const button of buttons)
+    button.addEventListener('click', (e) => {
+      if (e.detail > 0) button.blur();
+    });
+}

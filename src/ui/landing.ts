@@ -1,0 +1,467 @@
+import type { OverlayCallbacks, ScreenName } from './overlay.ts';
+import type { ConnectionError } from '../net/connection.ts';
+import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
+import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
+import { button, el } from './dom.ts';
+import {
+  IDLE_CLIMBER_SPRITE,
+  KEY_SPRITE,
+  SUMMIT_FLAG_SPRITE,
+  climberGroupIcon,
+  pixelText,
+  spriteIcon,
+  uiIcon,
+} from './icons.ts';
+import type { Preferences } from './settings.ts';
+import { SettingsControls } from './settings-menu.ts';
+import type { SettingsPreviewBank } from './settings-preview.ts';
+
+const GITHUB_URL = 'https://github.com/rugudev/celeste-classic-online';
+/** Placeholder until the write-up is published; swap in the blog post URL here. */
+const HOW_IT_WORKS_URL = 'https://github.com/rugudev/celeste-classic-online#readme';
+/** You in red, then the first two colours a room hands out. */
+const TOGETHER_COLOURS = [8, 10, 13] as const;
+
+/**
+ * A share link that has been opened: the room, and who sent it.
+ *
+ * The name is what turns a five-character code into an invitation. It costs
+ * nothing - no server knows it, it rides along in the link the host copied -
+ * and without it an arriving friend is shown a code and a form.
+ */
+export interface Invite {
+  code: string;
+  /** The host's name, or '' if the link did not carry one. */
+  from: string;
+}
+
+export class Landing {
+  readonly panel = el('div', 'overlay');
+  private readonly titleView = el('div', 'screen');
+  private readonly titleChoose = el('div', 'title-body');
+  private readonly titleTogether = el('div', 'title-body hidden');
+  private readonly landingSettingsView = el('div', 'screen settings hidden');
+  readonly landingSettings: SettingsControls;
+  private landingSettingsOpen = false;
+  private settingsReturnFocus: HTMLElement | null = null;
+  private readonly titleTools = el('div', 'card-tools');
+  private readonly backButton = button('tool-btn tool-back hidden', undefined, () =>
+    this.setTitleStep('choose'),
+  );
+  private readonly inviteView = el('div', 'screen');
+  private readonly connectingView = el('div', 'screen');
+  private readonly errorView = el('div', 'screen');
+  private readonly views: Readonly<Partial<Record<ScreenName, HTMLElement>>> = {
+    title: this.titleView,
+    invite: this.inviteView,
+    connecting: this.connectingView,
+    error: this.errorView,
+  };
+
+  private readonly nameInput = el('input', 'field');
+  private readonly codeInput = el('input', 'field code');
+  private readonly joinHint = el('p', 'hint');
+
+  /**
+   * Who you are, as one widget rather than a field that appears for
+   * multiplayer and vanishes for solo. There is only ever one of it: it is
+   * moved into whichever screen is showing.
+   */
+  private readonly identityRow = el('label', 'row');
+  private readonly titleIdentity = el('div', 'slot');
+  private readonly inviteIdentity = el('div', 'slot');
+
+  private readonly inviteHeading = el('h1', 'invited');
+  private readonly inviteRoom = el('p', 'hint');
+  private readonly connectingText = el('p', 'big');
+  private readonly errorHeading = el('h2', 'modal-heading');
+  private readonly errorText = el('p', 'big');
+  private readonly errorActions = el('div', 'row actions');
+  private readonly retryButton = button('primary modal-cta', 'TRY AGAIN', () => this.retry());
+  private screen: ScreenName = 'title';
+  get current(): ScreenName {
+    return this.screen;
+  }
+
+  /** Which half of the title card is on show: mode choice or multiplayer lobby. */
+  private titleStep: 'choose' | 'together' = 'choose';
+  /** The room the error screen's "try again" would rejoin, if any. */
+  private retryCode: string | null = null;
+
+  constructor(
+    private readonly callbacks: OverlayCallbacks,
+    private readonly sprites: Uint8Array,
+    private readonly cardMuteButton: HTMLButtonElement,
+    previews?: SettingsPreviewBank,
+  ) {
+    this.landingSettings = new SettingsControls(
+      (patch) => this.callbacks.onPreferencesChange(patch),
+      { ...(previews ? { previews } : {}) },
+    );
+
+    this.buildTitle();
+    this.buildLandingSettings();
+    this.buildInvite();
+    this.buildConnecting();
+    this.buildError();
+    this.panel.append(
+      this.titleView,
+      this.inviteView,
+      this.landingSettingsView,
+      this.connectingView,
+      this.errorView,
+    );
+  }
+
+  /**
+   * Two-step title card: pick solo or multiplayer up front, then host or join
+   * a room on the second view without leaving the card. Source, write-up and
+   * settings sit as pixel-icon buttons at the foot of the card, with the back
+   * arrow opposite them on the bottom left (Back B) when in Climb Together.
+   */
+  private buildTitle(): void {
+    const heading = el('h1', 'headline');
+    heading.append(el('span', 'sr-only', 'race to the summit'), pixelText('race to the summit', 3));
+    const sub = el(
+      'p',
+      'lede',
+      'Climb Celeste Classic with friends, live, in your browser. No account, no install.',
+    );
+
+    const modeButton = (
+      icon: SVGSVGElement,
+      label: string,
+      onClick: () => void,
+    ): HTMLButtonElement => {
+      const btn = button('mode-choice', undefined, onClick);
+      const slot = el('span', 'mode-slot');
+      slot.append(icon);
+      btn.append(slot, el('span', '', label));
+      return btn;
+    };
+
+    const soloChoice = modeButton(
+      spriteIcon(this.sprites, IDLE_CLIMBER_SPRITE, 3),
+      'CLIMB SOLO',
+      () => this.callbacks.onSolo(),
+    );
+    const togetherChoice = modeButton(
+      climberGroupIcon(this.sprites, TOGETHER_COLOURS, 3),
+      'CLIMB TOGETHER',
+      () => this.setTitleStep('together'),
+    );
+    this.titleChoose.append(sub, soloChoice, togetherChoice);
+
+    this.buildIdentity();
+
+    const togetherHead = el('div', 'together-head');
+    const togetherBadge = el('span', 'together-badge');
+    togetherBadge.append(climberGroupIcon(this.sprites, TOGETHER_COLOURS, 3));
+    togetherHead.append(togetherBadge, el('span', 'together-title', 'CLIMB TOGETHER'));
+
+    const hostButton = button('primary icon-btn', undefined, () =>
+      this.callbacks.onHost(this.name),
+    );
+    hostButton.append(
+      spriteIcon(this.sprites, SUMMIT_FLAG_SPRITE, 3),
+      el('span', '', 'HOST A ROOM'),
+    );
+
+    this.codeInput.type = 'text';
+    this.codeInput.maxLength = CODE_LENGTH;
+    this.codeInput.placeholder = 'ROOM CODE';
+    this.codeInput.setAttribute('aria-label', 'Room code');
+    this.codeInput.autocomplete = 'off';
+    this.codeInput.addEventListener('input', () => {
+      this.codeInput.value = this.codeInput.value.toUpperCase();
+      this.joinHint.textContent = '';
+    });
+    this.codeInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') this.tryJoin();
+    });
+    const joinButton = button('icon-btn', undefined, () => this.tryJoin());
+    joinButton.append(spriteIcon(this.sprites, KEY_SPRITE, 3), el('span', '', 'JOIN'));
+
+    const joinRow = el('div', 'row join');
+    joinRow.append(this.codeInput, joinButton);
+
+    this.titleTogether.append(togetherHead, this.titleIdentity, hostButton, joinRow, this.joinHint);
+
+    this.backButton.setAttribute('aria-label', 'Back');
+    this.backButton.title = 'Back';
+    this.backButton.append(uiIcon('back'));
+
+    const toolLink = (href: string, label: string, icon: SVGSVGElement): HTMLAnchorElement => {
+      const link = el('a', 'tool-btn');
+      link.href = href;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.setAttribute('aria-label', label);
+      link.title = label;
+      link.append(icon);
+      return link;
+    };
+
+    const cardSettings = button('tool-btn', undefined, () => this.callbacks.onOpenSettings());
+    cardSettings.setAttribute('aria-label', 'Settings');
+    cardSettings.title = 'Settings (Esc)';
+    cardSettings.append(uiIcon('gear'));
+
+    this.titleTools.append(
+      this.backButton,
+      toolLink(GITHUB_URL, 'Source code on GitHub', uiIcon('branch')),
+      toolLink(HOW_IT_WORKS_URL, 'How it works', uiIcon('question')),
+      this.cardMuteButton,
+      cardSettings,
+    );
+
+    this.titleView.classList.add('lobby');
+    this.titleView.append(heading, this.titleChoose, this.titleTogether, this.titleTools);
+  }
+
+  setTitleStep(step: 'choose' | 'together'): void {
+    this.titleStep = step;
+    const together = step === 'together';
+    this.titleChoose.classList.toggle('hidden', together);
+    this.titleTogether.classList.toggle('hidden', !together);
+    this.backButton.classList.toggle('hidden', !together);
+    this.titleTools.classList.toggle('compact', together);
+    if (!together) this.joinHint.textContent = '';
+  }
+
+  private buildLandingSettings(): void {
+    const heading = el('h2', 'headline');
+    heading.append(el('span', 'sr-only', 'settings'), pixelText('settings', 3));
+    const back = button('tool-btn tool-back', undefined, () => this.closeLandingSettings());
+    back.setAttribute('aria-label', 'Back');
+    back.title = 'Back (Esc)';
+    back.append(uiIcon('back'));
+    const tools = el('div', 'card-tools compact');
+    tools.append(back);
+    this.landingSettingsView.setAttribute('aria-label', 'Settings');
+    this.landingSettingsView.append(heading, this.landingSettings.root, tools);
+  }
+
+  /** Replace the landing card's contents, preserving the screen and any form input. */
+  openLandingSettings(prefs: Readonly<Preferences>): void {
+    if (!this.landing || this.landingSettingsOpen) return;
+    const active = document.activeElement;
+    this.settingsReturnFocus = active instanceof HTMLElement ? active : null;
+    this.landingSettings.sync(prefs);
+    this.landingSettingsOpen = true;
+    this.views[this.screen]?.classList.add('hidden');
+    this.landingSettingsView.classList.remove('hidden');
+    this.callbacks.onLayoutChange?.();
+    this.landingSettings.focusFirst();
+  }
+
+  closeLandingSettings(restoreFocus = true): void {
+    if (!this.landingSettingsOpen) return;
+    this.landingSettings.hidePreview();
+    this.landingSettingsOpen = false;
+    this.landingSettingsView.classList.add('hidden');
+    this.views[this.screen]?.classList.remove('hidden');
+    const back = this.settingsReturnFocus;
+    this.settingsReturnFocus = null;
+    this.callbacks.onLayoutChange?.();
+    if (restoreFocus && back?.isConnected) back.focus();
+  }
+
+  get isLandingSettingsOpen(): boolean {
+    return this.landingSettingsOpen;
+  }
+
+  /** The nickname field, shared between the title and invite screens. */
+  private buildIdentity(): void {
+    this.nameInput.type = 'text';
+    this.nameInput.maxLength = MAX_NAME_LENGTH;
+    this.nameInput.placeholder = 'your name';
+    this.nameInput.setAttribute('aria-label', 'your name');
+    this.nameInput.addEventListener('input', () => this.callbacks.onNameChange(this.name));
+    this.nameInput.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      // On an invitation there is only one thing Enter can mean. On the title
+      // a typed code says which of the two the player is after.
+      if (this.screen === 'invite' || this.codeInput.value.trim()) this.tryJoin();
+      else this.callbacks.onHost(this.name);
+    });
+    this.identityRow.append(el('span', 'label', 'name'), this.nameInput);
+  }
+
+  /**
+   * Arriving by link is its own screen, because it is its own intention.
+   *
+   * Someone who followed an invitation wants one thing, and showing them the
+   * whole menu - with "play solo" as its loudest element and the join button
+   * below a divider - puts everything except that one thing in their way.
+   */
+  private buildInvite(): void {
+    // Someone followed a link to a particular room: joining it is the primary
+    // action, with a secondary exit to the landing page if they'd rather climb
+    // solo or host their own room.
+    const joinBtn = button('primary icon-btn', undefined, () => this.tryJoin());
+    joinBtn.append(spriteIcon(this.sprites, KEY_SPRITE, 3), el('span', '', 'JOIN THE ROOM'));
+    const homeBtn = button('modal-action', 'MAIN MENU', () => this.callbacks.onLeave());
+    this.inviteView.classList.add('lobby');
+    this.inviteView.append(
+      this.inviteHeading,
+      this.inviteRoom,
+      this.inviteIdentity,
+      joinBtn,
+      homeBtn,
+    );
+  }
+
+  /**
+   * Opens a share link as an invitation rather than as a prefilled form. Only
+   * from the title or another invite: a link arriving mid-climb (a pasted hash,
+   * a back button) must not throw anyone out of the room they are in.
+   */
+  setInvite(invite: Invite): boolean {
+    const code = normaliseRoomCode(invite.code);
+    if (!code) return false;
+
+    const from = sanitiseName(invite.from);
+    this.codeInput.value = code;
+    this.inviteHeading.textContent = from
+      ? `${from} invited you to climb`
+      : 'you have been invited to climb';
+    this.inviteRoom.textContent = `ROOM ${code}`;
+    return true;
+  }
+
+  private buildConnecting(): void {
+    const heading = el('h2', 'modal-heading');
+    heading.append(el('span', 'sr-only', 'connecting'), pixelText('connecting', 3));
+    this.connectingView.append(
+      heading,
+      this.connectingText,
+      button('modal-action', 'CANCEL', () => this.callbacks.onLeave()),
+    );
+  }
+
+  /**
+   * Every exit from here is a way forward. The old screen offered only "back",
+   * which dropped the code and left retyping it as the sole way to try again.
+   */
+  private buildError(): void {
+    this.setErrorHeading('disconnected');
+    this.errorActions.append(
+      button('modal-action', 'PLAY SOLO', () => this.callbacks.onSolo()),
+      button('modal-action', 'BACK', () => this.callbacks.onLeave()),
+    );
+    this.errorView.append(this.errorHeading, this.errorText, this.retryButton, this.errorActions);
+  }
+
+  private setErrorHeading(title: string): void {
+    this.errorHeading.replaceChildren(el('span', 'sr-only', title), pixelText(title, 3));
+  }
+
+  private retry(): void {
+    const code = this.retryCode;
+    if (!code) return;
+    this.callbacks.onJoin(code, this.name);
+  }
+
+  /** Ends the session with a reason, a heading that fits it, and a way on. */
+  showError(detail: ConnectionError): void {
+    const code = detail.retryCode ? normaliseRoomCode(detail.retryCode) : null;
+    this.retryCode = code;
+    this.setErrorHeading(detail.title);
+    this.errorText.textContent = detail.message;
+    this.retryButton.textContent = code ? `TRY ${code} AGAIN` : 'TRY AGAIN';
+    this.retryButton.classList.toggle('hidden', code === null);
+    // Keep the code to hand, so leaving this screen lands on a filled-in join.
+    if (code) this.codeInput.value = code;
+  }
+
+  private tryJoin(): void {
+    const code = normaliseRoomCode(this.codeInput.value);
+    if (!code) {
+      // Say what is wrong rather than silently doing nothing. The alphabet
+      // omits I, O, 0 and 1 precisely so they cannot be misread.
+      this.joinHint.textContent = `Room codes are ${CODE_LENGTH} letters or digits, with no I, O, 0 or 1.`;
+      return;
+    }
+    this.joinHint.textContent = '';
+    this.callbacks.onJoin(code, this.name);
+  }
+
+  // -- state ---------------------------------------------------------------
+
+  get name(): string {
+    return this.nameInput.value.trim();
+  }
+
+  setName(name: string): void {
+    this.nameInput.value = name;
+  }
+
+  show(screen: ScreenName, detail: string) {
+    this.closeLandingSettings(false);
+    const prev = this.screen;
+    this.screen = screen;
+    const inGame = !this.views[screen];
+
+    this.panel.classList.toggle('hidden', inGame);
+    // The landing screens let the room behind them show through.
+    this.panel.classList.toggle('landing', screen === 'title' || screen === 'invite');
+    for (const [name, view] of Object.entries(this.views)) {
+      view.classList.toggle('hidden', name !== screen);
+    }
+    // One nickname field, moved to whichever screen is asking for it.
+    if (screen === 'title') {
+      this.titleIdentity.append(this.identityRow);
+      this.joinHint.textContent = '';
+      // Cancelling or backing out of an error lands back on the multiplayer
+      // form so a prefilled room code is still right there; everything else
+      // starts at the mode choice.
+      this.setTitleStep(
+        (prev === 'connecting' || prev === 'error') && this.titleStep === 'together'
+          ? 'together'
+          : 'choose',
+      );
+    } else if (screen === 'invite') {
+      this.inviteIdentity.append(this.identityRow);
+    }
+
+    if (screen === 'connecting') this.connectingText.textContent = detail || 'connecting...';
+  }
+
+  /** Whether a landing screen (title or invite) is up. */
+  get landing(): boolean {
+    return this.screen === 'title' || this.screen === 'invite';
+  }
+
+  /** The card on show, to lay the page out around, or null in a game. */
+  get card(): HTMLElement | null {
+    if (this.landingSettingsOpen) return this.landingSettingsView;
+    return this.views[this.screen] ?? null;
+  }
+}
+/** Reads one parameter from a `#key=value&...` URL hash. */
+function hashParam(hash: string, key: string): string | null {
+  const match = new RegExp(`[#&]${key}=([^&]+)`, 'i').exec(hash);
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+}
+
+/** Reads a whole `#room=CODE&from=NAME` share link, if there is one. */
+export function inviteFromHash(hash: string = location.hash): Invite | null {
+  const code = roomCodeFromHash(hash);
+  if (!code) return null;
+  // Untrusted: it comes from a URL anyone can edit, so it is cleaned up the
+  // same way a name off the wire is before being shown.
+  const from = hashParam(hash, 'from');
+  return { code, from: from ? sanitiseName(from) : '' };
+}
+
+/** Reads a `#room=CODE` share link, if there is one. */
+export function roomCodeFromHash(hash: string = location.hash): string | null {
+  const raw = hashParam(hash, 'room');
+  return raw ? normaliseRoomCode(raw) : null;
+}

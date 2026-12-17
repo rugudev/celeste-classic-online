@@ -9,7 +9,7 @@ import {
   versionMismatchReason,
 } from '../src/net/protocol.ts';
 import { makeRoomCode, normaliseRoomCode } from '../src/net/transport.ts';
-import { inviteFromHash, roomCodeFromHash } from '../src/ui/overlay.ts';
+import { inviteFromHash, roomCodeFromHash } from '../src/ui/landing.ts';
 
 describe('isProtocolMessage', () => {
   it('accepts every valid message variant', () => {
