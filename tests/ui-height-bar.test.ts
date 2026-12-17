@@ -1,3 +1,4 @@
+import { playerRank, type Climber } from '../src/ui/climbers.ts';
 import { describe, expect, it } from 'vitest';
 import { SUMMIT_LEVEL, TITLE_LEVEL } from '../src/game/constants.ts';
 import {
@@ -6,7 +7,6 @@ import {
   layoutClimbers,
   peakHalfWidth,
   peakTrailX,
-  type Climber,
 } from '../src/ui/height-bar.ts';
 
 function climber(id: string, level: number, isSelf = false): Climber {
@@ -83,24 +83,15 @@ describe('chooseGauge', () => {
     expect(chooseGauge(150)).toEqual({ kind: 'peak', width: 112, showNames: false });
   });
 
-  it('falls back to the line when the mountain will not fit', () => {
-    expect(chooseGauge(60)).toEqual({ kind: 'line', width: 24, showNames: false });
-  });
-
-  it('keeps the line until even a climber standing on it would not fit', () => {
-    expect(chooseGauge(48)?.kind).toBe('line');
-    expect(chooseGauge(44)).toBeNull();
-  });
-
-  it('draws nothing rather than drawing over the game', () => {
-    expect(chooseGauge(20)).toBeNull();
-    expect(chooseGauge(0)).toBeNull();
+  it('uses the trail below the smallest mountain plus its edge clearance', () => {
+    for (const margin of [0, 48, 84, 123]) expect(chooseGauge(margin)).toEqual({ kind: 'trail' });
+    expect(chooseGauge(124)).toEqual({ kind: 'peak', width: 112, showNames: false });
   });
 
   it('never asks for more room than it was given', () => {
     for (let margin = 0; margin <= 500; margin += 1) {
       const spec = chooseGauge(margin);
-      if (spec) expect(spec.width).toBeLessThanOrEqual(margin);
+      if (spec.kind === 'peak') expect(spec.width).toBeLessThanOrEqual(margin);
     }
   });
 });
@@ -150,5 +141,30 @@ describe('layoutClimbers', () => {
   it('has nothing to write when a climber is nameless', () => {
     const marks = layoutClimbers([{ ...climber('x', 4), label: '' }], TALL, straight);
     expect(marks[0].showName).toBe(false);
+  });
+});
+
+describe('crowded mountains', () => {
+  it('keeps you visible, limits each room independently, and ranks everyone including hidden peers', () => {
+    const list = [
+      ...Array.from({ length: 11 }, (_, i) => climber('p' + i, 15)),
+      ...Array.from({ length: 6 }, (_, i) => climber('q' + i, 30)),
+      climber('you', 15, true),
+    ];
+    const marks = layoutClimbers(list, 360, () => 56);
+    expect(marks).toHaveLength(6);
+    expect(marks[0].isSelf).toBe(true);
+    expect(marks.filter((m) => m.extra).map((m) => m.extra)).toEqual([9, 3]);
+    expect(playerRank(list)).toBe('7th / 18 players');
+  });
+  it('reserves space for the rank and omits it in solo mode', () => {
+    const you = climber('you', 10, true);
+    expect(playerRank([you])).toBe('');
+    const list = [you, climber('near', 11), climber('far', 15)];
+    expect(
+      layoutClimbers(list, 480, () => 56)
+        .filter((m) => m.showName)
+        .map((m) => m.id),
+    ).toEqual(['you', 'far']);
   });
 });

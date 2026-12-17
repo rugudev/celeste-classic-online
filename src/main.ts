@@ -105,7 +105,14 @@ async function boot(): Promise<void> {
       ? preferRoutes(searchedRoutes, recordedRoutes)
       : preferRoutes(recordedRoutes, searchedRoutes);
   const gfx = new Gfx(assets);
-  const { ctx, heightBar, layoutStage } = createLayout(stage, canvas, gameArea, workspace, topbar);
+  const { ctx, heightBar, layoutStage } = createLayout(
+    stage,
+    canvas,
+    gameArea,
+    workspace,
+    topbar,
+    assets.sprites,
+  );
   const input = new Input();
   input.attach(window);
 

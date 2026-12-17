@@ -145,10 +145,6 @@ body.touch-mode .field {
     gap: 4px;
   }
 
-  body.touch-mode .heightbar {
-    display: none;
-  }
-
   #touch {
     position: fixed;
     top: 40px;

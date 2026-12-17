@@ -22,6 +22,7 @@ export function createLayout(
   gameArea: HTMLElement,
   workspace: HTMLElement,
   topbar: HTMLElement,
+  sprites: Uint8Array,
 ) {
   stage.style.setProperty('--console-width', `${CONSOLE_WIDTH}px`);
   stage.style.setProperty('--console-gap', `${CONSOLE_GAP}px`);
@@ -47,7 +48,7 @@ export function createLayout(
     );
   });
   const backdrop = new BackdropCanvas(stage);
-  const heightBar = new HeightBar(stage, canvas, gameArea);
+  const heightBar = new HeightBar(stage, gameArea, topbar, sprites);
   /**
    * Keeps landing and gameplay layouts in step with the window and screen:
    * integer canvas sizing, the desktop left console, anchored mountain gauge,
@@ -90,15 +91,12 @@ export function createLayout(
       topbar.style.setProperty('--content-left', `${leadLeft}px`);
     }
 
-    if (wide) {
-      stage.style.setProperty('--game-size', canvas.style.width);
-      const mountainRoom = Math.max(
-        0,
-        stage.clientWidth - SIDE_SPACE - screenBox.width - MOUNTAIN_GAP,
-      );
-      heightBar.setAnchored(true, mountainRoom);
-    } else {
-      heightBar.setAnchored(false);
+    if (wide) stage.style.setProperty('--game-size', canvas.style.width);
+    if (overlay.inGame || wideLand) {
+      const margin = wide
+        ? stage.clientWidth - SIDE_SPACE - screenBox.width - MOUNTAIN_GAP
+        : (stage.clientWidth - screenBox.width) / 2;
+      heightBar.layout(wide, margin, screenBox.width, overlay.inGame && overlay.isTouchMode);
     }
 
     if (wideLand) {

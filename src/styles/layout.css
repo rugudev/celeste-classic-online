@@ -228,7 +228,13 @@ button.topbar-icon:focus-visible {
   flex: none;
 }
 
+/* The workspace is centered, so include the label gutter in its width. */
+.hb-anchored.hb-names {
+  padding-right: 60px;
+}
+
 .heightbar.hb-anchored .hb-label {
+  text-align: left;
   right: auto;
   left: 100%;
   margin-right: 0;
@@ -251,23 +257,111 @@ button.topbar-icon:focus-visible {
 .hb-mountain {
   position: absolute;
   inset: 0;
-  /* The mountain is drawn at half size, so keep its pixels square and hard. */
+  width: 100%;
+  height: 100%;
   image-rendering: pixelated;
 }
 
-.hb-line {
+.hb-trail {
+  top: var(--trail-top);
+  right: 50%;
+  transform: translate(50%, -50%);
+  width: min(var(--trail-width), 100%);
+  height: 70px;
+}
+
+.hb-caption {
+  align-self: flex-start;
+  padding-left: 2%;
+  font-size: 12px;
+  font-weight: bold;
+  white-space: pre;
+  color: var(--fg);
+  text-transform: none;
+}
+
+.hb-rank {
+  margin-left: 2ch;
+}
+
+.hb-trail canvas {
+  top: auto;
+  height: 54px;
+}
+
+/* Share the header when the screen fills the stage vertically. */
+#topbar:has(.hb-trail) {
+  padding-left: max(12px, env(safe-area-inset-left));
+  gap: 8px;
+}
+
+#topbar:has(.hb-trail) .wordmark {
+  display: none;
+}
+
+/* Keep the trail centered on the game. Reserve equal space on both sides
+   for Leave and the caption on the left, and the action buttons on the right. */
+#topbar .hb-trail {
+  --left-controls: 195px;
+  --right-controls: 125px;
+  --gutter: max(12px, env(safe-area-inset-left)) + var(--left-controls);
   position: absolute;
-  inset: 0;
+  left: 50%;
+  right: auto;
+  top: auto;
+  transform: translateX(-50%);
+  width: min(
+    var(--trail-width),
+    100% - 2 * max(var(--gutter), var(--right-controls) + max(16px, env(safe-area-inset-right)))
+  );
+  height: 30px;
 }
 
-.hb-rope,
-.hb-rung {
-  fill: #2b3147;
+#topbar .hb-caption {
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0 8px 0 0;
+  font-size: 10px;
+  line-height: 1;
+  text-align: right;
 }
 
-.hb-rope-lit,
-.hb-rung.lit {
-  fill: #c2c3c7;
+#topbar .hb-trail canvas {
+  height: 30px;
+}
+
+#topbar .hb-rank {
+  display: block;
+  margin: 3px 0 0;
+}
+
+@media (max-width: 659px) {
+  #topbar .hb-trail {
+    --left-controls: 130px;
+  }
+
+  #topbar .hb-rank {
+    display: none;
+  }
+}
+
+@media (max-width: 359px) {
+  #topbar:has(.hb-trail) .topbar-btn {
+    padding: 0 3px;
+    gap: 2px;
+    letter-spacing: normal;
+  }
+
+  #topbar:has(.hb-trail) .topbar-toggles {
+    gap: 3px;
+  }
+
+  #topbar .hb-trail {
+    --left-controls: 110px;
+    --right-controls: 108px;
+  }
 }
 
 .hb-best {
@@ -285,13 +379,60 @@ button.topbar-icon:focus-visible {
 .hb-label {
   position: absolute;
   right: 100%;
-  bottom: 0;
   margin-right: 4px;
   white-space: nowrap;
   text-shadow: 1px 1px 0 #000;
+  line-height: 12px;
+  bottom: 50%;
+  transform: translateY(50%);
+  text-align: right;
 }
 
-.hb-self .hb-label {
-  color: var(--fg);
-  font-variant-numeric: tabular-nums;
+.hb-climber:not(.hb-self) .hb-label {
+  max-width: 74px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hb-self {
+  z-index: 1;
+}
+
+.heightbar:not(.hb-trail) .hb-caption {
+  padding: 0;
+  font-size: 11px;
+  line-height: 13px;
+}
+
+.heightbar:not(.hb-trail) .hb-rank {
+  display: block;
+  margin: 0;
+  color: #c2c3c7;
+  font-size: 9px;
+  font-weight: 400;
+}
+
+/* With no name gutter the two lines sit below the mountain. */
+.heightbar:not(.hb-trail) > .hb-caption {
+  position: absolute;
+  top: calc(50% + var(--peak-half-height) + 14px);
+  width: 100%;
+  text-align: center;
+}
+
+.hb-extra {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  transform: translateY(-50%);
+  padding: 0 2px;
+  color: #1d2b53;
+  background: var(--fg);
+  font: bold 9px/11px monospace;
+  white-space: nowrap;
+}
+
+.hb-anchored .hb-extra {
+  left: auto;
+  right: 100%;
 }
