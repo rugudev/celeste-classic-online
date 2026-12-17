@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { MemoryNetwork, MemoryTransport } from '../src/net/memory.ts';
+import { MemoryNetwork, MemoryTransport } from './helpers/memory.ts';
 import { PROTOCOL_VERSION, type ProtocolMessage } from '../src/net/protocol.ts';
 import { ALL, makeRoomCode, type PeerId, type Transport } from '../src/net/transport.ts';
 

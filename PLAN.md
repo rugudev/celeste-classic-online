@@ -96,7 +96,6 @@ celeste-classic-online/
 │  │  └─ render.ts           # draw ghosts (tinted, name tags)
 │  ├─ net/
 │  │  ├─ transport.ts        # interface
-│  │  ├─ memory.ts           # In-process transport for tests
 │  │  ├─ trystero.ts         # Trystero impl (prod)
 │  │  ├─ protocol.ts         # message types, versioning
 │  │  └─ clock.ts            # ping/pong offset estimation
@@ -106,6 +105,7 @@ celeste-classic-online/
 │  │  └─ client.ts           # client state machine
 │  └─ ui/                    # DOM overlay: title, lobby, results, settings
 └─ tests/
+   └─ helpers/               # In-process transport and simulated ghost replay
 ```
 
 ---

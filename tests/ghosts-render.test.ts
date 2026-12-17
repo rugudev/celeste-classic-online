@@ -24,8 +24,6 @@ import {
   drawGhosts,
   ghostColour,
   GHOST_COLOURS,
-  GHOST_OPACITIES,
-  ghostOpacityStencil,
   DASH_FRAMES,
   onCrescent,
   resetGhostHair,
@@ -408,15 +406,15 @@ describe('hints for what your world is hiding', () => {
     expect(at(43, 43)).toBe(12);
   });
 
-  it("thins a rim with the viewer's own ghost opacity", () => {
+  it('thins a rim with the ghost stencil', () => {
     drawGhosts(gfx, [], 0, { showName: false, hidden: () => [volume] });
     const plain = count(40, 40, 48, 48);
-    for (const opacity of [75, 50, 25] as const) {
+    for (const dither of [DITHER_THREE_QUARTERS, DITHER_HALF, DITHER_QUARTER]) {
       gfx.cls(0);
       drawGhosts(gfx, [], 0, {
         showName: false,
         hidden: () => [volume],
-        dither: ghostOpacityStencil(opacity),
+        dither,
       });
       expect(count(40, 40, 48, 48)).toBeLessThan(plain);
     }
@@ -430,11 +428,11 @@ describe('hints for what your world is hiding', () => {
     drawGhosts(gfx, [], 0, {
       showName: false,
       hidden: () => [object],
-      dither: ghostOpacityStencil(25),
+      dither: DITHER_QUARTER,
     });
     // Closer to the white room behind it than the half-mixed one is.
     expect(at(43, 43)).not.toBe(plain);
-    expect(hintAlpha(ghostOpacityStencil(25))).toBeLessThan(hintAlpha(0));
+    expect(hintAlpha(DITHER_QUARTER)).toBeLessThan(hintAlpha(0));
   });
 
   it('leaves the stencil and the blend clean for whatever draws next', () => {
@@ -805,11 +803,16 @@ describe('ghost display preferences', () => {
   };
 
   it('maps each opacity to a stencil that draws that share of the ghost', () => {
-    for (const opacity of GHOST_OPACITIES) {
+    for (const [opacity, dither] of [
+      [100, 0],
+      [75, DITHER_THREE_QUARTERS],
+      [50, DITHER_HALF],
+      [25, DITHER_QUARTER],
+    ] as const) {
       gfx.cls(0);
       const ghost = createGhost('a', '', 12);
       ghost.state = state();
-      drawGhost(gfx, ghost, { showName: false, dither: ghostOpacityStencil(opacity) });
+      drawGhost(gfx, ghost, { showName: false, dither });
       expect(countBody()).toBe((64 * opacity) / 100);
     }
   });

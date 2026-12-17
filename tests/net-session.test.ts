@@ -4,7 +4,7 @@ import { TICK_MS } from '../src/engine/loop.ts';
 import { CART_TYPES } from '../src/game/objects/index.ts';
 import { World } from '../src/game/world.ts';
 import { INTERP_DELAY_MS } from '../src/ghosts/interp.ts';
-import { connectedPair, MemoryNetwork, MemoryTransport } from '../src/net/memory.ts';
+import { connectedPair, MemoryNetwork, MemoryTransport } from './helpers/memory.ts';
 import { PLATFORM_CYCLE } from '../src/game/objects/platform.ts';
 import { PROTOCOL_VERSION } from '../src/net/protocol.ts';
 import { MAX_PLAYERS, PeerTimeline, Session, type ChatEvent } from '../src/net/session.ts';
@@ -18,10 +18,6 @@ function makeWorld(seed = 1): World {
   world.beginGame();
   return world;
 }
-
-const settle = async (): Promise<void> => {
-  for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
-};
 
 describe('Session', () => {
   const cleanups: (() => Promise<void> | void)[] = [];
@@ -86,7 +82,6 @@ describe('Session', () => {
       });
       track(alone, aloneT);
       alone.start();
-      await settle();
 
       // Better no platforms shared than platforms placed by guesswork.
       expect(alone.platformPhase()).toBeNull();
@@ -122,11 +117,9 @@ describe('Session', () => {
 
       await joinT.join('room');
       joiner.start();
-      await settle();
 
       host.sample(hostTime);
       joiner.sample(hostTime + skew);
-      await settle();
 
       hostTime = 1000 + 40 * TICK_MS;
       expect(host.platformPhase()).toBe(40);
@@ -424,7 +417,6 @@ describe('Session', () => {
 
     host.start();
     joiner.start();
-    await settle();
 
     // Nothing has been heard from the joiner yet, and we never report our own.
     const before = host.roster();
@@ -439,7 +431,6 @@ describe('Session', () => {
       joiner.tick(joinWorld, frame);
       clock += TICK_MS;
     }
-    await settle();
 
     const after = host.roster();
     expect(after.find((p) => p.isSelf)?.level).toBeNull();
@@ -545,13 +536,11 @@ describe('Session', () => {
     joiner.onJoined(() => joins++);
     host.start();
     joiner.start();
-    await settle();
 
     expect(joins).toBe(1);
 
     // A later roster broadcast is not a second arrival.
     host.setIdentity('host2', 1);
-    await settle();
 
     expect(joins).toBe(1);
   });
@@ -571,7 +560,6 @@ describe('Session', () => {
 
       host.start();
       joiner.start();
-      await settle();
 
       // Host heard maya join; maya does not get spammed with existing members on welcome.
       expect(hostLog).toEqual([
@@ -580,7 +568,6 @@ describe('Session', () => {
       expect(joinLog).toEqual([]);
 
       expect(joiner.sendChat('  glhf!\nready?  ')).toBe(true);
-      await settle();
 
       expect(joinLog[0]).toMatchObject({
         kind: 'chat',
@@ -620,17 +607,14 @@ describe('Session', () => {
 
       host.start();
       guest.start();
-      await settle();
 
       // Rogue never sent hello, so its chat must be ignored.
       rogueT.send(ALL, { t: 'chat', text: 'spoofed!' });
-      await settle();
       expect(hostLog.some((e) => e.text === 'spoofed!')).toBe(false);
 
       // Guest leaves cleanly -> one departure note.
       guest.stop();
       await guestT.leave();
-      await settle();
       const leftNotes = hostLog.filter((e) => e.kind === 'system' && e.text.includes('left'));
       expect(leftNotes).toHaveLength(1);
       expect(leftNotes[0].text).toBe('guest left the climb');
@@ -653,7 +637,6 @@ describe('Session', () => {
 
       host.start();
       joiner.start();
-      await settle();
 
       for (let i = 0; i < 5; i++) expect(host.sendChat(`msg ${i}`)).toBe(true);
       expect(host.sendChat('msg 5 (blocked)')).toBe(false);

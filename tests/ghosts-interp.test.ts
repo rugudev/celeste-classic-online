@@ -9,7 +9,7 @@ import {
   TRYSTERO_LINK,
   ReplaySender,
   type LinkConditions,
-} from '../src/ghosts/replay.ts';
+} from './helpers/replay.ts';
 import type { Snapshot } from '../src/ghosts/snapshot.ts';
 
 function snap(over: Partial<Snapshot> = {}): Snapshot {

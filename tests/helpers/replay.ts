@@ -9,10 +9,10 @@
  * look smooth in Phase 4.
  */
 
-import { TICK_MS } from '../engine/loop.ts';
-import { Rng } from '../engine/p8math.ts';
-import { INTERP_DELAY_MS, type SnapshotBuffer } from './interp.ts';
-import { isSendTick, SEND_HZ, type Snapshot } from './snapshot.ts';
+import { TICK_MS } from '../../src/engine/loop.ts';
+import { Rng } from '../../src/engine/p8math.ts';
+import { INTERP_DELAY_MS, type SnapshotBuffer } from '../../src/ghosts/interp.ts';
+import { isSendTick, SEND_HZ, type Snapshot } from '../../src/ghosts/snapshot.ts';
 
 export interface LinkConditions {
   /** One-way delay added to every packet. */

@@ -364,25 +364,6 @@ export function resetGhostHair(ghost: Ghost): void {
   }
 }
 
-/**
- * How much of a ghost a player can choose to see, as a percentage. Solid is
- * the default; the rest are for players who find other climbers distracting.
- */
-export const GHOST_OPACITIES = [100, 75, 50, 25] as const;
-export type GhostOpacity = (typeof GHOST_OPACITIES)[number];
-
-const OPACITY_STENCILS: Readonly<Record<GhostOpacity, number>> = {
-  100: 0,
-  75: DITHER_THREE_QUARTERS,
-  50: DITHER_HALF,
-  25: DITHER_QUARTER,
-};
-
-/** The dither stencil that draws a ghost at the given opacity. */
-export function ghostOpacityStencil(opacity: GhostOpacity): number {
-  return OPACITY_STENCILS[opacity];
-}
-
 export interface GhostDrawOptions {
   /** Defaults to 0, which is solid. Applied to the body, hair and smoke. */
   dither?: number;

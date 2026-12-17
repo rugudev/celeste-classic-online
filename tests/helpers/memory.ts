@@ -12,8 +12,8 @@ import {
   makeRoomCode,
   type PeerId,
   type Target,
-} from './transport.ts';
-import type { ProtocolMessage } from './protocol.ts';
+} from '../../src/net/transport.ts';
+import type { ProtocolMessage } from '../../src/net/protocol.ts';
 
 /** The shared bus every MemoryTransport in a test connects through. */
 export class MemoryNetwork {
