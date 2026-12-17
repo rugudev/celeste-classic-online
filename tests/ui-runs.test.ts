@@ -3,6 +3,7 @@ import {
   bestLevel,
   formatAltitude,
   loadRuns,
+  loadBestLevel,
   saveRun,
   MAX_RUNS,
   type RunRecord,
@@ -124,4 +125,19 @@ describe('saveRun', () => {
     store.broken = true;
     expect(() => saveRun(run())).not.toThrow();
   });
+});
+
+it('preserves an existing best even when the next save evicts it', () => {
+  store.setItem(
+    KEY,
+    JSON.stringify(
+      Array.from({ length: MAX_RUNS }, (_, i) => run({ startedAt: i, level: i === 0 ? 17 : 1 })),
+    ),
+  );
+  expect(loadBestLevel()).toBe(17);
+  saveRun(run({ level: 1 }));
+  expect(bestLevel(loadRuns())).toBe(1);
+  expect(loadBestLevel()).toBe(17);
+  saveRun(run({ completed: true }));
+  expect(loadBestLevel()).toBe(SUMMIT_LEVEL);
 });

@@ -6,6 +6,7 @@
  * important enough to stop the game starting.
  */
 
+import { readStored, writeStored } from './storage.ts';
 import { GHOST_COLOURS } from '../ghosts/render.ts';
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import { normaliseRoomCode } from '../net/transport.ts';
@@ -61,13 +62,12 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
   roomHints: true,
 };
 
-function read(): unknown {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw === null ? null : JSON.parse(raw);
-  } catch {
-    return null;
-  }
+export function isSilent({ muted, volume }: Pick<Preferences, 'muted' | 'volume'>): boolean {
+  return muted || volume === 0;
+}
+
+export function toggleSound(prefs: Readonly<Preferences>): Partial<Preferences> {
+  return prefs.volume === 0 ? { muted: false, volume: 1 } : { muted: !prefs.muted };
 }
 
 function bool(value: unknown, fallback: boolean): boolean {
@@ -75,7 +75,7 @@ function bool(value: unknown, fallback: boolean): boolean {
 }
 
 export function loadSettings(): Settings {
-  const stored = read();
+  const stored = readStored(KEY);
   const s = (typeof stored === 'object' && stored !== null ? stored : {}) as Partial<
     Record<keyof Settings, unknown>
   >;
@@ -100,11 +100,7 @@ export function loadSettings(): Settings {
 }
 
 export function saveSettings(settings: Settings): void {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(settings));
-  } catch {
-    // Not worth telling anyone about: they just get asked again next time.
-  }
+  writeStored(KEY, settings);
 }
 
 /**

@@ -16,7 +16,7 @@ import {
   type SettingPreviewSpec,
   type SettingsPreviewBank,
 } from './settings-preview.ts';
-import type { Preferences } from './settings.ts';
+import { type Preferences, isSilent, toggleSound, DEFAULT_PREFERENCES } from './settings.ts';
 
 /** Where the menu was opened from, which decides what it says about the game. */
 export type MenuContext = 'title' | 'solo' | 'room';
@@ -145,18 +145,12 @@ function paintPreviewView(
   blitPreviewFrame(view.offCanvas, spec.offFrames[frameIndex % spec.offFrames.length]);
 }
 
-function isSettingOn(prefs: Readonly<Preferences>, key: SettingPreviewKey): boolean {
-  switch (key) {
-    case 'players':
-      return prefs.showGhosts;
-    case 'names':
-      return prefs.showNames;
-    case 'dashes':
-      return prefs.dashEffects;
-    case 'hints':
-      return prefs.roomHints;
-  }
-}
+const PLAYER_SETTINGS = {
+  players: { key: 'showGhosts', label: 'other players' },
+  names: { key: 'showNames', label: 'name tags' },
+  dashes: { key: 'dashEffects', label: 'dash effects' },
+  hints: { key: 'roomHints', label: 'room hints' },
+} as const satisfies Record<SettingPreviewKey, { key: keyof Preferences; label: string }>;
 
 /**
  * Reusable preference controls, mounted either inside the live desktop side
@@ -169,22 +163,17 @@ export class SettingsControls {
   private readonly muteBtn: HTMLButtonElement;
   private readonly volume = el('input', 'slider');
   private readonly volumeValue = el('span', 'value');
-  private readonly ghosts: Segmented<boolean>;
-  private readonly names: Segmented<boolean>;
-  private readonly dashes: Segmented<boolean>;
-  private readonly hints: Segmented<boolean>;
-
+  private readonly controls = new Map<SettingPreviewKey, Segmented<boolean>>();
   private readonly previews: SettingsPreviewBank | null;
   private readonly infoButtons = new Map<SettingPreviewKey, HTMLButtonElement>();
   private readonly infoRows = new Map<SettingPreviewKey, HTMLElement>();
-  private lastPrefs: Readonly<Preferences> | null = null;
+  private lastPrefs: Readonly<Preferences> = DEFAULT_PREFERENCES;
 
   /** Floating hover/focus card mounted on document.body so overflow never clips it. */
   private popover: PreviewView | null = null;
   /** Inline drawer mounted below a row on touch screens (no hover). */
   private inlineDrawer: PreviewView | null = null;
   private activeKey: SettingPreviewKey | null = null;
-  private activeAnchor: HTMLButtonElement | null = null;
   private activeMode: 'float' | 'inline' | null = null;
   private animFrame = 0;
   private animTimer: ReturnType<typeof setInterval> | null = null;
@@ -208,48 +197,13 @@ export class SettingsControls {
       { value: false, text: 'hide' },
     ] as const;
 
-    this.muteBtn = button('mute-btn', undefined, () => {
-      const muted = this.lastPrefs?.muted ?? false;
-      const volume = this.lastPrefs?.volume ?? 1;
-      if (muted) {
-        onChange({ muted: false, ...(volume === 0 ? { volume: 1 } : {}) });
-      } else if (volume === 0) {
-        onChange({ volume: 1 });
-      } else {
-        onChange({ muted: true });
-      }
-    });
+    this.muteBtn = button('mute-btn', undefined, () => onChange(toggleSound(this.lastPrefs)));
     this.muteBtn.append(uiIcon('soundOn', 2));
     if (blurOnPointer) {
       this.muteBtn.addEventListener('click', (e) => {
         if (e.detail > 0) this.muteBtn.blur();
       });
     }
-
-    this.ghosts = new Segmented(
-      'other players',
-      showHide,
-      (v) => onChange({ showGhosts: v }),
-      blurOnPointer,
-    );
-    this.names = new Segmented(
-      'name tags',
-      showHide,
-      (v) => onChange({ showNames: v }),
-      blurOnPointer,
-    );
-    this.dashes = new Segmented(
-      'dash effects',
-      onOff,
-      (v) => onChange({ dashEffects: v }),
-      blurOnPointer,
-    );
-    this.hints = new Segmented(
-      'room hints',
-      showHide,
-      (v) => onChange({ roomHints: v }),
-      blurOnPointer,
-    );
 
     this.volume.type = 'range';
     this.volume.min = '0';
@@ -259,7 +213,7 @@ export class SettingsControls {
     this.volume.addEventListener('input', () => {
       const volume = Number(this.volume.value) / 100;
       this.volumeValue.textContent = `${this.volume.value}%`;
-      const unmute = this.lastPrefs?.muted === true && volume > 0;
+      const unmute = this.lastPrefs.muted && volume > 0;
       onChange({ volume, ...(unmute ? { muted: false } : {}) });
     });
     if (blurOnPointer) {
@@ -269,42 +223,40 @@ export class SettingsControls {
       this.volume.addEventListener('change', () => this.volume.blur());
     }
 
-    const row = (
-      label: string,
-      infoKey: SettingPreviewKey | null,
-      ...control: HTMLElement[]
-    ): HTMLElement => {
+    const row = (infoKey: SettingPreviewKey): HTMLElement => {
+      const { key, label: ariaLabel } = PLAYER_SETTINGS[infoKey];
+      const control = new Segmented(
+        ariaLabel,
+        infoKey === 'dashes' ? onOff : showHide,
+        (value) => onChange({ [key]: value }),
+        blurOnPointer,
+      );
+      this.controls.set(infoKey, control);
+      const label = infoKey;
       const wrap = el('div', 'settings-row-wrap');
       const node = el('div', 'row');
       const labelGroup = el('span', 'label-group');
       labelGroup.append(el('span', 'label', label));
 
-      if (infoKey && this.previews) {
+      if (this.previews) {
         const infoBtn = button('info-btn', undefined, () => {
-          if (this.isTouch()) {
-            if (this.activeMode === 'inline' && this.activeKey === infoKey) this.hidePreview();
-            else this.showInline(infoKey, infoBtn);
-          } else if (this.activeMode === 'float' && this.activeKey === infoKey) {
-            this.hidePreview();
-          } else {
-            this.showFloating(infoKey, infoBtn);
-          }
+          const mode = this.isTouch() ? 'inline' : 'float';
+          if (this.activeMode === mode && this.activeKey === infoKey) this.hidePreview();
+          else this.showPreview(infoKey, infoBtn, mode);
         });
         infoBtn.setAttribute('aria-label', `About ${label} setting`);
         infoBtn.append(uiIcon('info', 1));
 
-        infoBtn.addEventListener('mouseenter', () => {
-          if (!this.isTouch()) this.showFloating(infoKey, infoBtn);
-        });
-        infoBtn.addEventListener('mouseleave', () => {
+        const show = () => {
+          if (!this.isTouch()) this.showPreview(infoKey, infoBtn, 'float');
+        };
+        const hide = () => {
           if (this.activeMode === 'float' && this.activeKey === infoKey) this.hidePreview();
-        });
-        infoBtn.addEventListener('focus', () => {
-          if (!this.isTouch()) this.showFloating(infoKey, infoBtn);
-        });
-        infoBtn.addEventListener('blur', () => {
-          if (this.activeMode === 'float' && this.activeKey === infoKey) this.hidePreview();
-        });
+        };
+        infoBtn.addEventListener('mouseenter', show);
+        infoBtn.addEventListener('focus', show);
+        infoBtn.addEventListener('mouseleave', hide);
+        infoBtn.addEventListener('blur', hide);
         if (blurOnPointer) {
           infoBtn.addEventListener('click', (e) => {
             if (e.detail > 0) infoBtn.blur();
@@ -316,7 +268,7 @@ export class SettingsControls {
         labelGroup.append(infoBtn);
       }
 
-      node.append(labelGroup, ...control);
+      node.append(labelGroup, control.root);
       wrap.append(node);
       return wrap;
     };
@@ -328,10 +280,7 @@ export class SettingsControls {
       el('div', 'rule', 'sound'),
       soundRow,
       el('div', 'rule', 'other players'),
-      row('players', 'players', this.ghosts.root),
-      row('names', 'names', this.names.root),
-      row('dashes', 'dashes', this.dashes.root),
-      row('hints', 'hints', this.hints.root),
+      ...(Object.keys(PLAYER_SETTINGS) as SettingPreviewKey[]).map(row),
       this.playersHint,
     );
   }
@@ -381,50 +330,34 @@ export class SettingsControls {
     popoverEl.style.top = `${Math.round(top)}px`;
   }
 
-  private showFloating(key: SettingPreviewKey, anchor: HTMLButtonElement): void {
+  private showPreview(
+    key: SettingPreviewKey,
+    anchor: HTMLButtonElement,
+    mode: 'float' | 'inline',
+  ): void {
     if (!this.previews) return;
-    this.clearInline();
-    this.stopAnimation();
-
-    const pop = this.ensurePopover();
+    this.hidePreview();
+    const view =
+      mode === 'inline' ? buildPreviewView('settings-inline-preview') : this.ensurePopover();
     this.activeKey = key;
-    this.activeAnchor = anchor;
-    this.activeMode = 'float';
+    this.activeMode = mode;
     this.animFrame = 0;
-
     this.syncInfoButtonStates();
-    this.renderActivePreview(pop);
-    pop.root.classList.add('visible');
-    this.positionPopover(pop.root, anchor);
-    this.startAnimationIfNeeded(pop);
-  }
-
-  private showInline(key: SettingPreviewKey, anchor: HTMLButtonElement): void {
-    if (!this.previews) return;
-    this.popover?.root.classList.remove('visible');
-    this.clearInline();
-    this.stopAnimation();
-
-    const rowWrap = this.infoRows.get(key);
-    if (!rowWrap) return;
-
-    const drawer = buildPreviewView('settings-inline-preview');
-    this.inlineDrawer = drawer;
-    this.activeKey = key;
-    this.activeAnchor = anchor;
-    this.activeMode = 'inline';
-    this.animFrame = 0;
-
-    this.syncInfoButtonStates();
-    this.renderActivePreview(drawer);
-    rowWrap.append(drawer.root);
-    this.startAnimationIfNeeded(drawer);
+    this.renderActivePreview(view);
+    if (mode === 'inline') {
+      this.inlineDrawer = view;
+      this.infoRows.get(key)?.append(view.root);
+    } else {
+      view.root.classList.add('visible');
+      this.positionPopover(view.root, anchor);
+    }
+    this.startAnimationIfNeeded(view);
   }
 
   private renderActivePreview(view: PreviewView): void {
     if (!this.previews || !this.activeKey) return;
     const spec = this.previews.get(this.activeKey);
-    const on = this.lastPrefs ? isSettingOn(this.lastPrefs, this.activeKey) : true;
+    const on = this.lastPrefs[PLAYER_SETTINGS[this.activeKey].key];
     paintPreviewView(view, spec, on, this.animFrame);
   }
 
@@ -464,7 +397,6 @@ export class SettingsControls {
     this.popover?.root.classList.remove('visible');
     this.clearInline();
     this.activeKey = null;
-    this.activeAnchor = null;
     this.activeMode = null;
     this.syncInfoButtonStates();
   }
@@ -481,7 +413,7 @@ export class SettingsControls {
   sync(prefs: Readonly<Preferences>): void {
     this.lastPrefs = { ...prefs };
     const percent = Math.round(prefs.volume * 100);
-    const silent = prefs.muted || percent === 0;
+    const silent = isSilent(prefs);
     const muteLabel = silent ? 'Unmute sound' : 'Mute sound';
     this.muteBtn.replaceChildren(uiIcon(silent ? 'soundOff' : 'soundOn', 2));
     this.muteBtn.classList.toggle('off', silent);
@@ -494,18 +426,14 @@ export class SettingsControls {
     this.volumeValue.textContent = `${percent}%`;
     this.volumeValue.classList.toggle('muted', prefs.muted);
 
-    this.ghosts.set(prefs.showGhosts);
-    this.names.set(prefs.showNames);
-    this.dashes.set(prefs.dashEffects);
-    this.hints.set(prefs.roomHints);
-    // Nothing to tune about players who are not being drawn - and nothing to
-    // explain about them either, which is what the hints are for.
-    for (const control of [this.names, this.dashes, this.hints]) {
-      control.setDisabled(!prefs.showGhosts);
+    for (const [preview, control] of this.controls) {
+      const { key } = PLAYER_SETTINGS[preview];
+      control.set(prefs[key]);
+      control.setDisabled(key !== 'showGhosts' && !prefs.showGhosts);
     }
 
     // Keep any visible preview's active highlight synced with the new values.
-    if (this.activeMode === 'float' && this.popover && this.activeAnchor) {
+    if (this.activeMode === 'float' && this.popover) {
       this.renderActivePreview(this.popover);
     } else if (this.activeMode === 'inline' && this.inlineDrawer) {
       this.renderActivePreview(this.inlineDrawer);

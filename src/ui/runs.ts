@@ -12,9 +12,13 @@
  * settings with it.
  */
 
+import type { World } from '../game/world.ts';
+import { readStored, writeStored } from './storage.ts';
 import { LEVEL_COUNT, SUMMIT_LEVEL } from '../game/constants.ts';
 
 const KEY = 'celeste-classic-online.runs';
+
+const BEST_KEY = KEY + '.best';
 
 /** Keep the history short: it is a progress log, not an archive. */
 export const MAX_RUNS = 20;
@@ -68,14 +72,7 @@ function parseRun(value: unknown): RunRecord | null {
 
 /** Most recent first. */
 export function loadRuns(): RunRecord[] {
-  let parsed: unknown;
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw === null) return [];
-    parsed = JSON.parse(raw);
-  } catch {
-    return [];
-  }
+  const parsed = readStored(KEY);
   if (!Array.isArray(parsed)) return [];
 
   const runs = parsed.map(parseRun).filter((run): run is RunRecord => run !== null);
@@ -83,18 +80,17 @@ export function loadRuns(): RunRecord[] {
   return runs.slice(0, MAX_RUNS);
 }
 
-function write(runs: readonly RunRecord[]): void {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(runs));
-  } catch {
-    // Private browsing, or the quota is full. The run is simply not kept.
-  }
+// Include older saves before the rolling history can evict their best run.
+export function loadBestLevel(runs = loadRuns()): number {
+  const stored = readStored(BEST_KEY);
+  return Math.max(bestLevel(runs), isFiniteNumber(stored) ? clamp(stored, 0, SUMMIT_LEVEL) : 0);
 }
 
-/** Adds a run and returns the new history, most recent first. */
 export function saveRun(run: RunRecord): RunRecord[] {
-  const runs = [run, ...loadRuns()].slice(0, MAX_RUNS);
-  write(runs);
+  const history = [run, ...loadRuns()];
+  writeStored(BEST_KEY, loadBestLevel(history));
+  const runs = history.slice(0, MAX_RUNS);
+  writeStored(KEY, runs);
   return runs;
 }
 
@@ -112,4 +108,28 @@ export function bestLevel(runs: readonly RunRecord[]): number {
 export function formatAltitude(level: number, completed = false): string {
   if (completed || level >= SUMMIT_LEVEL) return 'summit';
   return `${(clamp(level, 0, SUMMIT_LEVEL) + 1) * 100} m`;
+}
+
+export class SoloRun {
+  private readonly startedAt = Date.now();
+  level = 0;
+
+  advance(level: number): boolean {
+    if (level <= this.level || level > SUMMIT_LEVEL) return false;
+    this.level = level;
+    return true;
+  }
+
+  finish(world: World): void {
+    const seconds = world.minutes * 60 + world.seconds;
+    if (!this.level && !world.deaths && !seconds) return;
+    saveRun({
+      startedAt: this.startedAt,
+      seconds,
+      deaths: world.deaths,
+      berries: world.fruitCount(),
+      level: this.level,
+      completed: this.level === SUMMIT_LEVEL,
+    });
+  }
 }

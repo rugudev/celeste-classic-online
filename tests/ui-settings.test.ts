@@ -3,6 +3,8 @@ import { GHOST_COLOURS } from '../src/ghosts/render.ts';
 import {
   DEFAULT_PREFERENCES,
   loadSettings,
+  toggleSound,
+  isSilent,
   saveSettings,
   suggestName,
 } from '../src/ui/settings.ts';
@@ -121,4 +123,16 @@ describe('preferences', () => {
     store.write(KEY, JSON.stringify({ volume: -1 }));
     expect(loadSettings().volume).toBe(0);
   });
+});
+
+it.each([true, false])('restores sound at zero volume with muted=%s', (muted) => {
+  const prefs = { ...DEFAULT_PREFERENCES, muted, volume: 0 };
+  expect(isSilent(prefs)).toBe(true);
+  expect({ ...prefs, ...toggleSound(prefs) }).toMatchObject({ muted: false, volume: 1 });
+});
+it('keeps a nonzero volume through mute and unmute', () => {
+  const prefs = { ...DEFAULT_PREFERENCES, volume: 0.35 };
+  const muted = { ...prefs, ...toggleSound(prefs) };
+  expect(isSilent(muted)).toBe(true);
+  expect({ ...muted, ...toggleSound(muted) }).toEqual(prefs);
 });

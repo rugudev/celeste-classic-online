@@ -25,8 +25,15 @@ import { Attract, RACER_COLOURS } from './ui/attract.ts';
 import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
 import { loadRoutes, preferRoutes } from './ui/routes.ts';
 import { HeightBar, type PeerClimber } from './ui/height-bar.ts';
-import { bestLevel, loadRuns, saveRun } from './ui/runs.ts';
-import { loadSettings, saveSettings, suggestName, type Preferences } from './ui/settings.ts';
+import { loadBestLevel, SoloRun } from './ui/runs.ts';
+import {
+  loadSettings,
+  saveSettings,
+  toggleSound,
+  isSilent,
+  suggestName,
+  type Preferences,
+} from './ui/settings.ts';
 import { SettingsMenu, type MenuContext } from './ui/settings-menu.ts';
 import { SettingsPreviewBank } from './ui/settings-preview.ts';
 import { TouchControls } from './ui/touch.ts';
@@ -189,7 +196,7 @@ async function boot(): Promise<void> {
   let attemptId = 0;
   let tickCount = 0;
   /** The solo run in progress, if any. Null in multiplayer and on the title. */
-  let soloRun: { startedAt: number; maxLevel: number } | null = null;
+  let soloRun: SoloRun | null = null;
 
   /**
    * Whether the room we are in (or last entered) is one we hosted. A host's
@@ -200,7 +207,7 @@ async function boot(): Promise<void> {
   let hosting = false;
 
   const heightBar = new HeightBar(stage, canvas, gameArea);
-  let bestEverLevel = bestLevel(loadRuns());
+  let bestEverLevel = loadBestLevel();
 
   function clearJoinTimer(): void {
     if (joinTimer !== null) clearTimeout(joinTimer);
@@ -240,26 +247,10 @@ async function boot(): Promise<void> {
    * `soloRun` is cleared here.
    */
   function finishSoloRun(): void {
-    const run = soloRun;
-    if (!run) return;
+    if (!soloRun) return;
+    soloRun.finish(world);
+    bestEverLevel = Math.max(bestEverLevel, soloRun.level, loadBestLevel());
     soloRun = null;
-
-    const completed = world.levelIndex() === SUMMIT_LEVEL;
-    const level = completed ? SUMMIT_LEVEL : run.maxLevel;
-    const seconds = world.minutes * 60 + world.seconds;
-
-    // Quitting straight back out is not a run worth remembering.
-    if (!completed && level === 0 && world.deaths === 0 && seconds === 0) return;
-
-    const runs = saveRun({
-      startedAt: run.startedAt,
-      seconds,
-      deaths: world.deaths,
-      berries: world.fruitCount(),
-      level,
-      completed,
-    });
-    bestEverLevel = bestLevel(runs);
     overlay.setBestAltitude(bestEverLevel);
   }
 
@@ -299,7 +290,7 @@ async function boot(): Promise<void> {
     updateUrlHash(null);
 
     beginClimb();
-    soloRun = { startedAt: Date.now(), maxLevel: 0 };
+    soloRun = new SoloRun();
 
     overlay.show('solo');
   }
@@ -434,11 +425,9 @@ async function boot(): Promise<void> {
   /** Applies, saves and shows a change to the player's preferences. */
   function applyPreferences(patch: Partial<Preferences>): void {
     Object.assign(settings, patch);
-    if (patch.muted !== undefined) {
-      audio.setMuted(settings.muted);
-      overlay.setMuted(settings.muted);
-    }
     if (patch.volume !== undefined) audio.setVolume(settings.volume);
+    if (patch.muted !== undefined) audio.setMuted(settings.muted);
+    else if (patch.volume !== undefined) showSoundState?.();
     if (patch.roomHints !== undefined) attract?.showHints(settings.roomHints);
     saveSettings(settings);
     menu.sync(settings);
@@ -446,7 +435,7 @@ async function boot(): Promise<void> {
   }
 
   function toggleMute(): void {
-    applyPreferences({ muted: !settings.muted });
+    applyPreferences(toggleSound(settings));
   }
 
   /** Where the menu can be opened from: wherever there is a game or a menu. */
@@ -545,9 +534,8 @@ async function boot(): Promise<void> {
   );
 
   overlay.setName(settings.name);
-  overlay.setMuted(audio.muted);
   showSoundState = (): void => {
-    overlay.setMuted(audio.muted);
+    overlay.setMuted(isSilent(settings));
     overlay.setSoundBlocked(audio.blocked);
   };
   showSoundState();
@@ -763,15 +751,9 @@ async function boot(): Promise<void> {
         if (phase !== null) world.syncPlatforms(phase);
         tickCount++;
 
-        if (soloRun) {
-          const level = world.levelIndex();
-          // Level 31 is the cart's own title screen, which is not progress.
-          if (level <= SUMMIT_LEVEL && level > soloRun.maxLevel) {
-            soloRun.maxLevel = level;
-            overlay.setBestAltitude(Math.max(bestEverLevel, soloRun.maxLevel));
-          }
-          // The cart's clock stops at the summit, so file the run on arrival.
-          if (level === SUMMIT_LEVEL) finishSoloRun();
+        if (soloRun?.advance(world.levelIndex())) {
+          overlay.setBestAltitude(Math.max(bestEverLevel, soloRun.level));
+          if (soloRun.level === SUMMIT_LEVEL) finishSoloRun();
         }
       } else {
         world.update(NO_INPUT);
