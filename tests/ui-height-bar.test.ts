@@ -111,14 +111,18 @@ describe('layoutClimbers', () => {
     expect(marks[0].t).toBeCloseTo(climbFraction(5));
   });
 
-  it('steps climbers on one level aside so both can be seen', () => {
+  it('recedes diagonally behind the lead climber and mirrors with the label', () => {
     const marks = layoutClimbers(
       [climber('a', 7), climber('b', 7), climber('c', 7)],
       TALL,
       straight,
     );
-    const xs = marks.map((m) => m.x);
-    expect(new Set(xs).size).toBe(3);
+    expect(marks.map((m) => m.rise)).toEqual([0, 8, 15]);
+    expect(marks.map((m) => m.scale)).toEqual([2.4, 1.8, 1.35]);
+    expect(marks[0].x).toBeGreaterThan(marks[1].x);
+    expect(marks[1].x).toBeGreaterThan(marks[2].x);
+    const mirrored = layoutClimbers(marks, TALL, straight, false);
+    expect(mirrored.map((m) => m.x)).toEqual(marks.map((m) => 2 * straight() - m.x));
   });
 
   it('writes a name only where there is room for one', () => {
@@ -157,6 +161,15 @@ describe('crowded mountains', () => {
     expect(marks.filter((m) => m.extra).map((m) => m.extra)).toEqual([9, 3]);
     expect(playerRank(list)).toBe('7th / 18 players');
   });
+  it('separates adjacent groups while keeping your room on the climb line', () => {
+    const marks = layoutClimbers(
+      [climber('you', 15, true), climber('ahead', 16), climber('behind', 14)],
+      360,
+      () => 56,
+    );
+    expect(marks.map((m) => m.y)).toEqual([180, 210, 150]);
+  });
+
   it('reserves space for the rank and omits it in solo mode', () => {
     const you = climber('you', 10, true);
     expect(playerRank([you])).toBe('');

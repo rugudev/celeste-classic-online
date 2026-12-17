@@ -214,12 +214,12 @@
 
 .tool-btn {
   display: flex;
-  /* Reserve room for five tools even when Back is hidden, keeping both screens consistent. */
+  /* Reserve room for four tools even when Back is hidden, keeping both screens consistent. */
   flex: none;
   min-width: 0;
   align-items: center;
   justify-content: center;
-  width: min(var(--tool-size), calc((100% - 4 * var(--tool-gap)) / 5));
+  width: min(var(--tool-size), calc((100% - 3 * var(--tool-gap)) / 4));
   aspect-ratio: 1;
   padding: 0;
   color: #c2c3c7;

@@ -422,7 +422,6 @@ button.topbar-icon:focus-visible {
 
 .hb-extra {
   position: absolute;
-  top: 50%;
   left: 100%;
   transform: translateY(-50%);
   padding: 0 2px;

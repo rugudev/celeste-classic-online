@@ -17,8 +17,6 @@ import { SettingsControls } from './settings-menu.ts';
 import type { SettingsPreviewBank } from './settings-preview.ts';
 
 const GITHUB_URL = 'https://github.com/rugudev/celeste-classic-online';
-/** Placeholder until the write-up is published; swap in the blog post URL here. */
-const HOW_IT_WORKS_URL = 'https://github.com/rugudev/celeste-classic-online#readme';
 /** You in red, then the first two colours a room hands out. */
 const TOGETHER_COLOURS = [8, 10, 13] as const;
 
@@ -197,29 +195,20 @@ export class Landing {
     this.backButton.title = 'Back';
     this.backButton.append(uiIcon('back'));
 
-    const toolLink = (href: string, label: string, icon: SVGSVGElement): HTMLAnchorElement => {
-      const link = el('a', 'tool-btn');
-      link.href = href;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.setAttribute('aria-label', label);
-      link.title = label;
-      link.append(icon);
-      return link;
-    };
+    const github = el('a', 'tool-btn');
+    github.href = GITHUB_URL;
+    github.target = '_blank';
+    github.rel = 'noopener noreferrer';
+    github.title = 'Source code on GitHub';
+    github.setAttribute('aria-label', github.title);
+    github.append(uiIcon('branch'));
 
     const cardSettings = button('tool-btn', undefined, () => this.callbacks.onOpenSettings());
     cardSettings.setAttribute('aria-label', 'Settings');
     cardSettings.title = 'Settings (Esc)';
     cardSettings.append(uiIcon('gear'));
 
-    this.titleTools.append(
-      this.backButton,
-      toolLink(GITHUB_URL, 'Source code on GitHub', uiIcon('branch')),
-      toolLink(HOW_IT_WORKS_URL, 'How it works', uiIcon('question')),
-      this.cardMuteButton,
-      cardSettings,
-    );
+    this.titleTools.append(this.backButton, github, this.cardMuteButton, cardSettings);
 
     this.titleView.classList.add('lobby');
     this.titleView.append(heading, this.titleChoose, this.titleTogether, this.titleTools);

@@ -20,7 +20,7 @@ import { ghostColour } from '../ghosts/render.ts';
 import { el } from './dom.ts';
 import { CLIMBER, climberIcon, flagIcon } from './icons.ts';
 import { drawTrail } from './trail.ts';
-import { groupClimbers, playerRank, type Climber } from './climbers.ts';
+import { positionGroups, playerRank, type Climber } from './climbers.ts';
 import { formatAltitude } from './runs.ts';
 
 /** Screen pixels per drawn pixel. Everything here is a whole multiple of it. */
@@ -57,11 +57,13 @@ const SELF_HAIR = cssColour(8);
 
 /** Vertical room, in CSS pixels, that a name needs beside its climber. */
 const NAME_GAP = CLIMBER.height * SCALE - 4;
-/**
- * How far apart climbers on the same level step, in CSS pixels. A whole body
- * width, so two people on one rung do not merge into one two-headed climber.
- */
-const DODGE = 16;
+// Offsets from the ridge in CSS pixels, front to back. The leader's
+// feet stay on the room line while the other two recede up the slope.
+const PEAK_POSES = [
+  { dx: 6, rise: 0, scale: 2.4, opacity: 1 },
+  { dx: -4, rise: 8, scale: 1.8, opacity: 0.9 },
+  { dx: -12, rise: 15, scale: 1.35, opacity: 0.8 },
+];
 
 function clamp01(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -220,6 +222,10 @@ export interface ClimberMark extends Climber {
   t: number;
   /** Where her feet go, in pixels from the gauge's left edge. */
   x: number;
+  y: number;
+  rise: number;
+  scale: number;
+  opacity: number;
   /** False when a neighbour is too close for the label to be readable. */
   showName: boolean;
   extra: number;
@@ -233,13 +239,14 @@ export function layoutClimbers(
   climbers: readonly Climber[],
   trackPx: number,
   xAt: (t: number) => number,
+  labelsOnRight = true,
 ): readonly ClimberMark[] {
-  const groups = groupClimbers(climbers).sort(
+  const groups = positionGroups(climbers, 0, trackPx, 30).sort(
     (a, b) => Number(b.visible[0].isSelf) - Number(a.visible[0].isSelf) || b.level - a.level,
   );
   const labelled: number[] = [];
   const self = groups.find((g) => g.visible[0].isSelf);
-  return groups.flatMap(({ level, visible, extra }) => {
+  return groups.flatMap(({ level, visible, extra, position }) => {
     const t = climbFraction(level);
     const y = t * trackPx;
     const nearRank =
@@ -247,13 +254,21 @@ export function layoutClimbers(
     const showName =
       !!visible[0].label && !nearRank && labelled.every((at) => Math.abs(at - y) >= NAME_GAP);
     if (showName) labelled.push(y);
-    return visible.map((climber, index) => ({
-      ...climber,
-      t,
-      x: xAt(t) + (index - (visible.length - 1) / 2) * DODGE,
-      showName: showName && index === 0,
-      extra: index === visible.length - 1 ? extra : 0,
-    }));
+    const direction = labelsOnRight ? 1 : -1;
+    return visible.map((climber, index) => {
+      const { dx, rise, scale, opacity } = PEAK_POSES[index];
+      return {
+        ...climber,
+        t,
+        y: position,
+        rise,
+        scale,
+        opacity,
+        x: xAt(position / trackPx) + (visible.length === 1 ? 0 : direction * dx),
+        showName: showName && index === 0,
+        extra: index === visible.length - 1 ? extra : 0,
+      };
+    });
   });
 }
 
@@ -426,14 +441,17 @@ export class HeightBar {
     // Keep enough space for the group even where the peak tapers to a point.
     const anchored = this.root.classList.contains('hb-anchored');
     // Allow one offset sprite and an overflow badge on either edge.
-    const inset = DODGE + CLIMBER.anchorX * SCALE + 18;
+    const inset = 42;
     const xAt = (t: number) =>
       Math.min(spec.width - inset, Math.max(inset, peakTrailX(spec.width / SCALE, t) * SCALE));
-    const nodes = layoutClimbers(list, this.height, xAt).map((mark) => {
+    // Paint the back of each group first, and your own group last.
+    const marks = layoutClimbers(list, this.height, xAt, anchored);
+    const highest = Math.max(...marks.map((m) => m.y + m.rise + CLIMBER.height * m.scale));
+    this.cap.style.transform = `translate(3px, -${Math.max(0, Math.ceil(highest - this.height))}px)`;
+    const nodes = [...marks].reverse().map((mark) => {
       const node = el('div', mark.isSelf ? 'hb-climber hb-self' : 'hb-climber');
-      const x = anchored ? 2 * xAt(mark.t) - mark.x : mark.x;
-      node.style.left = `${x - CLIMBER.anchorX * SCALE}px`;
-      node.style.bottom = `${mark.t * this.height - CLIMBER.anchorBelow * SCALE}px`;
+      node.style.left = Math.round(mark.x - CLIMBER.anchorX * mark.scale) + 'px';
+      node.style.bottom = Math.round(mark.y + mark.rise - CLIMBER.anchorBelow * mark.scale) + 'px';
       if (mark.showName && spec.showNames) {
         const label = el('div', 'hb-label');
         if (mark.isSelf) label.append(this.caption);
@@ -443,11 +461,16 @@ export class HeightBar {
         }
         node.append(label);
       }
-      node.append(climberIcon(mark.hair, SCALE));
-      if (mark.extra) node.append(el('span', 'hb-extra', `+${mark.extra}`));
+      const icon = climberIcon(mark.hair, mark.scale);
+      icon.style.opacity = String(mark.opacity);
+      node.append(icon);
+      if (mark.extra) {
+        const badge = el('span', 'hb-extra', `+${mark.extra}`);
+        badge.style.top = mark.rise + 'px';
+        node.append(badge);
+      }
       return node;
     });
-    // Drawn highest-first, so a climber lower down overlaps the one above.
     this.climbers.replaceChildren(...nodes);
   }
 }

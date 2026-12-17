@@ -1,7 +1,7 @@
 import { SHEET_W } from '../engine/gfx.ts';
 import { cssColour } from '../engine/palette.ts';
 import { SUMMIT_LEVEL } from '../game/constants.ts';
-import { groupClimbers, type Climber } from './climbers.ts';
+import { positionGroups, type Climber } from './climbers.ts';
 import { CLIMBER, IDLE_CLIMBER_SPRITE } from './icons.ts';
 
 // Offsets are measured from the front climber's feet, in sprite pixels.
@@ -12,41 +12,14 @@ const POSES = [
 ];
 
 export function trailGroups(climbers: readonly Climber[], width: number, scale: number) {
-  const groups = groupClimbers(climbers).sort((a, b) => a.level - b.level);
-  const left = 10 * scale;
-  const right = width - 16 * scale;
-  const span = right - left;
-  const gap = Math.min(15 * scale, span / Math.max(1, groups.length - 1));
-  // Center a run of adjacent rooms on your position and fan out in both
-  // directions. Reserve enough space on each side at the foot and summit.
-  const self = climbers.find((c) => c.isSelf);
-  const pivot = Math.max(
-    0,
-    groups.findIndex((g) => g.level === self?.level),
-  );
-  const positions: number[] = [];
-  function place(i: number, min: number, max: number) {
-    const ideal = left + (span * groups[i].level) / SUMMIT_LEVEL;
-    positions[i] = Math.min(max, Math.max(min, ideal));
-  }
-  if (!groups.length) return [];
-  for (let i = pivot; i < groups.length; i++) {
-    place(
-      i,
-      i === pivot ? left + i * gap : positions[i - 1] + gap,
-      right - (groups.length - 1 - i) * gap,
-    );
-  }
-  for (let i = pivot - 1; i >= 0; i--) place(i, left + i * gap, positions[i + 1] - gap);
-  return groups.map(({ level, visible, extra }, i) => {
-    const x = positions[i];
-    return {
+  return positionGroups(climbers, 10 * scale, width - 16 * scale, 15 * scale).map(
+    ({ level, position, visible, extra }) => ({
       level,
-      x: Math.round(x),
+      x: Math.round(position),
       hair: visible.map((c) => c.hair),
       extra,
-    };
-  });
+    }),
+  );
 }
 
 function drawIdle(
