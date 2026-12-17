@@ -6,7 +6,7 @@
  * into a SnapshotBuffer the way a network would - at the send rate, late,
  * out of order and occasionally not at all. If a ghost looks smooth through
  * a deliberately bad link here, it is the transport's fault if it does not
- * look smooth in Phase 4.
+ * look smooth in multiplayer.
  */
 
 import { TICK_MS } from '../../src/engine/loop.ts';
@@ -198,7 +198,7 @@ export class ReplaySender {
       this.lastDeliverAt = deliverAt;
     }
 
-    // Timestamp it as the receiver will reconstruct it. Phase 4's session
+    // Timestamp it as the receiver will reconstruct it. The session
     // derives send time from the tick counter inside the snapshot, which
     // cancels constant latency the same way clock sync does.
     this.inFlight.push({ deliverAt, genAt: genAt + this.link.baseLatencyMs, snap });

@@ -13,7 +13,7 @@ import type { PeerId } from './transport.ts';
  * different version are refused with an explanation rather than left to fail
  * in some confusing way later.
  *
- * Version 1: Phase 4.
+ * Version 1 introduced the multiplayer lobby.
  * Version 2: `epoch`, so peers agree where the moving platforms are - the
  *   room's objects are otherwise a function of each client's own tick count
  *   and drift apart (issue #8).

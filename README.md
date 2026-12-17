@@ -1,121 +1,53 @@
 # Celeste Classic Online
 
-A browser-based, serverless, peer-to-peer racing mode for **Celeste Classic**.
-One player hosts a room, friends join with a room code, and everyone races
-through the same rooms. Other players appear as non-colliding ghosts.
+A fan-made browser port of [Celeste Classic](https://maddymakesgamesinc.itch.io/celesteclassic)
+by **Maddy Thorson and Noel Berry**. Climb solo or with up to seven friends.
+Other players appear as ghosts and can't affect your climb.
 
-See [PLAN.md](PLAN.md) for the roadmap. **Status: Phase 4** — transport and
-lobby (live P2P ghosts) — plus **Phase 7** audio, single-player, and a local
-run history.
+## Play
 
-## Playing
+Choose **Climb Solo** to play on your own. Your best altitude is saved in this browser.
 
-**Play solo** runs the mountain on its own — no network, no room code. A
-climb gauge beside the screen shows how high you are against the summit, with
-a marker for your best ever stored locally in `localStorage`.
+For multiplayer, choose **Climb Together → Host a Room** and share the invite link
+or room code. Keep the host window open while you play.
 
-**Host a room** / **join** is the peer-to-peer racing mode, where everyone
-else shows up as a non-colliding ghost.
+| Action | Keys |
+| --- | --- |
+| Move | Arrow keys |
+| Jump | Z or C |
+| Dash | X or V |
+| Chat | T or / |
+| Toggle sound | M |
+| Settings or close chat | Esc |
 
-Controls: arrows move, Z/C jump, X/V dash, M mutes, Esc opens settings.
+Touch controls are available on mobile.
 
-## Running locally
+## How multiplayer works
+
+Trystero connects players over WebRTC. Each browser runs its own game and
+shares player movement with the room. If a friend collects a berry, you
+can still pick it up yourself.
+
+## Run locally
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
-Regenerating the assets needs the original cart, which is not redistributed here:
+Open the URL printed by Vite. To test multiplayer, open an invite in a second
+window and keep both windows visible. Trystero needs internet access for
+signalling, even on localhost.
 
-1. Download the cart PNG from the [PICO-8 BBS thread](https://www.lexaloffle.com/bbs/?tid=2145).
-2. Convert it to text with [shrinko8](https://github.com/thisismypassport/shrinko8):
-   `shrinko8 celeste.p8.png reference/celeste.p8`
-3. `npm run extract`
-
-`reference/` is read-only source material and is git-ignored: it is never
-shipped and never imported at runtime.
-
-### Testing multiplayer on one machine
-
-Run `npm run dev`, open `http://localhost:5173/`, and host a room. Use
-**Copy link** to open the invite in a second visible browser window. Both
-windows use Trystero, so you need internet access for signalling even on
-localhost. Each window gets its own player identity.
-
-Keep both windows visible. Browsers can pause `requestAnimationFrame` in
-hidden tabs, freezing the simulation and outgoing ghost updates.
-
-## Sound
-
-The cart's sound effects and music are played by a small PICO-8 synthesizer
-([`src/engine/synth.ts`](src/engine/synth.ts)) built on the Web Audio API —
-option A of the plan's Phase 7. No audio files are shipped: `npm run extract`
-pulls the cart's `__sfx__` and `__music__` tables into
-`public/assets/sfx.json`, and the synthesizer works out what the console would
-have put on its speaker, modelling all eight instruments, the note effects and
-the four-channel mixer.
-
-Browsers do not allow sound until the page has been interacted with, so the
-title music starts on your first key press or click. **M** mutes.
-
-## The title screen
-
-Behind the title screen a race plays itself: a red-haired climber goes up the
-mountain room by room with three ghosts in the race colours, who sometimes get
-ahead, sometimes fall and start the room again. It is the real game running,
-not an animation, played back from recorded routes through each room with the
-odd fumble thrown in.
-
-The routes are real people playing, in `public/assets/routes.json`. To record
-some, run `npm run dev` and open `/?record=0-29` (or any list, such as
-`?record=3,9,18-20`). Each room starts the way the race starts it; dying starts
-it over, and leaving the room at the top keeps the run and moves on. Finishing,
-or pressing leave, downloads `routes-recorded.json`. Then:
-
-```sh
-npm run routes -- --import routes-recorded.json
-```
-
-Every run is replayed before it is kept. Recording a room more than once gives
-the racers different lines to take; `--import --replace` instead swaps out a
-room's earlier recordings.
-
-There is a second set in `public/assets/routes-searched.json`, found by
-`npm run routes` ([`tools/solve-routes.ts`](tools/solve-routes.ts)) searching
-the simulation itself. They work, but they are frame-perfect and look it. The
-race only uses them for rooms nobody has recorded yet; open the page with
-`?race=searched` to watch the race run on them instead.
-
-The race plays automatically behind the title screen.
-
-## Commands
-
-| Command | What it does |
-|---|---|
-| `npm run extract` | Regenerate `public/assets` from `reference/celeste.p8` |
-| `npm run routes -- --import <file>` | Add recorded routes for the title screen's race (see [The title screen](#the-title-screen)) |
-| `npm run routes` | Search the simulation for routes, into `routes-searched.json` |
-| `npm run dev` | Dev server |
-| `npm run build` | Production build to `dist/` |
-| `npm test` | Unit tests |
-| `npm run typecheck` | `tsc --noEmit` |
-| `npm run lint` | ESLint + Prettier check |
+Run `npm test`, `npm run typecheck` and `npm run lint` to check changes.
+`npm run build` creates a static site in `dist/`.
 
 ## Credits and licence
 
-Celeste Classic by **Maddy Thorson and Noel Berry** (EXOK Games). This is an
-unofficial, non-commercial fan project and is not affiliated with or endorsed
-by its authors.
+This unofficial, non-commercial project is independent of the original creators.
 
-- Our own code (`src/engine`, `src/net`, `src/race`, `src/ghosts`, `src/ui`, `tools`): MIT.
-- Ported game code (`src/game`) and extracted assets (`public/assets`, which
-  covers the sprites, the map, the sound data and the routes through the
-  rooms): CC BY-NC-SA 4.0, derived
-  from Celeste Classic.
-
-The PICO-8 oscillator shapes and effect behaviour follow Sam Hocevar's
-reverse-engineering of the console in [ZEPTO-8](https://github.com/samhocevar/zepto8)
-(WTFPL); the implementation here is our own.
-
-Licence files are added in Phase 8.
+- The project's own engine, networking, UI and tools use the MIT licence.
+- The project labels the ported code and assets CC BY-NC-SA 4.0. The
+  [original cartridge](https://www.lexaloffle.com/bbs/?tid=2145) lists no licence.
+- The sound synthesizer draws on Sam Hocevar's work in
+  [ZEPTO-8](https://github.com/samhocevar/zepto8) (WTFPL).

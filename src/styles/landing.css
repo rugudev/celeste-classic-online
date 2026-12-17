@@ -53,11 +53,6 @@
   .overlay.landing .card-tools {
     --tool-size: 56px;
     --tool-gap: 12px;
-    margin-top: 40px;
-  }
-
-  .overlay.landing .card-tools.compact {
-    margin-top: 8px;
   }
 }
 
@@ -83,6 +78,24 @@
   font-size: 12px;
   line-height: 1.6;
   color: #c2c3c7;
+}
+
+.game-credit {
+  margin: 0;
+  color: #c2c3c7;
+  font-size: 12px;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.game-credit a {
+  color: var(--fg);
+  text-underline-offset: 3px;
+}
+
+.game-credit a:hover,
+.game-credit a:focus-visible {
+  color: var(--warn);
 }
 
 .mode-choice {
@@ -196,10 +209,6 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--tool-gap);
-  margin-top: 24px;
-}
-
-.card-tools.compact {
   margin-top: 8px;
 }
 

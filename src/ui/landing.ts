@@ -125,7 +125,7 @@ export class Landing {
     const sub = el(
       'p',
       'lede',
-      'Climb Celeste Classic with friends, live, in your browser. No account, no install.',
+      'Climb with friends, live in your browser. No account, no install.',
     );
 
     const modeButton = (
@@ -150,7 +150,13 @@ export class Landing {
       'CLIMB TOGETHER',
       () => this.setTitleStep('together'),
     );
-    this.titleChoose.append(sub, soloChoice, togetherChoice);
+    const original = el('a', '', 'Celeste Classic');
+    original.href = 'https://maddymakesgamesinc.itch.io/celesteclassic';
+    original.target = '_blank';
+    original.rel = 'noopener noreferrer';
+    const credit = el('p', 'game-credit');
+    credit.append('A fan-made port of ', original, '.');
+    this.titleChoose.append(sub, soloChoice, togetherChoice, credit);
 
     this.buildIdentity();
 
@@ -225,7 +231,6 @@ export class Landing {
     this.titleChoose.classList.toggle('hidden', together);
     this.titleTogether.classList.toggle('hidden', !together);
     this.backButton.classList.toggle('hidden', !together);
-    this.titleTools.classList.toggle('compact', together);
     if (!together) this.joinHint.textContent = '';
   }
 
@@ -236,7 +241,7 @@ export class Landing {
     back.setAttribute('aria-label', 'Back');
     back.title = 'Back (Esc)';
     back.append(uiIcon('back'));
-    const tools = el('div', 'card-tools compact');
+    const tools = el('div', 'card-tools');
     tools.append(back);
     this.landingSettingsView.setAttribute('aria-label', 'Settings');
     this.landingSettingsView.append(heading, this.landingSettings.root, tools);

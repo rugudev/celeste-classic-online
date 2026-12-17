@@ -1,7 +1,6 @@
 /**
  * One running game. Everything the cart keeps in globals lives on an
- * instance, so worlds can be created, reset and replayed independently -
- * which is what Phase 3's ghosts and Phase 5's races need.
+ * instance, so worlds can be created, reset and replayed independently.
  *
  * Ported from Celeste Classic by Maddy Thorson and Noel Berry.
  * See LICENSE-ASSETS (CC BY-NC-SA 4.0).

@@ -1,9 +1,8 @@
 # CLAUDE.md
 
-Project: a browser-based, serverless P2P racing mode for Celeste Classic. See PLAN.md for the full roadmap.
+Celeste Classic Online is a browser port with solo play and peer-to-peer multiplayer.
 
 ## Working rules
-- Work on **one phase at a time** from PLAN.md. Stop when that phase's "Done when" criteria are met, then explain how I can verify the result. Don't start the next phase without being asked.
 - Never add a backend, database or paid service. Everything must work as static files plus peer-to-peer.
 - `reference/` is read-only source material. Never ship it, never import from it at runtime, and keep it in `.gitignore`.
 - Before finishing any task, run `npm run typecheck`, `npm test` and `npm run lint`, and fix any failures.
@@ -25,13 +24,11 @@ Project: a browser-based, serverless P2P racing mode for Celeste Classic. See PL
 - Keep dependencies minimal. Ask before adding any runtime dependency besides Trystero.
 - Wrap all `localStorage` access in try/catch.
 
-## Commands
-- `npm run extract`: regenerate `public/assets` from `reference/celeste.p8`
+## Development tools
+- `npm run extract`: regenerate assets from `reference/celeste.p8`. To prepare the cart, download the [PICO-8 PNG](https://www.lexaloffle.com/bbs/?tid=2145) and run [shrinko8](https://github.com/thisismypassport/shrinko8) with `shrinko8 celeste.p8.png reference/celeste.p8`.
 - `npm run routes -- --import <file>`: add recorded title-race routes to `public/assets/routes.json` (record with `?record=0-29` in dev)
 - `npm run routes`: search for routes into `public/assets/routes-searched.json` (slow; frame-perfect, used only for unrecorded rooms, or with `?race=searched`)
-- `npm run dev`: dev server
-- `npm run build`: production build to `dist/`
-- `npm test` / `npm run typecheck` / `npm run lint`
+- `npm run capture` checks the title race for visual glitches. Add `-- --gifs` to save examples in `capture/`.
 
 ## Licensing
 - Our own code (engine, net, race, ghosts, ui, tools): MIT.

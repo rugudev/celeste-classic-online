@@ -142,7 +142,7 @@ export abstract class GameObject {
    * PICO-8 draws exactly once per 30 Hz frame, so the cart can mutate state
    * there. We render once per animation frame, so anything that mutates moves
    * here: it still runs after every `update` and is still skipped while
-   * frozen, but at a guaranteed 30 Hz. See the Phase 2 plan.
+   * frozen, but at a guaranteed 30 Hz.
    */
   updateLate(): void {}
 

@@ -1,9 +1,6 @@
 /**
  * Everything between a `Transport` and the game: who is in the room, how far
  * their clocks are from ours, and one interpolated ghost per peer.
- *
- * This is where the protocol is actually spoken. Phase 5's race state
- * machines will sit on top of it rather than talking to a transport directly.
  */
 
 import { TICK_MS } from '../engine/loop.ts';

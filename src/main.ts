@@ -3,7 +3,7 @@
  *
  * Loads the cart assets, runs the PICO-8 simulation loop at a fixed 30 Hz, and
  * switches between the title overlay, connecting state, live multiplayer free
- * play (Phase 4 lobby), and disconnect/error screens.
+ * play, and disconnect/error screens.
  */
 
 import { loadCartAssets } from './assets.ts';

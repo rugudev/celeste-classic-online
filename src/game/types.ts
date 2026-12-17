@@ -3,8 +3,7 @@
  *
  * The game never imports the browser, the engine's `Input`, or an audio
  * backend directly. It talks to these interfaces, which is what lets a
- * `World` be driven by recorded input in a test (Phase 2's determinism
- * criterion) and later by a race harness (Phase 5).
+ * `World` be driven by recorded input in tests and on the title screen.
  */
 
 import type { Gfx } from '../engine/gfx.ts';
@@ -51,7 +50,7 @@ export const NO_INPUT: InputSource = {
 };
 
 /**
- * Audio is Phase 7. The cart has 34 sound call sites and their position
+ * The cart has 34 sound call sites and their position
  * matters for order of operations, so they are all ported and routed here.
  */
 export interface AudioSink {

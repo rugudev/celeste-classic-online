@@ -8,7 +8,7 @@
  *   - `mid` is a three-way median, not a clamp (though it is used as one).
  *
  * Numbers here are JS doubles, where PICO-8 uses 16.16 fixed point. That is a
- * deliberate choice (see PLAN.md risks): it is invisible in the ghost model,
+ * deliberate choice. Ghosts do not need identical arithmetic on each peer
  * because each client simulates only its own player.
  */
 

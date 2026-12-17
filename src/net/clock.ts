@@ -1,10 +1,7 @@
 /**
  * Estimating how far another peer's clock is from ours.
  *
- * Phase 5 needs this so a countdown that the host schedules for "now + 3s"
- * starts at roughly the same instant everywhere. It is deliberately NOT used
- * for timing runs: each client counts its own simulation frames from its own
- * GO, which is fair without needing the clocks to agree precisely.
+ * Clients use the host's clock to keep moving platforms in sync.
  *
  * The method is the usual one. A ping records three times - when we sent it,
  * when they saw it, and when the reply got back - and assumes the trip took
