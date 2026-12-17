@@ -1,7 +1,7 @@
 # Celeste Classic Online
 
 A fan-made browser port of [Celeste Classic](https://maddymakesgamesinc.itch.io/celesteclassic)
-by **Maddy Thorson and Noel Berry**. Climb solo or with up to seven friends.
+by **Maddy Thorson and Noel Berry**. Climb solo or with friends.
 Other players appear as ghosts and can't affect your climb.
 
 ## Play

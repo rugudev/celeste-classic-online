@@ -39,9 +39,6 @@ import { ALL, Emitter, type PeerId, type Transport, type Unsubscribe } from './t
 /** How often each peer is pinged, for the lobby display and clock offset. */
 const PING_INTERVAL_MS = 1000;
 
-/** Maximum players allowed in a room (including the host). */
-export const MAX_PLAYERS = 8;
-
 /** Client-side chat rate limit: at most 5 messages in any 3-second window. */
 const CHAT_WINDOW_MS = 3000;
 const CHAT_MAX_BURST = 5;
@@ -323,7 +320,7 @@ export class Session {
     return this.rosterChanged.on(cb);
   }
 
-  /** The host turned us away - version mismatch, or a full room. */
+  /** The host refused our join request. */
   onRefused(cb: (reason: string) => void): Unsubscribe {
     return this.refused.on(cb);
   }
@@ -468,10 +465,6 @@ export class Session {
         const mismatch = versionMismatchReason(msg.version);
         if (mismatch) {
           this.refuse(from, mismatch);
-          return;
-        }
-        if (!this.players.has(from) && this.players.size >= MAX_PLAYERS) {
-          this.refuse(from, 'That room is full.');
           return;
         }
         const added = this.upsertPlayer({ id: from, name: msg.name, colour: msg.colour });

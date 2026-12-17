@@ -7,7 +7,7 @@ import { INTERP_DELAY_MS } from '../src/ghosts/interp.ts';
 import { connectedPair, MemoryNetwork, MemoryTransport } from './helpers/memory.ts';
 import { PLATFORM_CYCLE } from '../src/game/objects/platform.ts';
 import { PROTOCOL_VERSION } from '../src/net/protocol.ts';
-import { MAX_PLAYERS, PeerTimeline, Session, type ChatEvent } from '../src/net/session.ts';
+import { PeerTimeline, Session, type ChatEvent } from '../src/net/session.ts';
 import { ALL, makeRoomCode, type Transport } from '../src/net/transport.ts';
 import { loadCartMap, TestInput } from './helpers/cart.ts';
 
@@ -243,36 +243,25 @@ describe('Session', () => {
     expect(reasons).toEqual(['outdated client']);
   });
 
-  it('refuses new players once the room reaches MAX_PLAYERS', async () => {
+  it('admits a ninth player and updates every roster', async () => {
     const network = new MemoryNetwork();
     const room = makeRoomCode();
-    const hostT = new MemoryTransport(network, 'host');
-    await hostT.join(room);
-    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
-    track(host, hostT);
-    host.start();
-
-    // Fill the remaining MAX_PLAYERS - 1 slots.
-    for (let i = 1; i < MAX_PLAYERS; i++) {
-      const t = new MemoryTransport(network, `p${i}`);
-      await t.join(room);
-      const s = new Session({ transport: t, name: `p${i}`, colour: i % 6, isHost: false });
-      track(s, t);
-      s.start();
+    const sessions: Session[] = [];
+    for (let i = 0; i < 9; i++) {
+      const name = `p${i}`;
+      const transport = new MemoryTransport(network, name);
+      await transport.join(room);
+      const session = new Session({ transport, name, colour: 0, isHost: i === 0 });
+      track(session, transport);
+      session.start();
+      sessions.push(session);
     }
-    expect(host.roster()).toHaveLength(MAX_PLAYERS);
 
-    // One more player should be refused.
-    const extraT = new MemoryTransport(network, 'extra');
-    await extraT.join(room);
-    const extra = new Session({ transport: extraT, name: 'extra', colour: 0, isHost: false });
-    track(extra, extraT);
-    const reasons: string[] = [];
-    extra.onRefused((r) => reasons.push(r));
-    extra.start();
-
-    expect(reasons).toEqual(['That room is full.']);
-    expect(host.roster()).toHaveLength(MAX_PLAYERS);
+    for (const session of sessions) {
+      expect(session.isJoined).toBe(true);
+      expect(session.roster()).toHaveLength(9);
+      expect(session.roster().some((player) => player.id === 'p8')).toBe(true);
+    }
   });
 
   it('drops malformed snapshot bytes without throwing', async () => {
@@ -513,7 +502,7 @@ describe('Session', () => {
 
       hostT.send(joinT.selfId, {
         t: 'refused',
-        reason: 'That room is full.',
+        reason: 'outdated client',
         version: PROTOCOL_VERSION,
       });
 
