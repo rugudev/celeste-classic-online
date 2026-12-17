@@ -35,6 +35,7 @@ import { textWidth } from '../engine/font.ts';
 import { flr, Rng, sgn } from '../engine/p8math.ts';
 import { createHair, updateHair, type HairNode } from '../game/hair.ts';
 import type { HiddenThing } from '../game/types.ts';
+import type { World } from '../game/world.ts';
 import type { GhostState } from './interp.ts';
 
 /** The crouch sprite, used to guess where a ghost's hair should anchor. */
@@ -362,6 +363,17 @@ export function resetGhostHair(ghost: Ghost): void {
     h.x = s.x + 4;
     h.y = s.y + 4;
   }
+}
+
+export function ghostTerrain(
+  world: World,
+  hints: boolean,
+): Pick<GhostDrawOptions, 'blocked' | 'hidden'> {
+  const terrain: Pick<GhostDrawOptions, 'blocked' | 'hidden'> = {
+    blocked: (x, y, w, h) => world.blockedAt(x, y, w, h),
+  };
+  if (hints) terrain.hidden = (x, y, w, h) => world.hiddenAt(x, y, w, h);
+  return terrain;
 }
 
 export interface GhostDrawOptions {

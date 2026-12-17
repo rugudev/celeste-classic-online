@@ -207,6 +207,7 @@ export class Session {
     // will also see this and learn about us from the host's lobby broadcast.
     // `pingEveryone` sends that greeting, and keeps sending it until answered.
     this.pingEveryone();
+    if (!this.running) return; // A synchronous refusal may have closed the session.
 
     this.pingTimer = setInterval(() => this.pingEveryone(), PING_INTERVAL_MS);
     (this.pingTimer as { unref?: () => void }).unref?.();
@@ -449,16 +450,7 @@ export class Session {
     } else if (this.isHost && wasKnown) {
       this.broadcastLobby();
     }
-    if (departed && !wasHost && this.hasJoined) {
-      this.chatReceived.emit({
-        kind: 'system',
-        from: id,
-        name: departed.name,
-        colour: departed.colour,
-        isSelf: false,
-        text: `${departed.name || 'unnamed'} left the climb`,
-      });
-    }
+    if (departed && !wasHost && this.hasJoined) this.announce(departed, 'left');
     if (wasKnown || wasHost) this.rosterChanged.emit();
   }
 
@@ -485,14 +477,7 @@ export class Session {
           this.refuse(from, 'That room is full.');
           return;
         }
-        const isNew = !this.players.has(from);
-        const info: PlayerInfo = {
-          id: from,
-          name: sanitiseName(msg.name),
-          colour: normaliseColourIndex(msg.colour),
-        };
-        this.players.set(from, info);
-        this.ensurePeer(info);
+        const added = this.upsertPlayer({ id: from, name: msg.name, colour: msg.colour });
         this.transport.send(from, {
           t: 'welcome',
           hostId: this.hostId ?? this.self.id,
@@ -501,16 +486,7 @@ export class Session {
         });
         this.broadcastLobby();
         this.rosterChanged.emit();
-        if (isNew) {
-          this.chatReceived.emit({
-            kind: 'system',
-            from,
-            name: info.name,
-            colour: info.colour,
-            isSelf: false,
-            text: `${info.name || 'unnamed'} joined the climb`,
-          });
-        }
+        if (added) this.announce(added, 'joined');
         break;
       }
 
@@ -570,24 +546,8 @@ export class Session {
     for (const player of players) {
       seen.add(player.id);
       if (player.id === this.self.id) continue;
-      const isNew = !this.players.has(player.id);
-      const info: PlayerInfo = {
-        ...player,
-        name: sanitiseName(player.name),
-        colour: normaliseColourIndex(player.colour),
-      };
-      this.players.set(player.id, info);
-      this.ensurePeer(info);
-      if (announce && isNew) {
-        this.chatReceived.emit({
-          kind: 'system',
-          from: info.id,
-          name: info.name,
-          colour: info.colour,
-          isSelf: false,
-          text: `${info.name || 'unnamed'} joined the climb`,
-        });
-      }
+      const added = this.upsertPlayer(player);
+      if (announce && added) this.announce(added, 'joined');
     }
     // Keep ourselves even if the host's copy of the roster lags behind.
     this.players.set(this.self.id, this.self);
@@ -595,18 +555,34 @@ export class Session {
       if (id !== this.self.id && !seen.has(id)) {
         const departed = this.players.get(id);
         this.removePeer(id);
-        if (announce && departed) {
-          this.chatReceived.emit({
-            kind: 'system',
-            from: id,
-            name: departed.name,
-            colour: departed.colour,
-            isSelf: false,
-            text: `${departed.name || 'unnamed'} left the climb`,
-          });
-        }
+        if (announce && departed) this.announce(departed, 'left');
       }
     }
+  }
+
+  private announce(player: PlayerInfo, event: 'joined' | 'left'): void {
+    const { id, name, colour } = player;
+    this.chatReceived.emit({
+      kind: 'system',
+      from: id,
+      name,
+      colour,
+      isSelf: false,
+      text: `${name || 'unnamed'} ${event} the climb`,
+    });
+  }
+
+  /** Return only newcomers so repeated greetings and rosters stay quiet. */
+  private upsertPlayer(player: PlayerInfo): PlayerInfo | null {
+    const isNew = !this.players.has(player.id);
+    const info = {
+      id: player.id,
+      name: sanitiseName(player.name),
+      colour: normaliseColourIndex(player.colour),
+    };
+    this.players.set(info.id, info);
+    this.ensurePeer(info);
+    return isNew ? info : null;
   }
 
   /** Makes sure a peer has a ghost, a buffer and a timeline. */

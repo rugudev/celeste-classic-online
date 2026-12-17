@@ -8,6 +8,7 @@
  */
 
 import { BTN_DASH, BTN_DOWN, BTN_JUMP, BTN_LEFT, BTN_RIGHT, BTN_UP } from '../engine/input.ts';
+import type { ConnectionError } from '../net/connection.ts';
 import { cssColour } from '../engine/palette.ts';
 import { ghostColour } from '../ghosts/render.ts';
 import { MAX_CHAT_LENGTH, MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
@@ -77,25 +78,6 @@ const SELF_COLOUR = cssColour(8);
 const MAX_CHAT_HISTORY = 100;
 /** How long an incoming chat toast stays visible when chat is closed. */
 const CHAT_TOAST_MS = 4000;
-
-/**
- * Why a session ended, and what can be done about it.
- *
- * The heading is part of the message: an attempt that never got as far as a
- * room was not a "disconnection", and calling it one sends the player looking
- * for a network problem they do not have.
- */
-export interface ErrorDetail {
-  /** Heading, e.g. 'can't join' or 'disconnected'. */
-  title: string;
-  message: string;
-  /**
-   * A room worth another attempt, if there is one (e.g. a join timeout or
-   * transient transport error). Never set for a host's own room or after a
-   * host has left: retrying those would reach nobody.
-   */
-  retryCode?: string | undefined;
-}
 
 export class Overlay {
   private readonly panel = el('div', 'overlay');
@@ -714,7 +696,7 @@ export class Overlay {
   }
 
   /** Ends the session with a reason, a heading that fits it, and a way on. */
-  showError(detail: ErrorDetail): void {
+  showError(detail: ConnectionError): void {
     const code = detail.retryCode ? normaliseRoomCode(detail.retryCode) : null;
     this.retryCode = code;
     this.setErrorHeading(detail.title);

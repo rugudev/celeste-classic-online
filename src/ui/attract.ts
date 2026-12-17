@@ -22,6 +22,7 @@ import {
   clearGhostDash,
   createGhost,
   drawGhosts,
+  ghostTerrain,
   resetGhostHair,
   updateGhostDash,
   updateGhostHair,
@@ -413,10 +414,7 @@ export class Attract {
     g.pal();
     drawGhosts(g, this.ghosts, world.levelIndex(), {
       showName: false,
-      blocked: (x, y, w, h) => world.blockedAt(x, y, w, h),
-      ...(this.hints
-        ? { hidden: (x: number, y: number, w: number, h: number) => world.hiddenAt(x, y, w, h) }
-        : {}),
+      ...ghostTerrain(world, this.hints),
     });
   }
 
