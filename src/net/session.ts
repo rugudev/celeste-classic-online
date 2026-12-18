@@ -8,6 +8,7 @@ import { PLATFORM_CYCLE } from '../game/objects/platform.ts';
 import type { World } from '../game/world.ts';
 import { SnapshotBuffer } from '../ghosts/interp.ts';
 import {
+  GHOST_COLOURS,
   createGhost,
   ghostColour,
   normaliseColourIndex,
@@ -118,8 +119,6 @@ export interface PeerView {
 export interface SessionOptions {
   transport: Transport;
   name: string;
-  /** Index into GHOST_COLOURS. */
-  colour: number;
   /** Whether this peer created the room and so arbitrates the roster. */
   isHost: boolean;
   now?: () => number;
@@ -173,7 +172,9 @@ export class Session {
     this.self = {
       id: options.transport.selfId,
       name: sanitiseName(options.name),
-      colour: normaliseColourIndex(options.colour),
+      // A host takes the first colour; a joiner's is a placeholder until the
+      // host's roster says which one it was given.
+      colour: 0,
     };
   }
 
@@ -303,12 +304,8 @@ export class Session {
     return this.hostId;
   }
 
-  setIdentity(name: string, colour: number): void {
-    this.self = {
-      ...this.self,
-      name: sanitiseName(name),
-      colour: normaliseColourIndex(colour),
-    };
+  setIdentity(name: string): void {
+    this.self = { ...this.self, name: sanitiseName(name) };
     if (!this.running) return;
     this.players.set(this.self.id, this.self);
     if (this.isHost) this.broadcastLobby();
@@ -389,7 +386,6 @@ export class Session {
       t: 'hello',
       version: PROTOCOL_VERSION,
       name: this.self.name,
-      colour: this.self.colour,
     });
   }
 
@@ -467,7 +463,9 @@ export class Session {
           this.refuse(from, mismatch);
           return;
         }
-        const added = this.upsertPlayer({ id: from, name: msg.name, colour: msg.colour });
+        // A repeated hello (a rename, or a lost reply) keeps the colour given.
+        const colour = this.players.get(from)?.colour ?? this.nextColour();
+        const added = this.upsertPlayer({ id: from, name: msg.name, colour });
         this.transport.send(from, {
           t: 'welcome',
           hostId: this.hostId ?? this.self.id,
@@ -535,7 +533,10 @@ export class Session {
     const seen = new Set<PeerId>();
     for (const player of players) {
       seen.add(player.id);
-      if (player.id === this.self.id) continue;
+      if (player.id === this.self.id) {
+        this.self = { ...this.self, colour: normaliseColourIndex(player.colour) };
+        continue;
+      }
       const added = this.upsertPlayer(player);
       if (announce && added) this.announce(added, 'joined');
     }
@@ -560,6 +561,18 @@ export class Session {
       isSelf: false,
       text: `${name || 'unnamed'} ${event} the climb`,
     });
+  }
+
+  /**
+   * The colour for the next player to join: the first in GHOST_COLOURS that
+   * nobody in the room is wearing. Ordered rather than random so that two
+   * players only share a colour once every colour is taken - and then the
+   * least-worn one, earliest first, is handed out again.
+   */
+  private nextColour(): number {
+    const worn = new Array<number>(GHOST_COLOURS.length).fill(0);
+    for (const player of this.players.values()) worn[normaliseColourIndex(player.colour)]++;
+    return worn.indexOf(Math.min(...worn));
   }
 
   /** Return only newcomers so repeated greetings and rosters stay quiet. */

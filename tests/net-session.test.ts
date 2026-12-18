@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { GHOST_COLOURS } from '../src/ghosts/render.ts';
 import { BTN_RIGHT } from '../src/engine/input.ts';
 import { TICK_MS } from '../src/engine/loop.ts';
 import { CART_TYPES } from '../src/game/objects/index.ts';
@@ -40,7 +41,6 @@ describe('Session', () => {
       const host = new Session({
         transport: hostT,
         name: 'host',
-        colour: 0,
         isHost: true,
         now: () => clock,
       });
@@ -58,7 +58,6 @@ describe('Session', () => {
       const host = new Session({
         transport: hostT,
         name: 'host',
-        colour: 0,
         isHost: true,
         now: () => clock,
       });
@@ -76,7 +75,6 @@ describe('Session', () => {
       const alone = new Session({
         transport: aloneT,
         name: 'guest',
-        colour: 1,
         isHost: false,
         now: () => 1000,
       });
@@ -97,7 +95,6 @@ describe('Session', () => {
       const host = new Session({
         transport: hostT,
         name: 'host',
-        colour: 0,
         isHost: true,
         now: () => hostTime,
       });
@@ -107,7 +104,6 @@ describe('Session', () => {
       const joiner = new Session({
         transport: joinT,
         name: 'guest',
-        colour: 2,
         isHost: false,
         now: () => hostTime + skew,
       });
@@ -132,8 +128,8 @@ describe('Session', () => {
     let clock = 1000;
     const now = (): number => clock;
 
-    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true, now });
-    const joiner = new Session({ transport: joinT, name: 'guest', colour: 2, isHost: false, now });
+    const host = new Session({ transport: hostT, name: 'host', isHost: true, now });
+    const joiner = new Session({ transport: joinT, name: 'guest', isHost: false, now });
     track(host, hostT);
     track(joiner, joinT);
 
@@ -196,7 +192,7 @@ describe('Session', () => {
 
   it('refuses a joiner running a mismatched protocol version and ignores its snapshots', async () => {
     const [hostT, badT] = await connectedPair();
-    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
+    const host = new Session({ transport: hostT, name: 'host', isHost: true });
     track(host, hostT);
     cleanups.push(() => badT.leave());
     host.start();
@@ -210,7 +206,6 @@ describe('Session', () => {
       t: 'hello',
       version: PROTOCOL_VERSION + 99,
       name: 'future',
-      colour: 1,
     });
 
     expect(received).toHaveLength(1);
@@ -226,7 +221,7 @@ describe('Session', () => {
 
   it('emits onRefused when the host rejects us', async () => {
     const [hostT, joinT] = await connectedPair();
-    const joiner = new Session({ transport: joinT, name: 'guest', colour: 0, isHost: false });
+    const joiner = new Session({ transport: joinT, name: 'guest', isHost: false });
     track(joiner, joinT);
     cleanups.push(() => hostT.leave());
 
@@ -251,7 +246,7 @@ describe('Session', () => {
       const name = `p${i}`;
       const transport = new MemoryTransport(network, name);
       await transport.join(room);
-      const session = new Session({ transport, name, colour: 0, isHost: i === 0 });
+      const session = new Session({ transport, name, isHost: i === 0 });
       track(session, transport);
       session.start();
       sessions.push(session);
@@ -262,12 +257,47 @@ describe('Session', () => {
       expect(session.roster()).toHaveLength(9);
       expect(session.roster().some((player) => player.id === 'p8')).toBe(true);
     }
+
+    // Colours go out in order, and repeat only once all of them are worn.
+    const colourOf = (session: Session, id: string): number | undefined =>
+      session.roster().find((player) => player.id === id)?.colour;
+    const expected = [0, 1, 2, 3, 4, 5, 0, 1, 2];
+    for (const session of sessions) {
+      // Everyone sees everyone else in the same colour.
+      expect(expected.map((_, i) => colourOf(session, `p${i}`))).toEqual(expected);
+    }
+  });
+
+  it("hands a departed player's colour to the next to join", async () => {
+    const network = new MemoryNetwork();
+    const room = makeRoomCode();
+    const join = async (name: string, isHost: boolean): Promise<Session> => {
+      const transport = new MemoryTransport(network, name);
+      await transport.join(room);
+      const session = new Session({ transport, name, isHost });
+      track(session, transport);
+      session.start();
+      return session;
+    };
+    const colours = (session: Session): Record<string, number> =>
+      Object.fromEntries(session.roster().map((p) => [p.name, p.colour]));
+
+    const host = await join('host', true);
+    await join('alice', false);
+    const bob = await join('bob', false);
+    expect(colours(host)).toEqual({ host: 0, alice: 1, bob: 2 });
+
+    // Alice keeps her colour when Bob leaves; the next to join takes his.
+    bob.stop();
+    const carol = await join('carol', false);
+    expect(colours(host)).toEqual({ host: 0, alice: 1, carol: 2 });
+    expect(colours(carol)).toEqual(colours(host));
   });
 
   it('drops malformed snapshot bytes without throwing', async () => {
     const [hostT, joinT] = await connectedPair();
-    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
-    const joiner = new Session({ transport: joinT, name: 'guest', colour: 1, isHost: false });
+    const host = new Session({ transport: hostT, name: 'host', isHost: true });
+    const joiner = new Session({ transport: joinT, name: 'guest', isHost: false });
     track(host, hostT);
     track(joiner, joinT);
     host.start();
@@ -292,9 +322,9 @@ describe('Session', () => {
     await aT.join(room);
     await bT.join(room);
 
-    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
-    const a = new Session({ transport: aT, name: 'alice', colour: 1, isHost: false });
-    const b = new Session({ transport: bT, name: 'bob', colour: 2, isHost: false });
+    const host = new Session({ transport: hostT, name: 'host', isHost: true });
+    const a = new Session({ transport: aT, name: 'alice', isHost: false });
+    const b = new Session({ transport: bT, name: 'bob', isHost: false });
     track(host, hostT);
     track(a, aT);
     track(b, bT);
@@ -328,14 +358,12 @@ describe('Session', () => {
     const host = new Session({
       transport: hostT,
       name: 'host',
-      colour: 0,
       isHost: true,
       now,
     });
     const joiner = new Session({
       transport: joinT,
       name: 'old',
-      colour: 1,
       isHost: false,
       now,
     });
@@ -349,15 +377,17 @@ describe('Session', () => {
     const peerEntry = joiner.roster().find((p) => !p.isSelf);
     expect(peerEntry?.ping).toBe(0);
 
-    // Rename & recolour propagate to the host and ghost.
-    joiner.setIdentity('newname', 4);
+    // A rename propagates to the host and ghost, and keeps the colour given.
+    const colourBefore = host.roster().find((p) => !p.isSelf)?.colour;
+    joiner.setIdentity('newname');
     expect(host.roster().find((p) => !p.isSelf)?.name).toBe('newname');
+    expect(host.roster().find((p) => !p.isSelf)?.colour).toBe(colourBefore);
     expect(host.visibleGhosts()[0]?.name).toBe('newname');
   });
 
-  it('normalises out-of-range peer colours and ignores refused messages sent to the host', async () => {
+  it('ignores a colour a peer claims for itself and refused messages sent to the host', async () => {
     const [hostT, peerT] = await connectedPair();
-    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
+    const host = new Session({ transport: hostT, name: 'host', isHost: true });
     track(host, hostT);
     cleanups.push(() => peerT.leave());
 
@@ -365,20 +395,21 @@ describe('Session', () => {
     host.onRefused((r) => refusedReasons.push(r));
     host.start();
 
-    peerT.send(ALL, { t: 'hello', version: PROTOCOL_VERSION, name: 'weird', colour: -3.5 });
+    // An older build's hello still names a colour; the host gives out its own.
+    const claim = { t: 'hello', version: PROTOCOL_VERSION, name: 'weird', colour: 3 } as const;
+    peerT.send(ALL, claim);
     peerT.send(hostT.selfId, { t: 'refused', reason: 'spoofed', version: PROTOCOL_VERSION });
 
     expect(refusedReasons).toEqual([]);
     const peer = host.roster().find((p) => !p.isSelf);
-    expect(peer?.colour).toBeGreaterThanOrEqual(0);
-    expect(Number.isInteger(peer?.colour)).toBe(true);
-    expect(host.visibleGhosts()[0]?.colour).toBeTypeOf('number');
+    expect(peer?.colour).toBe(1);
+    expect(host.visibleGhosts()[0]?.colour).toBe(GHOST_COLOURS[1]);
   });
 
   it('does not emit duplicate roster updates when a peer says bye and then disconnects', async () => {
     const [hostT, joinT] = await connectedPair();
-    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
-    const joiner = new Session({ transport: joinT, name: 'guest', colour: 1, isHost: false });
+    const host = new Session({ transport: hostT, name: 'host', isHost: true });
+    const joiner = new Session({ transport: joinT, name: 'guest', isHost: false });
     track(host, hostT);
     track(joiner, joinT);
     host.start();
@@ -399,8 +430,8 @@ describe('Session', () => {
     let clock = 1000;
     const now = (): number => clock;
 
-    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true, now });
-    const joiner = new Session({ transport: joinT, name: 'guest', colour: 1, isHost: false, now });
+    const host = new Session({ transport: hostT, name: 'host', isHost: true, now });
+    const joiner = new Session({ transport: joinT, name: 'guest', isHost: false, now });
     track(host, hostT);
     track(joiner, joinT);
 
@@ -429,7 +460,7 @@ describe('Session', () => {
 
   it('counts a host as joined the moment it starts, because it is in its own room', async () => {
     const [hostT] = await connectedPair();
-    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
+    const host = new Session({ transport: hostT, name: 'host', isHost: true });
     track(host, hostT);
 
     let joins = 0;
@@ -444,7 +475,7 @@ describe('Session', () => {
 
   it('does not count a joiner as joined until a host answers', async () => {
     const [hostT, joinT] = await connectedPair();
-    const joiner = new Session({ transport: joinT, name: 'guest', colour: 0, isHost: false });
+    const joiner = new Session({ transport: joinT, name: 'guest', isHost: false });
     track(joiner, joinT);
     cleanups.push(() => hostT.leave());
 
@@ -465,7 +496,7 @@ describe('Session', () => {
 
       // A host starting this late never saw the first hello, so being welcomed
       // at all depends on the greeting being repeated.
-      const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
+      const host = new Session({ transport: hostT, name: 'host', isHost: true });
       track(host, hostT);
       host.start();
       expect(joiner.isJoined).toBe(false);
@@ -482,7 +513,7 @@ describe('Session', () => {
 
   it('repeats its greeting until answered, and stops once refused', async () => {
     const [hostT, joinT] = await connectedPair();
-    const joiner = new Session({ transport: joinT, name: 'guest', colour: 0, isHost: false });
+    const joiner = new Session({ transport: joinT, name: 'guest', isHost: false });
     track(joiner, joinT);
     cleanups.push(() => hostT.leave());
 
@@ -516,8 +547,8 @@ describe('Session', () => {
 
   it('announces joining only once, however many lobby messages arrive', async () => {
     const [hostT, joinT] = await connectedPair();
-    const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
-    const joiner = new Session({ transport: joinT, name: 'guest', colour: 0, isHost: false });
+    const host = new Session({ transport: hostT, name: 'host', isHost: true });
+    const joiner = new Session({ transport: joinT, name: 'guest', isHost: false });
     track(host, hostT);
     track(joiner, joinT);
 
@@ -529,7 +560,7 @@ describe('Session', () => {
     expect(joins).toBe(1);
 
     // A later roster broadcast is not a second arrival.
-    host.setIdentity('host2', 1);
+    host.setIdentity('host2');
 
     expect(joins).toBe(1);
   });
@@ -537,8 +568,8 @@ describe('Session', () => {
   describe('chat', () => {
     it('delivers chat messages between peers with authoritative sender name and colour', async () => {
       const [hostT, joinT] = await connectedPair();
-      const host = new Session({ transport: hostT, name: 'alex', colour: 1, isHost: true });
-      const joiner = new Session({ transport: joinT, name: 'maya', colour: 3, isHost: false });
+      const host = new Session({ transport: hostT, name: 'alex', isHost: true });
+      const joiner = new Session({ transport: joinT, name: 'maya', isHost: false });
       track(host, hostT);
       track(joiner, joinT);
 
@@ -567,7 +598,7 @@ describe('Session', () => {
       expect(hostLog[1]).toMatchObject({
         kind: 'chat',
         name: 'maya',
-        colour: 3,
+        colour: 1,
         isSelf: false,
         text: 'glhf! ready?',
       });
@@ -585,8 +616,8 @@ describe('Session', () => {
       await rogueT.join('room');
       await guestT.join('room');
 
-      const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true });
-      const guest = new Session({ transport: guestT, name: 'guest', colour: 2, isHost: false });
+      const host = new Session({ transport: hostT, name: 'host', isHost: true });
+      const guest = new Session({ transport: guestT, name: 'guest', isHost: false });
       track(host, hostT);
       track(guest, guestT);
       cleanups.push(() => rogueT.leave());
@@ -613,11 +644,10 @@ describe('Session', () => {
       const [hostT, joinT] = await connectedPair();
       let clock = 1000;
       const now = (): number => clock;
-      const host = new Session({ transport: hostT, name: 'host', colour: 0, isHost: true, now });
+      const host = new Session({ transport: hostT, name: 'host', isHost: true, now });
       const joiner = new Session({
         transport: joinT,
         name: 'guest',
-        colour: 1,
         isHost: false,
         now,
       });

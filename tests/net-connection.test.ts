@@ -20,7 +20,6 @@ function peer(isHost = false) {
     transport,
     isHost,
     name: isHost ? 'host' : 'guest',
-    colour: 0,
   });
   connections.push(connection);
   const events = { joined: vi.fn(), failed: vi.fn(), roster: vi.fn(), chat: vi.fn() };

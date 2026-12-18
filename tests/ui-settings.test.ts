@@ -1,5 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { GHOST_COLOURS } from '../src/ghosts/render.ts';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   DEFAULT_PREFERENCES,
   loadSettings,
@@ -47,15 +46,6 @@ describe('settings', () => {
     }
   });
 
-  it('assigns a random ghost colour when starting with empty storage', () => {
-    const spy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
-    try {
-      expect(loadSettings().colour).toBe(Math.floor(0.5 * GHOST_COLOURS.length));
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
   it('survives a store that throws, and still suggests a usable name', () => {
     store.broken = true;
     const settings = loadSettings();
@@ -96,7 +86,9 @@ describe('preferences', () => {
   it('keeps settings saved before preferences existed, adding the defaults', () => {
     store.write(KEY, JSON.stringify({ name: 'rugu', colour: 2, muted: true, room: 'K7QF2' }));
     const settings = loadSettings();
-    expect(settings).toMatchObject({ name: 'rugu', colour: 2, muted: true, room: 'K7QF2' });
+    expect(settings).toMatchObject({ name: 'rugu', muted: true, room: 'K7QF2' });
+    // The colour once saved here is the host's to give out now, so it is dropped.
+    expect(settings).not.toHaveProperty('colour');
     expect(settings.volume).toBe(1);
     expect(settings.showGhosts).toBe(true);
     expect(settings.roomHints).toBe(true);

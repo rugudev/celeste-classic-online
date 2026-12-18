@@ -18,8 +18,10 @@ import type { PeerId } from './transport.ts';
  *   room's objects are otherwise a function of each client's own tick count
  *   and drift apart (issue #8).
  * Version 3: `chat`, so players in a room can message each other live.
+ * Version 4: colours are handed out by the host, in order, rather than picked
+ *   at random by each player - so `hello` no longer carries one.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /** The longest name we will accept from a peer, in characters. */
 export const MAX_NAME_LENGTH = 10;
@@ -30,7 +32,7 @@ export const MAX_CHAT_LENGTH = 160;
 export interface PlayerInfo {
   id: PeerId;
   name: string;
-  /** Index into GHOST_COLOURS, not a palette index. */
+  /** Index into GHOST_COLOURS, not a palette index. Assigned by the host. */
   colour: number;
 }
 
@@ -39,7 +41,6 @@ export interface HelloMessage {
   t: 'hello';
   version: number;
   name: string;
-  colour: number;
 }
 
 /**
@@ -174,7 +175,7 @@ export function isProtocolMessage(v: unknown): v is ProtocolMessage {
 
   switch (v.t) {
     case 'hello':
-      return isFiniteNumber(v.version) && typeof v.name === 'string' && isFiniteNumber(v.colour);
+      return isFiniteNumber(v.version) && typeof v.name === 'string';
     case 'welcome':
     case 'lobby':
       return typeof v.hostId === 'string' && isPlayerList(v.players);

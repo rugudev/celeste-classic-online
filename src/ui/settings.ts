@@ -7,7 +7,6 @@
  */
 
 import { readStored, writeStored } from './storage.ts';
-import { GHOST_COLOURS } from '../ghosts/render.ts';
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import { normaliseRoomCode } from '../net/transport.ts';
 
@@ -15,12 +14,6 @@ const KEY = 'celeste-classic-online.settings';
 
 export interface Settings {
   name: string;
-  /**
-   * Index into GHOST_COLOURS. Assigned rather than chosen: a player never sees
-   * their own ghost, so picking a colour is a decision with no feedback. It is
-   * remembered so that you look the same to your friends each time.
-   */
-  colour: number;
   muted: boolean;
   /**
    * The room this player last hosted, or '' if they never have. Remembered so
@@ -82,10 +75,6 @@ export function loadSettings(): Settings {
   const d = DEFAULT_PREFERENCES;
   return {
     name: typeof s.name === 'string' ? sanitiseName(s.name) : '',
-    colour:
-      typeof s.colour === 'number' && s.colour >= 0 && s.colour < GHOST_COLOURS.length
-        ? Math.floor(s.colour)
-        : suggestColour(),
     muted: bool(s.muted, d.muted),
     room: typeof s.room === 'string' ? (normaliseRoomCode(s.room) ?? '') : '',
     volume:
@@ -101,14 +90,6 @@ export function loadSettings(): Settings {
 
 export function saveSettings(settings: Settings): void {
   writeStored(KEY, settings);
-}
-
-/**
- * A colour for a new player. Random so that two friends starting fresh are
- * unlikely to turn up as the same ghost; the host does not coordinate these.
- */
-export function suggestColour(): number {
-  return Math.floor(Math.random() * GHOST_COLOURS.length);
 }
 
 /** A friendly default so nobody has to think of a name to start playing. */

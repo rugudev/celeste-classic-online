@@ -122,7 +122,7 @@ async function boot(): Promise<void> {
   const settings = loadSettings();
   if (!settings.name) settings.name = suggestName();
   // Write back unconditionally: `loadSettings` fills in anything missing - the
-  // auto-assigned colour in particular - and it should stay put from now on.
+  // suggested name in particular - and it should stay put from now on.
   saveSettings(settings);
 
   // Set once the overlay exists: the audio is built before it, and can report
@@ -243,7 +243,6 @@ async function boot(): Promise<void> {
     connection = new RoomConnection({
       transport: new TrysteroTransport(),
       name,
-      colour: settings.colour,
       isHost,
     });
     void connection.start(code, {
@@ -322,7 +321,7 @@ async function boot(): Promise<void> {
       onNameChange: (name) => {
         settings.name = name;
         saveSettings(settings);
-        session?.setIdentity(name, settings.colour);
+        session?.setIdentity(name);
       },
       onToggleMute: () => toggleMute(),
       onOpenSettings: () =>
