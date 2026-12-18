@@ -1,7 +1,7 @@
 import { SHEET_W } from '../engine/gfx.ts';
 import { cssColour } from '../engine/palette.ts';
 import { SUMMIT_LEVEL } from '../game/constants.ts';
-import { positionGroups, type Climber } from './climbers.ts';
+import { groupClimbers, type Climber } from './climbers.ts';
 import { CLIMBER, IDLE_CLIMBER_SPRITE } from './icons.ts';
 
 // Offsets are measured from the front climber's feet, in sprite pixels.
@@ -11,15 +11,21 @@ const POSES = [
   { dx: -6, dy: 8, size: 0.69, opacity: 0.79 },
 ];
 
+/** Where `room` starts on a trail `width` pixels wide. */
+function roomX(width: number, scale: number, room: number): number {
+  return Math.round(10 * scale + ((width - 26 * scale) * room) / SUMMIT_LEVEL);
+}
+
+/** Every group stands at its true room, the same as on the mountain. Groups in
+ * neighbouring rooms overlap rather than push each other, so you never look
+ * further up the climb than you are. */
 export function trailGroups(climbers: readonly Climber[], width: number, scale: number) {
-  return positionGroups(climbers, 10 * scale, width - 16 * scale, 15 * scale).map(
-    ({ level, position, visible, extra }) => ({
-      level,
-      x: Math.round(position),
-      hair: visible.map((c) => c.hair),
-      extra,
-    }),
-  );
+  return groupClimbers(climbers).map(({ level, visible, extra }) => ({
+    level,
+    x: roomX(width, scale, level),
+    hair: visible.map((c) => c.hair),
+    extra,
+  }));
 }
 
 function drawIdle(
@@ -63,11 +69,11 @@ export function drawTrail(
   const groups = trailGroups(climbers, width, scale);
   const start = 10 * scale;
   const span = width - 26 * scale;
-  const x = (room: number) => Math.round(start + (span * room) / SUMMIT_LEVEL);
+  const x = (room: number) => roomX(width, scale, room);
   const y = (at: number) =>
     height - 4 - Math.round(Math.max(0, Math.min(1, (at - start) / span)) * (compact ? 2 : 11));
   const pole = width - 6 * scale;
-  const reached = groups.find((g) => g.level === level)?.x ?? x(level);
+  const reached = x(level);
   ctx.clearRect(0, 0, width, height);
   for (let room = 0; room <= SUMMIT_LEVEL; room++) {
     const from = room === 0 ? 0 : x(room);

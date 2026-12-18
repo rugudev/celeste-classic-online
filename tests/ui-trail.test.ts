@@ -23,26 +23,40 @@ describe('trail groups', () => {
     expect(group.extra).toBe(0);
   });
 
-  it.each([1, 2])('leaves space between neighboring groups at %ix', (scale) => {
+  it.each([1, 2])('keeps every group at its true room at %ix', (scale) => {
+    const start = 10 * scale;
+    const span = 360 - 26 * scale;
     for (let level = 1; level < SUMMIT_LEVEL; level++) {
       const groups = trailGroups(
         [climber(level, true), climber(level + 1), climber(level - 1)],
         360,
         scale,
       );
-      const [first, middle, last] = groups;
-      expect(first.x).toBeGreaterThanOrEqual(10 * scale);
-      expect(middle.x - first.x).toBeGreaterThanOrEqual(15 * scale);
-      expect(last.x - middle.x).toBeGreaterThanOrEqual(15 * scale);
-      expect(last.x).toBeLessThanOrEqual(360 - 16 * scale);
+      for (const group of groups) {
+        expect(group.x).toBe(Math.round(start + (span * group.level) / SUMMIT_LEVEL));
+      }
     }
   });
 
-  it('preserves room order when every room is occupied in a compact header', () => {
+  it('does not move you ahead when someone is behind you', () => {
+    for (const [width, scale] of [
+      [360, 2],
+      [180, 2],
+      [120, 1],
+    ]) {
+      const alone = trailGroups([climber(1, true)], width, scale)[0].x;
+      const withFriend = trailGroups([climber(1, true), climber(0)], width, scale);
+      expect(withFriend.find((g) => g.level === 1)?.x).toBe(alone);
+    }
+  });
+
+  it('keeps room order when every room is occupied in a compact header', () => {
     const players = Array.from({ length: SUMMIT_LEVEL + 1 }, (_, i) => climber(i, i === 14));
-    const groups = trailGroups(players, 72, 1);
+    const groups = trailGroups(players, 72, 1).sort((a, b) => a.level - b.level);
     expect(groups).toHaveLength(players.length);
-    for (let i = 1; i < groups.length; i++) expect(groups[i].x).toBeGreaterThan(groups[i - 1].x);
+    for (let i = 1; i < groups.length; i++) {
+      expect(groups[i].x).toBeGreaterThanOrEqual(groups[i - 1].x);
+    }
   });
 });
 
