@@ -4,23 +4,9 @@ A fan-made browser port of [Celeste Classic](https://maddymakesgamesinc.itch.io/
 by **Maddy Thorson and Noel Berry**. Climb solo or with friends.
 Other players appear as ghosts and can't affect your climb.
 
-## Play
+![Four climbers racing through the same room](docs/showcase.gif)
 
-Choose **Climb Solo** to play on your own. Your best altitude is saved in this browser.
-
-For multiplayer, choose **Climb Together → Host a Room** and share the invite link
-or room code. Keep the host window open while you play.
-
-| Action | Keys |
-| --- | --- |
-| Move | Arrow keys |
-| Jump | Z or C |
-| Dash | X or V |
-| Chat | T or / |
-| Toggle sound | M |
-| Settings or close chat | Esc |
-
-Touch controls are available on mobile.
+Watch the full showcase [on YouTube](https://www.youtube.com/watch?v=DhQXXZ76mkA).
 
 ## How multiplayer works
 
