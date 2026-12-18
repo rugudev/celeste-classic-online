@@ -364,6 +364,49 @@ button.topbar-icon:focus-visible {
   }
 }
 
+/* Keep the portrait game square and let it shrink for the HUD and controls.
+   Use the whole square even between integer pixel scales. */
+@media (orientation: portrait) and (max-width: 659px) {
+  #stage.in-game {
+    flex: 0 1 100vw;
+    container-type: size;
+  }
+
+  #stage.in-game #screen {
+    min-width: 100cqmin;
+    min-height: 100cqmin;
+  }
+
+  #stage.in-game ~ #touch {
+    flex-grow: 1;
+  }
+
+  /* Altitude stays beside Leave. The trail gets its own row. */
+  #topbar:has(.hb-trail) {
+    /* The header's 1px border completes the 12px gap below the trail. */
+    --trail-bottom: 11px;
+    padding-bottom: calc(8px + 30px + var(--trail-bottom));
+  }
+
+  #topbar .hb-trail {
+    display: contents;
+  }
+
+  #topbar .hb-caption {
+    position: static;
+    align-self: center;
+    transform: none;
+    padding: 0;
+    font-size: 12px;
+  }
+
+  #topbar .hb-trail .hb-mountain {
+    inset: auto auto var(--trail-bottom) 50%;
+    transform: translateX(-50%);
+    width: calc(min(var(--trail-width), 100%) - 2 * 12px);
+  }
+}
+
 .hb-best {
   position: absolute;
   height: 1px;
