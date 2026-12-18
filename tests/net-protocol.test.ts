@@ -26,6 +26,11 @@ describe('isProtocolMessage', () => {
     for (const msg of valid) expect(isProtocolMessage(msg)).toBe(true);
   });
 
+  it('lets a hello from another version through on its version alone, so it can be refused', () => {
+    expect(isProtocolMessage({ t: 'hello', version: PROTOCOL_VERSION + 1 })).toBe(true);
+    expect(isProtocolMessage({ t: 'hello', version: PROTOCOL_VERSION - 1, nick: 'a' })).toBe(true);
+  });
+
   it('rejects non-objects, unknown kinds, missing fields, and non-finite numbers', () => {
     const hostile: unknown[] = [
       null,
@@ -38,7 +43,8 @@ describe('isProtocolMessage', () => {
       { t: 'hello', version: '1', name: 'a', colour: 0 },
       { t: 'hello', version: Number.NaN, name: 'a', colour: 0 },
       { t: 'hello', version: Infinity, name: 'a', colour: 0 },
-      { t: 'hello', version: 1, name: 123, colour: 0 },
+      { t: 'hello', version: PROTOCOL_VERSION, name: 123, colour: 0 },
+      { t: 'hello', version: PROTOCOL_VERSION },
       { t: 'welcome', hostId: 'h', players: 'not-an-array' },
       { t: 'welcome', hostId: 'h', players: [{ id: 'p1', name: 'a', colour: Number.NaN }] },
       { t: 'lobby', hostId: 123, players: [] },

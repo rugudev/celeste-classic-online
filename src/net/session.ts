@@ -386,6 +386,7 @@ export class Session {
       t: 'hello',
       version: PROTOCOL_VERSION,
       name: this.self.name,
+      colour: 0,
     });
   }
 

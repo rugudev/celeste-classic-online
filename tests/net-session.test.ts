@@ -7,7 +7,7 @@ import { World } from '../src/game/world.ts';
 import { INTERP_DELAY_MS } from '../src/ghosts/interp.ts';
 import { connectedPair, MemoryNetwork, MemoryTransport } from './helpers/memory.ts';
 import { PLATFORM_CYCLE } from '../src/game/objects/platform.ts';
-import { PROTOCOL_VERSION } from '../src/net/protocol.ts';
+import { PROTOCOL_VERSION, type ProtocolMessage } from '../src/net/protocol.ts';
 import { PeerTimeline, Session, type ChatEvent } from '../src/net/session.ts';
 import { ALL, makeRoomCode, type Transport } from '../src/net/transport.ts';
 import { loadCartMap, TestInput } from './helpers/cart.ts';
@@ -206,6 +206,7 @@ describe('Session', () => {
       t: 'hello',
       version: PROTOCOL_VERSION + 99,
       name: 'future',
+      colour: 0,
     });
 
     expect(received).toHaveLength(1);
@@ -217,6 +218,49 @@ describe('Session', () => {
     // Even if the refused peer sends snapshots anyway, they are dropped.
     badT.sendSnapshot(ALL, new Uint8Array(11).buffer);
     expect(host.visibleGhosts()).toHaveLength(0);
+  });
+
+  it('refuses a hello in a shape this version does not know, rather than ignore it', async () => {
+    const [hostT, futureT] = await connectedPair();
+    const host = new Session({ transport: hostT, name: 'host', isHost: true });
+    track(host, hostT);
+    cleanups.push(() => futureT.leave());
+    host.start();
+
+    const refusals: string[] = [];
+    futureT.onMessage((msg) => {
+      if (msg.t === 'refused') refusals.push(msg.reason);
+    });
+
+    // A later version might rename or drop any field but the version.
+    const hello = { t: 'hello', version: PROTOCOL_VERSION + 1, nick: 'future' };
+    // Cast: this is deliberately not a hello this version could send.
+    futureT.send(ALL, hello as unknown as ProtocolMessage);
+
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]).toContain('newer');
+    expect(host.roster()).toHaveLength(1);
+  });
+
+  it('greets in a shape a protocol 3 host can read, so it is refused rather than ignored', async () => {
+    const [oldHostT, joinT] = await connectedPair();
+    const joiner = new Session({ transport: joinT, name: 'guest', isHost: false });
+    track(joiner, joinT);
+    cleanups.push(() => oldHostT.leave());
+
+    const hellos: Record<string, unknown>[] = [];
+    oldHostT.onMessage((msg) => {
+      if (msg.t === 'hello') hellos.push({ ...msg });
+    });
+    joiner.start();
+
+    // What a protocol 3 build checked before it would read a hello at all.
+    const isFinite = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
+    expect(hellos).toHaveLength(1);
+    const [hello] = hellos;
+    expect(
+      isFinite(hello.version) && typeof hello.name === 'string' && isFinite(hello.colour),
+    ).toBe(true);
   });
 
   it('emits onRefused when the host rejects us', async () => {
@@ -396,8 +440,9 @@ describe('Session', () => {
     host.start();
 
     // An older build's hello still names a colour; the host gives out its own.
-    const claim = { t: 'hello', version: PROTOCOL_VERSION, name: 'weird', colour: 3 } as const;
-    peerT.send(ALL, claim);
+    const claim = { t: 'hello', version: PROTOCOL_VERSION, name: 'weird', colour: 3 };
+    // Cast: the type only allows the placeholder 0, but a peer can send anything.
+    peerT.send(ALL, claim as unknown as ProtocolMessage);
     peerT.send(hostT.selfId, { t: 'refused', reason: 'spoofed', version: PROTOCOL_VERSION });
 
     expect(refusedReasons).toEqual([]);

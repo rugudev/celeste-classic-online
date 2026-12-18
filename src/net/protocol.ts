@@ -41,6 +41,12 @@ export interface HelloMessage {
   t: 'hello';
   version: number;
   name: string;
+  /**
+   * Always 0, and ignored. Protocol 3 builds drop a hello without a numeric
+   * colour before they read its version, so without this a newer joiner gets
+   * no refusal from an older host - only a timeout that blames the network.
+   */
+  colour: 0;
 }
 
 /**
@@ -175,7 +181,12 @@ export function isProtocolMessage(v: unknown): v is ProtocolMessage {
 
   switch (v.t) {
     case 'hello':
-      return isFiniteNumber(v.version) && typeof v.name === 'string';
+      // A hello from another version only needs its version to get through, so
+      // that the host can refuse it with the reason rather than drop it
+      // unanswered. The session reads nothing else until the version matches.
+      return (
+        isFiniteNumber(v.version) && (v.version !== PROTOCOL_VERSION || typeof v.name === 'string')
+      );
     case 'welcome':
     case 'lobby':
       return typeof v.hostId === 'string' && isPlayerList(v.players);
