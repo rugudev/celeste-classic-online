@@ -23,7 +23,7 @@ import {
   BUTTON_COUNT,
 } from '../engine/input.ts';
 import { el } from './dom.ts';
-import { svgNode } from './icons.ts';
+import { type ActionIconName, actionIcon, pixelText, svgNode } from './icons.ts';
 
 const BIT_LEFT = 1 << BTN_LEFT;
 const BIT_RIGHT = 1 << BTN_RIGHT;
@@ -196,13 +196,23 @@ function buildDpadSvg(): DpadVisual {
   return { svg, disc, marks, arcs };
 }
 
+/** A touch action button: its pixel icon over a small caption in the cart's font. */
+function actionButton(name: ActionIconName, className: string): HTMLDivElement {
+  const button = el('div', className);
+  button.setAttribute('aria-label', name);
+  button.append(actionIcon(name), pixelText(name.toUpperCase(), 2, 'tc-caption'));
+  return button;
+}
+
 export class TouchControls {
   private readonly leftZone = el('div', 'tc-zone tc-zone-left');
   private readonly dpad: DpadVisual;
 
   private readonly rightZone = el('div', 'tc-zone tc-zone-right');
-  private readonly jumpBtn = el('div', 'tc-btn', 'jump');
-  private readonly dashBtn = el('div', 'tc-btn tc-dash', 'dash');
+  private readonly jumpBtn = actionButton('jump', 'tc-btn tc-jump');
+  private readonly dashBtn = actionButton('dash', 'tc-btn tc-dash');
+  /** Last hair colour shown on dash, so the style is only written on change. */
+  private hair = '';
 
   /** Active pointers on each zone -> the bitmask that pointer currently holds. */
   private readonly pointers = new Map<number, { kind: 'dpad' | 'action'; mask: number }>();
@@ -218,8 +228,9 @@ export class TouchControls {
     this.dpad = buildDpadSvg();
     this.leftZone.append(this.dpad.svg);
 
+    // Dash sits low and inboard, jump raised at the outer edge.
     const actions = el('div', 'tc-actions');
-    actions.append(this.jumpBtn, this.dashBtn);
+    actions.append(this.dashBtn, this.jumpBtn);
     this.rightZone.append(actions);
 
     this.root.replaceChildren(this.leftZone, this.rightZone);
@@ -254,6 +265,16 @@ export class TouchControls {
     this.enabled = true;
     this.syncVisibility();
     this.onEnable?.();
+  }
+
+  /**
+   * Paints the dash button in the hair's colour: red with a dash ready, blue
+   * once it is spent. Display only; called from render with the player's state.
+   */
+  setHairColour(colour: string): void {
+    if (colour === this.hair) return;
+    this.hair = colour;
+    this.dashBtn.style.setProperty('--hair', colour);
   }
 
   setVisible(visible: boolean): void {

@@ -113,17 +113,28 @@ body.touch-mode .field {
   width: 68px;
   height: 68px;
   border-radius: 50%;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   background: var(--surface);
   border: 2px solid var(--border);
   color: var(--fg);
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  text-transform: lowercase;
 }
 
-.tc-dash {
+.tc-icon,
+.tc-caption {
+  display: block;
+  flex: none;
+}
+
+.tc-caption {
+  color: #c2c3c7;
+}
+
+/* Jump is raised at the outer edge, dash sits low and inboard. */
+.tc-jump {
   transform: translateY(-22px);
 }
 
@@ -131,6 +142,24 @@ body.touch-mode .field {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
+}
+
+.tc-btn.active .tc-caption {
+  color: #fff;
+}
+
+/* Dash wears the hair colour (set from the game each frame): red with a dash
+   ready, blue once it is spent. Held, it lightens rather than turning red, so
+   the colour still reads. */
+.tc-dash {
+  color: var(--hair, #ff004d);
+  border-color: var(--hair, #ff004d);
+}
+
+.tc-dash.active {
+  background: var(--border);
+  border-color: var(--hair, #ff004d);
+  color: var(--hair, #ff004d);
 }
 
 /* Landscape phones: keep the canvas full-height and flank it with the pads. */
@@ -228,7 +257,7 @@ body.touch-mode .field {
     padding-top: 18px;
   }
 
-  .tc-dash {
+  .tc-jump {
     transform: translateY(-18px);
   }
 }

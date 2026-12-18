@@ -35,7 +35,15 @@ export function createHair(obj: { x: number; y: number }): HairNode[] {
  * blue once it is spent, flashing white/green with two.
  */
 export function setHairColor(g: Gfx, djump: number, frames: number): void {
-  g.pal(8, djump === 1 ? 8 : djump === 2 ? 7 + flr((frames / 3) % 2) * 4 : 12);
+  g.pal(8, hairColour(djump, frames));
+}
+
+/**
+ * Not from the cart: the palette index `set_hair_color` swaps in, so the touch
+ * dash button can wear the same colour as the hair.
+ */
+export function hairColour(djump: number, frames: number): number {
+  return djump === 1 ? 8 : djump === 2 ? 7 + flr((frames / 3) % 2) * 4 : 12;
 }
 
 /** port of: the mutating half of draw_hair */

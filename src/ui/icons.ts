@@ -484,6 +484,45 @@ const UI_ICONS = {
 
 export type UiIconName = keyof typeof UI_ICONS;
 
+// -- touch action buttons ----------------------------------------------------
+
+/**
+ * Jump is an arrow leaving the ground; dash is an arrow trailing speed lines.
+ * Drawn in `currentColor`, so the dash arrow can take the hair colour.
+ */
+const ACTION_ICONS = {
+  jump: [
+    '....#....',
+    '...###...',
+    '..#####..',
+    '.#######.',
+    '...###...',
+    '...###...',
+    '...###...',
+    '.........',
+    '#########',
+  ],
+  dash: [
+    '.......#...',
+    '.......##..',
+    '##.#######.',
+    '...########',
+    '##.#######.',
+    '.......##..',
+    '.......#...',
+  ],
+} as const satisfies Record<string, readonly string[]>;
+
+export type ActionIconName = keyof typeof ACTION_ICONS;
+
+/** The picture on a touch action button, painted in `currentColor`. */
+export function actionIcon(name: ActionIconName, scale = 3, className = 'tc-icon'): SVGSVGElement {
+  const rows = ACTION_ICONS[name];
+  const node = pixelSvg(rows[0].length, rows.length, scale, className);
+  paint(node, rows, { '#': { fill: 'currentColor' } });
+  return node;
+}
+
 /** A 12x12 monochrome pixel UI icon painted in `currentColor`. */
 export function uiIcon(name: UiIconName, scale = 2, className = 'ui-icon'): SVGSVGElement {
   const rows = UI_ICONS[name];

@@ -9,10 +9,13 @@
 import { loadCartAssets } from './assets.ts';
 import { Pico8Audio } from './engine/audio.ts';
 import { Gfx } from './engine/gfx.ts';
+import { cssColour } from './engine/palette.ts';
 import { createLayout } from './ui/layout.ts';
 import { Input, isEditableTarget } from './engine/input.ts';
 import { startLoop } from './engine/loop.ts';
 import { SUMMIT_LEVEL } from './game/constants.ts';
+import { hairColour } from './game/hair.ts';
+import type { Player } from './game/objects/player.ts';
 import { CART_TYPES } from './game/objects/index.ts';
 import { NO_INPUT, type MapData } from './game/types.ts';
 import { World } from './game/world.ts';
@@ -497,6 +500,10 @@ async function boot(): Promise<void> {
       heightBar.setVisible(overlay.inGame || (landingWide && attract !== null));
       touch.setVisible(overlay.inGame);
       if (overlay.inGame) {
+        // The dash button wears the hair colour. Between death and respawn
+        // there is no player, and it keeps the last colour.
+        const player = world.objects.find((o) => o.isPlayer) as Player | undefined;
+        if (player) touch.setHairColour(cssColour(hairColour(player.djump, world.frames)));
         heightBar.set(world.levelIndex(), bestEverLevel, session ? climbers(session) : []);
       } else if (landingWide && attract) {
         // No best-ever line: the landing page is an invitation, not a record of
