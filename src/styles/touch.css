@@ -140,13 +140,55 @@ body.touch-mode .field {
     padding-bottom: 4px;
   }
 
+  /* The room line and roster leave the column, so the canvas gets the full
+     height, and sit in the free corner above the D-pad. Its width is the gap
+     left of the screen, which is about as wide as the stage is tall. */
   body.touch-mode #hud {
-    padding: 4px 12px;
-    gap: 4px;
+    position: fixed;
+    top: 44px;
+    left: max(12px, env(safe-area-inset-left));
+    width: calc((100vw - 100dvh) / 2 - 8px);
+    max-height: calc(100dvh - 44px - 150px - max(14px, env(safe-area-inset-bottom)));
+    overflow-y: auto;
+    padding: 0;
+    gap: 6px;
+    align-items: flex-start;
+    border-top: 0;
+  }
+
+  body.touch-mode #hud .roomline,
+  body.touch-mode #hud .roster {
+    justify-content: flex-start;
+    align-self: stretch;
+  }
+
+  /* A long name truncates rather than spilling onto the screen. */
+  body.touch-mode #hud .player {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  body.touch-mode #hud .pname {
+    flex: none;
+    max-width: calc(100% - 20px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The "you · host" tag gives way first, then the name. */
+  body.touch-mode #hud .tag {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   #touch {
     position: fixed;
+    /* Above the HUD (z-index 2), so nothing can cover a button. */
+    z-index: 3;
     top: 40px;
     left: 0;
     right: 0;
