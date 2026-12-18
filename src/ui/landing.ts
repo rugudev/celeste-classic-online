@@ -201,7 +201,7 @@ export class Landing {
     github.rel = 'noopener noreferrer';
     github.title = 'Source code on GitHub';
     github.setAttribute('aria-label', github.title);
-    github.append(uiIcon('branch'));
+    github.append(uiIcon('code'));
 
     const cardSettings = button('tool-btn', undefined, () => this.callbacks.onOpenSettings());
     cardSettings.setAttribute('aria-label', 'Settings');
