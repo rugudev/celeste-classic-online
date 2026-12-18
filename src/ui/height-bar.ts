@@ -20,7 +20,7 @@ import { ghostColour } from '../ghosts/render.ts';
 import { el } from './dom.ts';
 import { CLIMBER, climberIcon, flagIcon } from './icons.ts';
 import { drawTrail } from './trail.ts';
-import { positionGroups, playerRank, type Climber } from './climbers.ts';
+import { groupClimbers, playerRank, type Climber } from './climbers.ts';
 import { formatAltitude } from './runs.ts';
 
 /** Screen pixels per drawn pixel. Everything here is a whole multiple of it. */
@@ -241,12 +241,12 @@ export function layoutClimbers(
   xAt: (t: number) => number,
   labelsOnRight = true,
 ): readonly ClimberMark[] {
-  const groups = positionGroups(climbers, 0, trackPx, 30).sort(
+  const groups = groupClimbers(climbers).sort(
     (a, b) => Number(b.visible[0].isSelf) - Number(a.visible[0].isSelf) || b.level - a.level,
   );
   const labelled: number[] = [];
   const self = groups.find((g) => g.visible[0].isSelf);
-  return groups.flatMap(({ level, visible, extra, position }) => {
+  return groups.flatMap(({ level, visible, extra }) => {
     const t = climbFraction(level);
     const y = t * trackPx;
     const nearRank =
@@ -260,11 +260,11 @@ export function layoutClimbers(
       return {
         ...climber,
         t,
-        y: position,
+        y,
         rise,
         scale,
         opacity,
-        x: xAt(position / trackPx) + (visible.length === 1 ? 0 : direction * dx),
+        x: xAt(t) + (visible.length === 1 ? 0 : direction * dx),
         showName: showName && index === 0,
         extra: index === visible.length - 1 ? extra : 0,
       };

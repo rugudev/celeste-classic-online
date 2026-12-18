@@ -27,7 +27,7 @@ export function playerRank(list: readonly Climber[]): string {
 }
 
 // Only the markers are limited. Every player counts toward the rank.
-function groupClimbers(list: readonly Climber[]) {
+export function groupClimbers(list: readonly Climber[]) {
   const rooms = new Map<number, Climber[]>();
   for (const player of list) {
     const group = rooms.get(player.level) ?? [];

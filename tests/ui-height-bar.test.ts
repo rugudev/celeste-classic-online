@@ -161,13 +161,16 @@ describe('crowded mountains', () => {
     expect(marks.filter((m) => m.extra).map((m) => m.extra)).toEqual([9, 3]);
     expect(playerRank(list)).toBe('7th / 18 players');
   });
-  it('separates adjacent groups while keeping your room on the climb line', () => {
-    const marks = layoutClimbers(
+  it('keeps every group at its true altitude, including adjacent rooms near the foot', () => {
+    const nearFoot = layoutClimbers([climber('you', 1, true), climber('behind', 0)], 360, () => 56);
+    expect(nearFoot.map((m) => m.y)).toEqual([12, 0]);
+
+    const mid = layoutClimbers(
       [climber('you', 15, true), climber('ahead', 16), climber('behind', 14)],
       360,
       () => 56,
     );
-    expect(marks.map((m) => m.y)).toEqual([180, 210, 150]);
+    expect(mid.map((m) => m.y)).toEqual([180, 192, 168]);
   });
 
   it('reserves space for the rank and omits it in solo mode', () => {
