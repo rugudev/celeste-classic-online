@@ -256,6 +256,7 @@ async function boot(): Promise<void> {
         session = room;
         // Touch controls may have come on while we were still connecting.
         room.setDevice(deviceNow());
+        room.setAway(document.hidden);
         beginClimb();
         updateUrlHash(code);
         overlay.show('playing');
@@ -409,6 +410,13 @@ async function boot(): Promise<void> {
 
   window.addEventListener('pagehide', () => {
     tearDownSession();
+  });
+
+  // A hidden tab stops simulating (see loop.ts), so tell the room we are paused
+  // rather than leave our ghost hanging where we left it. This still fires,
+  // and its message still goes out, as the tab is hidden.
+  document.addEventListener('visibilitychange', () => {
+    session?.setAway(document.hidden);
   });
 
   window.addEventListener('keydown', (e) => {

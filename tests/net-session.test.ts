@@ -9,7 +9,7 @@ import { isSendTick } from '../src/ghosts/snapshot.ts';
 import { connectedPair, MemoryNetwork, MemoryTransport } from './helpers/memory.ts';
 import { PLATFORM_CYCLE } from '../src/game/objects/platform.ts';
 import { PROTOCOL_VERSION, type ProtocolMessage } from '../src/net/protocol.ts';
-import { PeerTimeline, Session, type ChatEvent } from '../src/net/session.ts';
+import { PeerTimeline, Session, SILENT_AWAY_MS, type ChatEvent } from '../src/net/session.ts';
 import { ALL, makeRoomCode, type Transport } from '../src/net/transport.ts';
 import { loadCartMap, TestInput } from './helpers/cart.ts';
 
@@ -209,6 +209,7 @@ describe('Session', () => {
       name: 'future',
       colour: 0,
       device: 'desktop',
+      away: false,
     });
 
     expect(received).toHaveLength(1);
@@ -460,6 +461,74 @@ describe('Session', () => {
       }
     });
 
+    it('tells everyone, newcomers too, when a player is away and when they are back', async () => {
+      const { join } = await room();
+      const host = await join('host', true);
+      host.session.start();
+      const alice = await join('alice', false);
+      alice.session.start();
+      const awayOf = (session: Session, name: string): boolean | undefined =>
+        session.roster().find((p) => p.name === name)?.away;
+
+      alice.session.setAway(true);
+      expect(awayOf(host.session, 'alice')).toBe(true);
+      const sent = vi.spyOn(alice.transport, 'send');
+      alice.session.setAway(true);
+      expect(sent).not.toHaveBeenCalled();
+
+      const bob = await join('bob', false);
+      bob.session.start();
+      expect(awayOf(bob.session, 'alice')).toBe(true);
+
+      alice.session.setAway(false);
+      for (const s of [host.session, bob.session]) expect(awayOf(s, 'alice')).toBe(false);
+    });
+
+    it('counts a peer as away when no new frame comes for a while, said or not', async () => {
+      vi.useFakeTimers();
+      try {
+        const { clock, join } = await room();
+        const host = await join('host', true);
+        host.session.start();
+        const alice = await join('alice', false);
+        alice.session.start();
+        playThenPause(alice.session, clock);
+        // Read from the roster as last handed out, as the console shows it:
+        // a quiet peer sends nothing to prompt a redraw by itself.
+        const read = (): boolean | undefined =>
+          host.session.roster().find((p) => p.name === 'alice')?.away;
+        let shown = read();
+        host.session.onRosterChange(() => {
+          shown = read();
+        });
+        const awayAtHost = (): boolean | undefined => shown;
+        // Frozen outright, as a phone in the background can be: not even a pong.
+        const quiet = [
+          vi.spyOn(alice.transport, 'send').mockImplementation(() => {}),
+          vi.spyOn(alice.transport, 'sendSnapshot').mockImplementation(() => {}),
+        ];
+
+        const wait = (ms: number): void => {
+          clock.t += ms;
+          vi.advanceTimersByTime(ms);
+        };
+        wait(SILENT_AWAY_MS - 500);
+        expect(awayAtHost()).toBe(false);
+        wait(1000);
+        expect(awayAtHost()).toBe(true);
+
+        // A new frame, and they are back.
+        for (const spy of quiet) spy.mockRestore();
+        const world = makeWorld();
+        world.update(new TestInput());
+        alice.session.tick(world, 30);
+        wait(1000);
+        expect(awayAtHost()).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('sends nothing extra while the game is running', async () => {
       vi.useFakeTimers();
       try {
@@ -595,6 +664,7 @@ describe('Session', () => {
       name: 'weird',
       colour: 3,
       device: 'desktop',
+      away: false,
     };
     // Cast: the type only allows the placeholder 0, but a peer can send anything.
     peerT.send(ALL, claim as unknown as ProtocolMessage);

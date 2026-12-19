@@ -14,11 +14,18 @@ import { inviteFromHash, roomCodeFromHash } from '../src/ui/landing.ts';
 describe('isProtocolMessage', () => {
   it('accepts every valid message variant', () => {
     const valid = [
-      { t: 'hello', version: PROTOCOL_VERSION, name: 'madeline', colour: 0, device: 'touch' },
+      {
+        t: 'hello',
+        version: PROTOCOL_VERSION,
+        name: 'madeline',
+        colour: 0,
+        device: 'touch',
+        away: false,
+      },
       {
         t: 'welcome',
         hostId: 'p1',
-        players: [{ id: 'p1', name: 'host', colour: 0, device: 'desktop' }],
+        players: [{ id: 'p1', name: 'host', colour: 0, device: 'desktop', away: true }],
       },
       { t: 'lobby', hostId: 'p1', players: [] },
       { t: 'refused', reason: 'version mismatch', version: 1 },
@@ -50,7 +57,17 @@ describe('isProtocolMessage', () => {
       { t: 'hello', version: PROTOCOL_VERSION, name: 123, colour: 0 },
       { t: 'hello', version: PROTOCOL_VERSION },
       { t: 'hello', version: PROTOCOL_VERSION, name: 'a', colour: 0 },
-      { t: 'hello', version: PROTOCOL_VERSION, name: 'a', colour: 0, device: 'fridge' },
+      {
+        t: 'hello',
+        version: PROTOCOL_VERSION,
+        name: 'a',
+        colour: 0,
+        device: 'fridge',
+        away: false,
+      },
+      { t: 'hello', version: PROTOCOL_VERSION, name: 'a', colour: 0, device: 'touch' },
+      { t: 'hello', version: PROTOCOL_VERSION, name: 'a', colour: 0, device: 'touch', away: 1 },
+      { t: 'lobby', hostId: 'h', players: [{ id: 'p1', name: 'a', colour: 0, device: 'touch' }] },
       { t: 'lobby', hostId: 'h', players: [{ id: 'p1', name: 'a', colour: 0 }] },
       { t: 'welcome', hostId: 'h', players: 'not-an-array' },
       { t: 'welcome', hostId: 'h', players: [{ id: 'p1', name: 'a', colour: Number.NaN }] },

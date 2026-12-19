@@ -9,6 +9,7 @@ const hello = (name: string): ProtocolMessage => ({
   name,
   colour: 0,
   device: 'desktop',
+  away: false,
 });
 
 describe('MemoryTransport', () => {

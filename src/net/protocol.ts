@@ -20,7 +20,8 @@ import type { PeerId } from './transport.ts';
  * Version 3: `chat`, so players in a room can message each other live.
  * Version 4: colours are handed out by the host, in order, rather than picked
  *   at random by each player - so `hello` no longer carries one.
- * Version 5: `device`, so the roster can show who is playing on a phone.
+ * Version 5: `device`, so the roster can show who is playing on a phone, and
+ *   `away`, so a player whose tab is hidden is not mistaken for a stuck one.
  */
 export const PROTOCOL_VERSION = 5;
 
@@ -44,6 +45,8 @@ export interface PlayerInfo {
   colour: number;
   /** Reported by the player, and changes if they start using touch controls. */
   device: Device;
+  /** Their tab is hidden, so their game is paused where it stands. */
+  away: boolean;
 }
 
 /** A joiner announcing itself. The first thing sent after connecting. */
@@ -58,6 +61,7 @@ export interface HelloMessage {
    */
   colour: 0;
   device: Device;
+  away: boolean;
 }
 
 /**
@@ -157,7 +161,8 @@ function isPlayerInfo(v: unknown): v is PlayerInfo {
     typeof v.id === 'string' &&
     typeof v.name === 'string' &&
     isFiniteNumber(v.colour) &&
-    isDevice(v.device)
+    isDevice(v.device) &&
+    typeof v.away === 'boolean'
   );
 }
 
@@ -198,7 +203,8 @@ export function isProtocolMessage(v: unknown): v is ProtocolMessage {
       // unanswered. The session reads nothing else until the version matches.
       return (
         isFiniteNumber(v.version) &&
-        (v.version !== PROTOCOL_VERSION || (typeof v.name === 'string' && isDevice(v.device)))
+        (v.version !== PROTOCOL_VERSION ||
+          (typeof v.name === 'string' && isDevice(v.device) && typeof v.away === 'boolean'))
       );
     case 'welcome':
     case 'lobby':

@@ -282,6 +282,7 @@ export class GameConsole {
       const tags: string[] = [];
       if (player.isSelf) tags.push('you');
       if (player.isHost) tags.push('host');
+      if (player.away) tags.push('away');
       const tag = el('span', 'tag', tags.join(' · '));
       const ping = el(
         'span',

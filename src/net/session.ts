@@ -47,6 +47,13 @@ const PING_INTERVAL_MS = 1000;
  */
 const QUIET_RESEND_MS = 1000;
 
+/**
+ * How long a peer can go without a new frame before we treat them as away
+ * even though they never said so. A phone that goes to the background can
+ * freeze before its `away` gets out; a running game sends 20 frames a second.
+ */
+export const SILENT_AWAY_MS = 3000;
+
 /** Client-side chat rate limit: at most 5 messages in any 3-second window. */
 const CHAT_WINDOW_MS = 3000;
 const CHAT_MAX_BURST = 5;
@@ -112,6 +119,8 @@ export interface PeerView {
   name: string;
   colour: number;
   device: Device;
+  /** Said they are away, or have sent no new frame for SILENT_AWAY_MS. */
+  away: boolean;
   /** Round-trip time in ms, or null before the first reply. */
   ping: number | null;
   /**
@@ -139,6 +148,11 @@ interface PeerState {
   buffer: SnapshotBuffer;
   timeline: PeerTimeline;
   lastRoom: number | null;
+  /** The newest frame number heard, and our time when it arrived. */
+  lastFrame: number | null;
+  lastFrameAt: number;
+  /** Whether the roster last shown counted them as away. */
+  shownAway: boolean;
 }
 
 export class Session {
@@ -194,6 +208,7 @@ export class Session {
       // host's roster says which one it was given.
       colour: 0,
       device: options.device ?? 'desktop',
+      away: false,
     };
   }
 
@@ -313,6 +328,7 @@ export class Session {
         name: player.name,
         colour: player.colour,
         device: player.device,
+        away: this.isAway(player.id),
         ping: player.id === this.self.id ? 0 : this.clock.rttTo(player.id),
         level: this.peers.get(player.id)?.lastRoom ?? null,
         isHost: player.id === this.hostId,
@@ -337,7 +353,13 @@ export class Session {
     this.updateSelf({ device });
   }
 
-  private updateSelf(patch: Partial<Pick<PlayerInfo, 'name' | 'device'>>): void {
+  /** Call when our tab is hidden or shown: a hidden tab's game is paused. */
+  setAway(away: boolean): void {
+    if (away === this.self.away) return;
+    this.updateSelf({ away });
+  }
+
+  private updateSelf(patch: Partial<Pick<PlayerInfo, 'name' | 'device' | 'away'>>): void {
     this.self = { ...this.self, ...patch };
     if (!this.running) return;
     this.players.set(this.self.id, this.self);
@@ -421,6 +443,7 @@ export class Session {
       name: this.self.name,
       colour: 0,
       device: this.self.device,
+      away: this.self.away,
     });
   }
 
@@ -500,7 +523,13 @@ export class Session {
         }
         // A repeated hello (a rename, or a lost reply) keeps the colour given.
         const colour = this.players.get(from)?.colour ?? this.nextColour();
-        const added = this.upsertPlayer({ id: from, name: msg.name, colour, device: msg.device });
+        const added = this.upsertPlayer({
+          id: from,
+          name: msg.name,
+          colour,
+          device: msg.device,
+          away: msg.away,
+        });
         this.transport.send(from, {
           t: 'welcome',
           hostId: this.hostId ?? this.self.id,
@@ -621,6 +650,7 @@ export class Session {
       name: sanitiseName(player.name),
       colour: normaliseColourIndex(player.colour),
       device: player.device,
+      away: player.away,
     };
     this.players.set(info.id, info);
     this.ensurePeer(info);
@@ -640,6 +670,9 @@ export class Session {
       buffer: new SnapshotBuffer(),
       timeline: new PeerTimeline(),
       lastRoom: null,
+      lastFrame: null,
+      lastFrameAt: 0,
+      shownAway: false,
     });
   }
 
@@ -658,6 +691,12 @@ export class Session {
 
     if (peer.lastRoom !== null && peer.lastRoom !== snap.room) peer.timeline.reset();
     peer.lastRoom = snap.room;
+    // A repeat of the last frame, as a hidden tab sends (#22), is not a sign
+    // of life: only a new frame says their game is running.
+    if (snap.frame !== peer.lastFrame) {
+      peer.lastFrame = snap.frame;
+      peer.lastFrameAt = this.now();
+    }
 
     peer.buffer.push(snap, peer.timeline.timeFor(snap.frame, this.now()));
   }
@@ -670,6 +709,17 @@ export class Session {
     // join deadline and be told the room was empty when it was not.
     if (!this.isHost && !this.hasJoined && !this.wasRefused) this.sayHello(ALL);
     for (const id of this.transport.peers) this.ping(id);
+    // A peer that has gone quiet sends nothing to redraw the roster for, so
+    // look here, once a second, for anyone who has slipped away or come back.
+    let awayChanged = false;
+    for (const [id, peer] of this.peers) {
+      const away = this.isAway(id);
+      if (away !== peer.shownAway) {
+        peer.shownAway = away;
+        awayChanged = true;
+      }
+    }
+    if (awayChanged) this.rosterChanged.emit();
     // The timer behind this still runs in a hidden tab, about once a second.
     // It catches a newcomer that dropped our direct send because it had not
     // heard of us yet; a repeat is harmless, the buffer ignores a known frame.
@@ -677,6 +727,20 @@ export class Session {
       this.lastSnapshotAt = this.now();
       this.transport.sendSnapshot(ALL, this.lastSnapshot);
     }
+  }
+
+  /**
+   * Whether a player is away: by their own word, or - for a peer - because no
+   * new frame has come from them for a while. Someone we have no frame from
+   * yet has only just arrived, not gone quiet.
+   */
+  private isAway(id: PeerId, now: number = this.now()): boolean {
+    const player = this.players.get(id);
+    if (!player) return false;
+    if (player.away) return true;
+    if (id === this.self.id) return false;
+    const peer = this.peers.get(id);
+    return !!peer && peer.lastFrame !== null && now - peer.lastFrameAt > SILENT_AWAY_MS;
   }
 
   /** Tells a player who has just appeared where we are, even if we are paused. */
