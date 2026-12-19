@@ -5,6 +5,7 @@ import { TICK_MS } from '../src/engine/loop.ts';
 import { CART_TYPES } from '../src/game/objects/index.ts';
 import { World } from '../src/game/world.ts';
 import { INTERP_DELAY_MS } from '../src/ghosts/interp.ts';
+import { isSendTick } from '../src/ghosts/snapshot.ts';
 import { connectedPair, MemoryNetwork, MemoryTransport } from './helpers/memory.ts';
 import { PLATFORM_CYCLE } from '../src/game/objects/platform.ts';
 import { PROTOCOL_VERSION, type ProtocolMessage } from '../src/net/protocol.ts';
@@ -375,6 +376,115 @@ describe('Session', () => {
     changes = 0;
     bob.setDevice('touch');
     expect(changes).toBe(0);
+  });
+
+  describe('a player whose tab is hidden (issue #22)', () => {
+    /** Room 2,1: level 10, so "where they are" can't be mistaken for a default 0. */
+    const PAUSED_LEVEL = 10;
+
+    /** Plays a few frames in level 10, then stops ticking, as a hidden tab does. */
+    function playThenPause(session: Session, clock: { t: number }): void {
+      const world = makeWorld();
+      world.loadRoom(PAUSED_LEVEL % 8, Math.floor(PAUSED_LEVEL / 8));
+      const input = new TestInput();
+      for (let frame = 0; frame < 30; frame++) {
+        world.update(input);
+        session.tick(world, frame);
+        clock.t += TICK_MS;
+      }
+    }
+
+    async function room() {
+      const network = new MemoryNetwork();
+      const code = makeRoomCode();
+      const clock = { t: 1000 };
+      const join = async (name: string, isHost: boolean) => {
+        const transport = new MemoryTransport(network, name);
+        await transport.join(code);
+        const session = new Session({ transport, name, isHost, now: () => clock.t });
+        track(session, transport);
+        return { session, transport };
+      };
+      return { clock, join };
+    }
+
+    const levelOf = (session: Session, name: string): number | null | undefined =>
+      session.roster().find((p) => p.name === name)?.level;
+
+    it('is placed for a newcomer straight away, though it sends nothing new', async () => {
+      const { clock, join } = await room();
+      const host = await join('host', true);
+      host.session.start();
+      const alice = await join('alice', false);
+      alice.session.start();
+      playThenPause(alice.session, clock);
+
+      const bob = await join('bob', false);
+      bob.session.start();
+
+      expect(levelOf(bob.session, 'alice')).toBe(PAUSED_LEVEL);
+      expect(levelOf(host.session, 'alice')).toBe(PAUSED_LEVEL);
+    });
+
+    it('is placed within a second for a newcomer that missed the first send', async () => {
+      vi.useFakeTimers();
+      try {
+        const { clock, join } = await room();
+        const host = await join('host', true);
+        host.session.start();
+        const alice = await join('alice', false);
+        alice.session.start();
+        playThenPause(alice.session, clock);
+
+        // Bob hears of alice from the host's roster a moment after her
+        // snapshot reaches him, so he drops it, as can happen over WebRTC.
+        const bob = await join('bob', false);
+        const bobT = bob.transport as unknown as {
+          emitSnapshot(raw: unknown, from: string): void;
+        };
+        const deliver = bobT.emitSnapshot.bind(bobT);
+        let dropped = 0;
+        bobT.emitSnapshot = (raw, from) => {
+          if (from === alice.transport.selfId && dropped++ === 0) return;
+          deliver(raw, from);
+        };
+        bob.session.start();
+        expect(dropped).toBe(1);
+        expect(levelOf(bob.session, 'alice')).toBeNull();
+
+        clock.t += 1000;
+        vi.advanceTimersByTime(1000);
+        expect(levelOf(bob.session, 'alice')).toBe(PAUSED_LEVEL);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('sends nothing extra while the game is running', async () => {
+      vi.useFakeTimers();
+      try {
+        const { clock, join } = await room();
+        const host = await join('host', true);
+        host.session.start();
+        const alice = await join('alice', false);
+        alice.session.start();
+
+        const sent = vi.spyOn(alice.transport, 'sendSnapshot');
+        const world = makeWorld();
+        const input = new TestInput();
+        let sendTicks = 0;
+        for (let frame = 0; frame < 90; frame++) {
+          world.update(input);
+          alice.session.tick(world, frame);
+          if (isSendTick(frame)) sendTicks++;
+          clock.t += TICK_MS;
+          vi.advanceTimersByTime(TICK_MS);
+        }
+        expect(sent).toHaveBeenCalledTimes(sendTicks);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('drops malformed snapshot bytes without throwing', async () => {

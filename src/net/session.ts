@@ -41,6 +41,12 @@ import { ALL, Emitter, type PeerId, type Transport, type Unsubscribe } from './t
 /** How often each peer is pinged, for the lobby display and clock offset. */
 const PING_INTERVAL_MS = 1000;
 
+/**
+ * How long without a snapshot before our last one is sent again. Only a
+ * hidden tab goes this quiet: a visible one sends 20 a second.
+ */
+const QUIET_RESEND_MS = 1000;
+
 /** Client-side chat rate limit: at most 5 messages in any 3-second window. */
 const CHAT_WINDOW_MS = 3000;
 const CHAT_MAX_BURST = 5;
@@ -165,6 +171,14 @@ export class Session {
   /** Set when a host has turned us away, so that we stop asking. */
   private wasRefused = false;
 
+  /**
+   * The last snapshot we sent, and when. A hidden tab stops simulating, so it
+   * stops sending; this is how others, newcomers above all, still learn where
+   * it is paused (issue #22).
+   */
+  private lastSnapshot: ArrayBuffer | null = null;
+  private lastSnapshotAt = 0;
+
   private unsubscribes: Unsubscribe[] = [];
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private running = false;
@@ -235,6 +249,7 @@ export class Session {
     this.peers.clear();
     this.clock.clear();
     this.sentChatAt.length = 0;
+    this.lastSnapshot = null;
   }
 
   // -- the frame -----------------------------------------------------------
@@ -249,7 +264,9 @@ export class Session {
 
     if (isSendTick(frame) && this.transport.connected) {
       const snap = captureSnapshot(world, frame);
-      this.transport.sendSnapshot(ALL, encodeSnapshot(snap));
+      this.lastSnapshot = encodeSnapshot(snap);
+      this.lastSnapshotAt = this.now();
+      this.transport.sendSnapshot(ALL, this.lastSnapshot);
     }
 
     for (const peer of this.peers.values()) {
@@ -490,6 +507,8 @@ export class Session {
           players: [...this.players.values()],
           epoch: this.epoch ?? this.now(),
         });
+        // After the welcome, so the newcomer knows us when it arrives.
+        if (added) this.sendLastSnapshot(from);
         this.broadcastLobby();
         this.rosterChanged.emit();
         if (added) this.announce(added, 'joined');
@@ -556,6 +575,7 @@ export class Session {
         continue;
       }
       const added = this.upsertPlayer(player);
+      if (added) this.sendLastSnapshot(added.id);
       if (announce && added) this.announce(added, 'joined');
     }
     // Keep ourselves even if the host's copy of the roster lags behind.
@@ -650,6 +670,18 @@ export class Session {
     // join deadline and be told the room was empty when it was not.
     if (!this.isHost && !this.hasJoined && !this.wasRefused) this.sayHello(ALL);
     for (const id of this.transport.peers) this.ping(id);
+    // The timer behind this still runs in a hidden tab, about once a second.
+    // It catches a newcomer that dropped our direct send because it had not
+    // heard of us yet; a repeat is harmless, the buffer ignores a known frame.
+    if (this.lastSnapshot && this.now() - this.lastSnapshotAt >= QUIET_RESEND_MS) {
+      this.lastSnapshotAt = this.now();
+      this.transport.sendSnapshot(ALL, this.lastSnapshot);
+    }
+  }
+
+  /** Tells a player who has just appeared where we are, even if we are paused. */
+  private sendLastSnapshot(to: PeerId): void {
+    if (this.lastSnapshot) this.transport.sendSnapshot(to, this.lastSnapshot);
   }
 
   private ping(id: PeerId): void {
