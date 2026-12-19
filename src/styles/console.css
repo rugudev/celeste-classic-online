@@ -236,6 +236,20 @@ button.primary.console-cta {
   color: #c2c3c7;
 }
 
+/* The host's crown, in PICO-8 orange: the colour is what makes it a crown. */
+.player-crown {
+  fill: #ffa300;
+}
+
+/* Away: the device dims, like a screen gone to sleep, crown and all. */
+.player-device.is-away {
+  color: #6b6d80;
+}
+
+.player-device.is-away .player-crown {
+  fill: #8a5a1c;
+}
+
 .pname {
   color: var(--fg);
 }

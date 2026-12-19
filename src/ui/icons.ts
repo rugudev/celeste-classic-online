@@ -543,17 +543,55 @@ const DEVICE_ICONS = {
   touch: ['.###.', '#####', '#...#', '#...#', '#...#', '#...#', '#####', '.###.'],
 } as const satisfies Record<Device, readonly string[]>;
 
-/** The roster's device icon, painted in `currentColor` and labelled for screen readers. */
-export function deviceIcon(device: Device, scale = 2, className = 'player-device'): SVGSVGElement {
-  const rows = DEVICE_ICONS[device];
-  const node = pixelSvg(rows[0].length, rows.length, scale, className);
-  const label = device === 'touch' ? 'on a phone or tablet' : 'on a computer';
+/**
+ * The host's crown, sitting a pixel above the device so the two read as
+ * separate shapes. Its middle point rises above the sides, as a crown's does;
+ * it is painted orange (`.player-crown`), so the colour says "crown" even
+ * where three pixels of width can't.
+ */
+const DEVICE_CROWNS = {
+  desktop: ['...c...', '.c.c.c.', '.ccccc.'],
+  touch: ['..c..', 'c.c.c', 'ccccc'],
+} as const satisfies Record<Device, readonly string[]>;
+
+/** The pixel map of a roster device icon: '#' is the device, 'c' the crown. */
+export function deviceArt(device: Device, host: boolean): readonly string[] {
+  const body = DEVICE_ICONS[device];
+  if (!host) return body;
+  const crown = DEVICE_CROWNS[device];
+  return [...crown, '.'.repeat(crown[0].length), ...body];
+}
+
+/** What a roster device icon says to a screen reader and in its tooltip. */
+export function deviceLabel(device: Device, host: boolean, away: boolean): string {
+  const parts = [device === 'touch' ? 'on a phone or tablet' : 'on a computer'];
+  if (host) parts.push('host');
+  if (away) parts.push('away');
+  return parts.join(', ');
+}
+
+/**
+ * The roster's device icon, painted in `currentColor` and labelled for screen
+ * readers. It also carries the player's role and state, so a chip needs no
+ * second icon: the host wears a crown, and an away player's icon is dimmed
+ * (`.is-away`, in CSS).
+ */
+export function deviceIcon(
+  device: Device,
+  { host = false, away = false }: { host?: boolean; away?: boolean } = {},
+  scale = 2,
+  className = 'player-device',
+): SVGSVGElement {
+  const rows = deviceArt(device, host);
+  const classes = [className, ...(host ? ['is-host'] : []), ...(away ? ['is-away'] : [])];
+  const node = pixelSvg(rows[0].length, rows.length, scale, classes.join(' '));
+  const label = deviceLabel(device, host, away);
   node.removeAttribute('aria-hidden');
   node.setAttribute('role', 'img');
   node.setAttribute('aria-label', label);
   const title = svgNode('title');
   title.textContent = label;
   node.append(title);
-  paint(node, rows, { '#': { fill: 'currentColor' } });
+  paint(node, rows, { '#': { fill: 'currentColor' }, c: { className: 'player-crown' } });
   return node;
 }

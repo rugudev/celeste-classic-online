@@ -276,20 +276,17 @@ export class GameConsole {
     const makeChip = (player: PeerView): HTMLElement => {
       const row = el('div', 'player');
       const index = player.isSelf ? SELF_PALETTE_INDEX : ghostColour(player.colour);
-      const device = deviceIcon(player.device);
+      // Host and away are drawn on the device icon: a crown, and dimming.
+      const device = deviceIcon(player.device, { host: player.isHost, away: player.away });
       const name = el('span', 'pname', player.name || 'unnamed');
       name.style.color = readableNameColour(PICO8_PALETTE[index]);
-      const tags: string[] = [];
-      if (player.isSelf) tags.push('you');
-      if (player.isHost) tags.push('host');
-      if (player.away) tags.push('away');
-      const tag = el('span', 'tag', tags.join(' · '));
+      const tag = player.isSelf ? [el('span', 'tag', 'you')] : [];
       const ping = el(
         'span',
         'ping',
         player.isSelf ? '' : player.ping === null ? '...' : `${Math.round(player.ping)}ms`,
       );
-      row.append(device, name, tag, ping);
+      row.append(device, name, ...tag, ping);
       return row;
     };
 

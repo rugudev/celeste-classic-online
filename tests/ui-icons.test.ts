@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Gfx, type GfxAssets } from '../src/engine/gfx.ts';
 import { createHair, updateHair } from '../src/game/hair.ts';
-import { CLIMBER } from '../src/ui/icons.ts';
+import { CLIMBER, deviceArt, deviceLabel } from '../src/ui/icons.ts';
 
 /** A blank cart: the only thing under test is `circfill`. */
 function blankAssets(): GfxAssets {
@@ -78,5 +78,32 @@ describe('the climb gauge marker', () => {
     expect(CLIMBER.anchorBelow).toBe(1);
     expect(CLIMBER.height).toBe(CLIMBER.rows.length + 2);
     expect(CLIMBER.width).toBe(CLIMBER.rows[0].length + 2);
+  });
+});
+
+describe('the roster device icon', () => {
+  it('crowns the host, a pixel clear of the device, centred over it', () => {
+    for (const device of ['desktop', 'touch'] as const) {
+      const plain = deviceArt(device, false);
+      const crowned = deviceArt(device, true);
+      expect(plain.join('')).not.toContain('c');
+      // The device itself is unchanged, under a crown and a blank row.
+      expect(crowned.slice(-plain.length)).toEqual(plain);
+      const crown = crowned.slice(0, crowned.length - plain.length - 1);
+      expect(crowned[crown.length]).toMatch(/^\.+$/);
+      for (const row of [...crown, ...plain]) expect(row).toHaveLength(plain[0].length);
+      // Symmetric, with the middle point standing tallest.
+      for (const row of crown) expect(row).toBe([...row].reverse().join(''));
+      const middle = Math.floor(plain[0].length / 2);
+      expect(crown[0][middle]).toBe('c');
+      expect(crown[0].replace(/\./g, '')).toBe('c');
+    }
+  });
+
+  it('says in words what the picture shows', () => {
+    expect(deviceLabel('desktop', false, false)).toBe('on a computer');
+    expect(deviceLabel('touch', true, false)).toBe('on a phone or tablet, host');
+    expect(deviceLabel('desktop', true, true)).toBe('on a computer, host, away');
+    expect(deviceLabel('touch', false, true)).toBe('on a phone or tablet, away');
   });
 });
