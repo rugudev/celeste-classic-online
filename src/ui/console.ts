@@ -1,7 +1,7 @@
 import { RoomChat } from './chat.ts';
-import { uiIcon } from './icons.ts';
+import { deviceIcon, uiIcon } from './icons.ts';
 import type { OverlayCallbacks, ScreenName } from './overlay.ts';
-import { cssColour } from '../engine/palette.ts';
+import { PICO8_PALETTE } from '../engine/palette.ts';
 import { ghostColour } from '../ghosts/render.ts';
 import type { PeerView } from '../net/session.ts';
 import { button, el, releaseOnClick } from './dom.ts';
@@ -10,7 +10,49 @@ import { SettingsControls } from './settings-menu.ts';
 import type { SettingsPreviewBank } from './settings-preview.ts';
 
 /** Your own Madeline keeps red hair across the game, mountain gauge and roster. */
-const SELF_COLOUR = cssColour(8);
+const SELF_PALETTE_INDEX = 8;
+
+/** The roster chip's background and text colours: `--surface` and `--fg` in base.css. */
+const CHIP_BACKGROUND = 0x1d2030;
+const CHIP_TEXT = 0xfff1e8;
+/** WCAG AA for text this small. */
+const MIN_CONTRAST = 4.5;
+
+function luminance(rgb: number): number {
+  const channel = (shift: number): number => {
+    const c = ((rgb >> shift) & 0xff) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+}
+
+function contrast(a: number, b: number): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+function mix(a: number, b: number, t: number): number {
+  const channel = (shift: number): number => {
+    const ca = (a >> shift) & 0xff;
+    const cb = (b >> shift) & 0xff;
+    return Math.round(ca + (cb - ca) * t) << shift;
+  };
+  return channel(16) | channel(8) | channel(0);
+}
+
+/**
+ * A player's colour as name text on a roster chip. The roster names a player
+ * in their colour, but dark purple, brown, lavender and red are too dark to
+ * read on the panel, so those are lifted towards the text colour, just far
+ * enough to read. The ghosts keep the true colour.
+ */
+export function readableNameColour(rgb: number): string {
+  let shade = rgb;
+  for (let t = 0.1; contrast(shade, CHIP_BACKGROUND) < MIN_CONTRAST && t < 1; t += 0.1) {
+    shade = mix(rgb, CHIP_TEXT, t);
+  }
+  return `#${shade.toString(16).padStart(6, '0')}`;
+}
 export class GameConsole {
   readonly chat: RoomChat;
   readonly gameConsole = el('aside', 'game-console hidden');
@@ -233,9 +275,10 @@ export class GameConsole {
   setRoster(players: readonly PeerView[]): void {
     const makeChip = (player: PeerView): HTMLElement => {
       const row = el('div', 'player');
-      const swatch = el('span', 'player-swatch');
-      swatch.style.background = player.isSelf ? SELF_COLOUR : cssColour(ghostColour(player.colour));
+      const index = player.isSelf ? SELF_PALETTE_INDEX : ghostColour(player.colour);
+      const device = deviceIcon(player.device);
       const name = el('span', 'pname', player.name || 'unnamed');
+      name.style.color = readableNameColour(PICO8_PALETTE[index]);
       const tags: string[] = [];
       if (player.isSelf) tags.push('you');
       if (player.isHost) tags.push('host');
@@ -245,7 +288,7 @@ export class GameConsole {
         'ping',
         player.isSelf ? '' : player.ping === null ? '...' : `${Math.round(player.ping)}ms`,
       );
-      row.append(swatch, name, tag, ping);
+      row.append(device, name, tag, ping);
       return row;
     };
 

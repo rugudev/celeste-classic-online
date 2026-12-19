@@ -32,6 +32,7 @@ import {
   sanitiseChat,
   sanitiseName,
   versionMismatchReason,
+  type Device,
   type PlayerInfo,
   type ProtocolMessage,
 } from './protocol.ts';
@@ -104,6 +105,7 @@ export interface PeerView {
   id: PeerId;
   name: string;
   colour: number;
+  device: Device;
   /** Round-trip time in ms, or null before the first reply. */
   ping: number | null;
   /**
@@ -119,6 +121,8 @@ export interface PeerView {
 export interface SessionOptions {
   transport: Transport;
   name: string;
+  /** What this player is on, desktop unless said. Can change, see `setDevice`. */
+  device?: Device;
   /** Whether this peer created the room and so arbitrates the roster. */
   isHost: boolean;
   now?: () => number;
@@ -175,6 +179,7 @@ export class Session {
       // A host takes the first colour; a joiner's is a placeholder until the
       // host's roster says which one it was given.
       colour: 0,
+      device: options.device ?? 'desktop',
     };
   }
 
@@ -290,6 +295,7 @@ export class Session {
         id: player.id,
         name: player.name,
         colour: player.colour,
+        device: player.device,
         ping: player.id === this.self.id ? 0 : this.clock.rttTo(player.id),
         level: this.peers.get(player.id)?.lastRoom ?? null,
         isHost: player.id === this.hostId,
@@ -305,7 +311,17 @@ export class Session {
   }
 
   setIdentity(name: string): void {
-    this.self = { ...this.self, name: sanitiseName(name) };
+    this.updateSelf({ name: sanitiseName(name) });
+  }
+
+  /** A player who starts using touch controls mid-game shows up as one. */
+  setDevice(device: Device): void {
+    if (device === this.self.device) return;
+    this.updateSelf({ device });
+  }
+
+  private updateSelf(patch: Partial<Pick<PlayerInfo, 'name' | 'device'>>): void {
+    this.self = { ...this.self, ...patch };
     if (!this.running) return;
     this.players.set(this.self.id, this.self);
     if (this.isHost) this.broadcastLobby();
@@ -387,6 +403,7 @@ export class Session {
       version: PROTOCOL_VERSION,
       name: this.self.name,
       colour: 0,
+      device: this.self.device,
     });
   }
 
@@ -466,7 +483,7 @@ export class Session {
         }
         // A repeated hello (a rename, or a lost reply) keeps the colour given.
         const colour = this.players.get(from)?.colour ?? this.nextColour();
-        const added = this.upsertPlayer({ id: from, name: msg.name, colour });
+        const added = this.upsertPlayer({ id: from, name: msg.name, colour, device: msg.device });
         this.transport.send(from, {
           t: 'welcome',
           hostId: this.hostId ?? this.self.id,
@@ -583,6 +600,7 @@ export class Session {
       id: player.id,
       name: sanitiseName(player.name),
       colour: normaliseColourIndex(player.colour),
+      device: player.device,
     };
     this.players.set(info.id, info);
     this.ensurePeer(info);

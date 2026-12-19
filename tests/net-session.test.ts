@@ -207,6 +207,7 @@ describe('Session', () => {
       version: PROTOCOL_VERSION + 99,
       name: 'future',
       colour: 0,
+      device: 'desktop',
     });
 
     expect(received).toHaveLength(1);
@@ -338,6 +339,44 @@ describe('Session', () => {
     expect(colours(carol)).toEqual(colours(host));
   });
 
+  it("shows everyone each player's device, and a switch to touch mid-game", async () => {
+    const network = new MemoryNetwork();
+    const room = makeRoomCode();
+    const join = async (
+      name: string,
+      isHost: boolean,
+      device?: 'desktop' | 'touch',
+    ): Promise<Session> => {
+      const transport = new MemoryTransport(network, name);
+      await transport.join(room);
+      // Leaving it out is how most callers start: as a desktop player.
+      const session = new Session({ transport, name, isHost, ...(device && { device }) });
+      track(session, transport);
+      session.start();
+      return session;
+    };
+    const devices = (session: Session): Record<string, string> =>
+      Object.fromEntries(session.roster().map((p) => [p.name, p.device]));
+
+    const host = await join('host', true, 'desktop');
+    const alice = await join('alice', false, 'touch');
+    const bob = await join('bob', false);
+    for (const session of [host, alice, bob]) {
+      expect(devices(session)).toEqual({ host: 'desktop', alice: 'touch', bob: 'desktop' });
+    }
+
+    let changes = 0;
+    alice.onRosterChange(() => changes++);
+    bob.setDevice('touch');
+    for (const session of [host, alice, bob]) expect(devices(session).bob).toBe('touch');
+    expect(changes).toBeGreaterThan(0);
+
+    // Saying the same again sends nothing.
+    changes = 0;
+    bob.setDevice('touch');
+    expect(changes).toBe(0);
+  });
+
   it('drops malformed snapshot bytes without throwing', async () => {
     const [hostT, joinT] = await connectedPair();
     const host = new Session({ transport: hostT, name: 'host', isHost: true });
@@ -440,7 +479,13 @@ describe('Session', () => {
     host.start();
 
     // An older build's hello still names a colour; the host gives out its own.
-    const claim = { t: 'hello', version: PROTOCOL_VERSION, name: 'weird', colour: 3 };
+    const claim = {
+      t: 'hello',
+      version: PROTOCOL_VERSION,
+      name: 'weird',
+      colour: 3,
+      device: 'desktop',
+    };
     // Cast: the type only allows the placeholder 0, but a peer can send anything.
     peerT.send(ALL, claim as unknown as ProtocolMessage);
     peerT.send(hostT.selfId, { t: 'refused', reason: 'spoofed', version: PROTOCOL_VERSION });

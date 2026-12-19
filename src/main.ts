@@ -21,6 +21,7 @@ import { NO_INPUT, type MapData } from './game/types.ts';
 import { World } from './game/world.ts';
 import { GHOST_COLOURS, drawGhosts, ghostTerrain } from './ghosts/render.ts';
 import { RoomConnection } from './net/connection.ts';
+import type { Device } from './net/protocol.ts';
 import type { Session } from './net/session.ts';
 import { makeRoomCode } from './net/transport.ts';
 import { TrysteroTransport } from './net/trystero.ts';
@@ -160,6 +161,10 @@ async function boot(): Promise<void> {
   // The title race shares the room-hint preference with live play.
   attract?.showHints(settings.roomHints);
   let session: Session | null = null;
+  /** What to tell the room we're playing on, for the device icon in the roster. */
+  function deviceNow(): Device {
+    return overlay.isTouchMode ? 'touch' : 'desktop';
+  }
   let connection: RoomConnection | null = null;
   let tickCount = 0;
   /** The solo run in progress, if any. Null in multiplayer and on the title. */
@@ -243,11 +248,14 @@ async function boot(): Promise<void> {
     connection = new RoomConnection({
       transport: new TrysteroTransport(),
       name,
+      device: deviceNow(),
       isHost,
     });
     void connection.start(code, {
       joined(room) {
         session = room;
+        // Touch controls may have come on while we were still connecting.
+        room.setDevice(deviceNow());
         beginClimb();
         updateUrlHash(code);
         overlay.show('playing');
@@ -347,7 +355,10 @@ async function boot(): Promise<void> {
   const touch = new TouchControls(
     touchRoot,
     (button, down) => input.setHeld(button, down),
-    () => overlay.setTouchMode(true),
+    () => {
+      overlay.setTouchMode(true);
+      session?.setDevice('touch');
+    },
   );
 
   overlay.cards.setName(settings.name);

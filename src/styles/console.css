@@ -230,11 +230,10 @@ button.primary.console-cta {
   font-size: 12px;
 }
 
-.player-swatch {
-  width: 8px;
-  height: 8px;
+/* The player's device, in grey: their colour is on the name beside it. */
+.player-device {
   flex: none;
-  border: 1px solid #000;
+  color: #c2c3c7;
 }
 
 .pname {

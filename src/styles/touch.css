@@ -199,7 +199,7 @@ body.touch-mode .field {
 
   body.touch-mode #hud .pname {
     flex: none;
-    max-width: calc(100% - 20px);
+    max-width: calc(100% - 24px);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -20,8 +20,9 @@ import type { PeerId } from './transport.ts';
  * Version 3: `chat`, so players in a room can message each other live.
  * Version 4: colours are handed out by the host, in order, rather than picked
  *   at random by each player - so `hello` no longer carries one.
+ * Version 5: `device`, so the roster can show who is playing on a phone.
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** The longest name we will accept from a peer, in characters. */
 export const MAX_NAME_LENGTH = 10;
@@ -29,11 +30,20 @@ export const MAX_NAME_LENGTH = 10;
 /** The longest chat message we will send or accept from a peer, in characters. */
 export const MAX_CHAT_LENGTH = 160;
 
+/** What a player is playing on, as far as the roster is concerned. */
+export type Device = 'desktop' | 'touch';
+
+export function isDevice(v: unknown): v is Device {
+  return v === 'desktop' || v === 'touch';
+}
+
 export interface PlayerInfo {
   id: PeerId;
   name: string;
   /** Index into GHOST_COLOURS, not a palette index. Assigned by the host. */
   colour: number;
+  /** Reported by the player, and changes if they start using touch controls. */
+  device: Device;
 }
 
 /** A joiner announcing itself. The first thing sent after connecting. */
@@ -47,6 +57,7 @@ export interface HelloMessage {
    * no refusal from an older host - only a timeout that blames the network.
    */
   colour: 0;
+  device: Device;
 }
 
 /**
@@ -145,7 +156,8 @@ function isPlayerInfo(v: unknown): v is PlayerInfo {
     isObject(v) &&
     typeof v.id === 'string' &&
     typeof v.name === 'string' &&
-    isFiniteNumber(v.colour)
+    isFiniteNumber(v.colour) &&
+    isDevice(v.device)
   );
 }
 
@@ -185,7 +197,8 @@ export function isProtocolMessage(v: unknown): v is ProtocolMessage {
       // that the host can refuse it with the reason rather than drop it
       // unanswered. The session reads nothing else until the version matches.
       return (
-        isFiniteNumber(v.version) && (v.version !== PROTOCOL_VERSION || typeof v.name === 'string')
+        isFiniteNumber(v.version) &&
+        (v.version !== PROTOCOL_VERSION || (typeof v.name === 'string' && isDevice(v.device)))
       );
     case 'welcome':
     case 'lobby':

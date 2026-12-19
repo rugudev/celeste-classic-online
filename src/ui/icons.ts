@@ -12,6 +12,7 @@
 import { GLYPH_H, GLYPH_W, glyph } from '../engine/font.ts';
 import { SHEET_W } from '../engine/gfx.ts';
 import { cssColour } from '../engine/palette.ts';
+import type { Device } from '../net/protocol.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -528,5 +529,31 @@ export function uiIcon(name: UiIconName, scale = 2, className = 'ui-icon'): SVGS
   const rows = UI_ICONS[name];
   const node = pixelSvg(rows[0].length, rows.length, scale, className);
   paint(node, rows, UI_ICON_INK);
+  return node;
+}
+
+// -- roster devices ----------------------------------------------------------
+
+/**
+ * What a player is on, drawn in the roster in place of a colour swatch. The
+ * phone has rounded corners and solid bezels so it doesn't read as a box.
+ */
+const DEVICE_ICONS = {
+  desktop: ['#######', '#.....#', '#.....#', '#.....#', '#######', '..###..'],
+  touch: ['.###.', '#####', '#...#', '#...#', '#...#', '#...#', '#####', '.###.'],
+} as const satisfies Record<Device, readonly string[]>;
+
+/** The roster's device icon, painted in `currentColor` and labelled for screen readers. */
+export function deviceIcon(device: Device, scale = 2, className = 'player-device'): SVGSVGElement {
+  const rows = DEVICE_ICONS[device];
+  const node = pixelSvg(rows[0].length, rows.length, scale, className);
+  const label = device === 'touch' ? 'on a phone or tablet' : 'on a computer';
+  node.removeAttribute('aria-hidden');
+  node.setAttribute('role', 'img');
+  node.setAttribute('aria-label', label);
+  const title = svgNode('title');
+  title.textContent = label;
+  node.append(title);
+  paint(node, rows, { '#': { fill: 'currentColor' } });
   return node;
 }
