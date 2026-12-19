@@ -113,9 +113,9 @@
 
 .console-roster {
   flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  /* Four rows of tiles, then it scrolls: a big room never squeezes the chat. */
+  max-height: calc(4 * var(--player-h) + 3 * 6px + 20px);
+  overflow-y: auto;
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
   background: #07080d;
@@ -207,11 +207,13 @@ button.primary.console-cta {
   letter-spacing: 0.14em;
 }
 
-.roster {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px 12px;
+/* Every player gets the same tile, in as many columns as fit. */
+.roster,
+.console-roster {
+  --player-h: 28px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+  gap: 6px;
 }
 
 .console-roster:empty,
@@ -220,14 +222,26 @@ button.primary.console-cta {
 }
 
 .player {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 8px;
+  height: var(--player-h);
+  min-width: 0;
+  padding: 0 8px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 0;
   font-size: 12px;
+}
+
+/* Room for the tallest icon, a crowned phone, with every device bottom-aligned. */
+.player-icon {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 14px;
+  height: 24px;
 }
 
 /* The player's device, in grey: their colour is on the name beside it. */
@@ -251,18 +265,20 @@ button.primary.console-cta {
 }
 
 .pname {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--fg);
 }
 
-.tag {
-  color: var(--muted);
-  font-size: 11px;
-}
-
 .ping {
+  flex: none;
+  margin-left: auto;
+  min-width: 34px;
   color: var(--muted);
   font-size: 11px;
-  min-width: 28px;
   text-align: right;
 }
 

@@ -315,6 +315,25 @@ describe('Session', () => {
     }
   });
 
+  // The host is always the first to join, so join order puts them right after
+  // you: the two who matter most stay in view when a big room's roster scrolls.
+  it('lists you first, then the host, then everyone else in the order they joined', async () => {
+    const network = new MemoryNetwork();
+    const room = makeRoomCode();
+    const sessions: Session[] = [];
+    for (let i = 0; i < 5; i++) {
+      const transport = new MemoryTransport(network, `p${i}`);
+      await transport.join(room);
+      const session = new Session({ transport, name: `p${i}`, isHost: i === 0 });
+      track(session, transport);
+      session.start();
+      sessions.push(session);
+    }
+    const order = (session: Session): string[] => session.roster().map((p) => p.id);
+    expect(order(sessions[0])).toEqual(['p0', 'p1', 'p2', 'p3', 'p4']);
+    expect(order(sessions[3])).toEqual(['p3', 'p0', 'p1', 'p2', 'p4']);
+  });
+
   it("hands a departed player's colour to the next to join", async () => {
     const network = new MemoryNetwork();
     const room = makeRoomCode();

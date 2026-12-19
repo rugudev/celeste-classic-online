@@ -275,18 +275,22 @@ export class GameConsole {
   setRoster(players: readonly PeerView[]): void {
     const makeChip = (player: PeerView): HTMLElement => {
       const row = el('div', 'player');
+      // A fixed slot, so names line up whether or not the device wears a crown.
+      const slot = el('span', 'player-icon');
       const index = player.isSelf ? SELF_PALETTE_INDEX : ghostColour(player.colour);
       // Host and away are drawn on the device icon: a crown, and dimming.
-      const device = deviceIcon(player.device, { host: player.isHost, away: player.away });
+      slot.append(deviceIcon(player.device, { host: player.isHost, away: player.away }));
       const name = el('span', 'pname', player.name || 'unnamed');
       name.style.color = readableNameColour(PICO8_PALETTE[index]);
-      const tag = player.isSelf ? [el('span', 'tag', 'you')] : [];
+      // Your name is the only red one, which is mark enough to see; a screen
+      // reader is told in words.
+      const you = player.isSelf ? [el('span', 'sr-only', ', you')] : [];
       const ping = el(
         'span',
         'ping',
         player.isSelf ? '' : player.ping === null ? '...' : `${Math.round(player.ping)}ms`,
       );
-      row.append(device, name, ...tag, ping);
+      row.append(slot, name, ...you, ping);
       return row;
     };
 

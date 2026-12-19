@@ -191,29 +191,6 @@ body.touch-mode .field {
     align-self: stretch;
   }
 
-  /* A long name truncates rather than spilling onto the screen. */
-  body.touch-mode #hud .player {
-    max-width: 100%;
-    min-width: 0;
-  }
-
-  body.touch-mode #hud .pname {
-    flex: none;
-    max-width: calc(100% - 24px);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* The "you · host" tag gives way first, then the name. */
-  body.touch-mode #hud .tag {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   #touch {
     position: fixed;
     /* Above the HUD (z-index 2), so nothing can cover a button. */
