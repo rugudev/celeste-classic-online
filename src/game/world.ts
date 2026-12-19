@@ -691,8 +691,15 @@ export class World {
     }
   }
 
-  /** port of: _draw - rendering only; all mutation happened in updateLate. */
-  draw(g: Gfx): void {
+  /**
+   * port of: _draw - rendering only; all mutation happened in updateLate.
+   *
+   * `underObjects` is ours, not the cart's: it draws other players' ghosts
+   * into the room after the terrain and before every object, so your own
+   * character is drawn over them, and foreground tiles and particles over
+   * both, as they are over you.
+   */
+  draw(g: Gfx, underObjects?: (g: Gfx) => void): void {
     if (this.drawFrozen) return;
 
     g.pal();
@@ -750,6 +757,8 @@ export class World {
 
     const off = this.isTitle() ? -4 : 0;
     g.map(mapX, mapY, off, 0, 16, 16, LAYER_MAIN);
+
+    underObjects?.(g);
 
     for (const obj of this.objects) {
       if (!obj.drawsEarly) obj.draw(g);

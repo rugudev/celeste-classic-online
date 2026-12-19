@@ -531,12 +531,16 @@ async function boot(): Promise<void> {
       overlay.controls.setHeldButtons(overlay.inGame ? input.btnBits() : 0);
 
       if (!overlay.inGame && attract) attract.draw(gfx);
-      else world.draw(gfx);
-      if (overlay.inGame && !world.isFrozen && session && settings.showGhosts) {
-        drawGhosts(gfx, session.visibleGhosts(), world.levelIndex(), {
-          showName: settings.showNames,
-          dashEffects: settings.dashEffects,
-          ...ghostTerrain(world, settings.roomHints),
+      else {
+        const ghosts = overlay.inGame && session && settings.showGhosts ? session : null;
+        // Under your own character: you are the one being played.
+        world.draw(gfx, (g) => {
+          if (!ghosts) return;
+          drawGhosts(g, ghosts.visibleGhosts(), world.levelIndex(), {
+            showName: settings.showNames,
+            dashEffects: settings.dashEffects,
+            ...ghostTerrain(world, settings.roomHints),
+          });
         });
       }
       gfx.present(ctx);

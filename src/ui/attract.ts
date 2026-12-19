@@ -407,14 +407,13 @@ export class Attract {
   /** Paints the room you are in, and everyone else who is in it too. */
   draw(g: Gfx): void {
     const world = this.player.world;
-    world.draw(g);
-    // A freeze frame leaves the last one on screen; drawing on it would smear.
-    if (world.isFrozen) return;
-    g.camera(0, 0);
-    g.pal();
-    drawGhosts(g, this.ghosts, world.levelIndex(), {
-      showName: false,
-      ...ghostTerrain(world, this.hints),
+    // The other racers go under the one being followed, as they would in play.
+    // A freeze frame draws nothing, so they cannot smear over it either.
+    world.draw(g, (under) => {
+      drawGhosts(under, this.ghosts, world.levelIndex(), {
+        showName: false,
+        ...ghostTerrain(world, this.hints),
+      });
     });
   }
 

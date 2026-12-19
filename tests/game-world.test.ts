@@ -208,6 +208,46 @@ describe('drawing never changes simulation state', () => {
   });
 });
 
+describe('other players drawn into the room', () => {
+  it('go after the terrain and before every object, so you are drawn over them', () => {
+    const w = newWorld();
+    const input = new TestInput();
+    startGame(w, input);
+    for (let i = 0; i < 40; i++) w.update(input);
+    const player = w.objects.find((o) => o.isPlayer);
+    expect(player).toBeDefined();
+
+    const g = new Gfx({
+      sprites: new Uint8Array(128 * 128),
+      flags: cartMap.flags,
+      tiles: cartMap.tiles,
+      mapWidth: cartMap.width,
+      mapHeight: cartMap.height,
+    });
+    const calls: string[] = [];
+    const map = g.map.bind(g);
+    g.map = (...args: Parameters<Gfx['map']>): void => {
+      calls.push(`map ${args[6] ?? 0}`);
+      map(...args);
+    };
+    const draw = player!.draw.bind(player);
+    player!.draw = (gfx: Gfx): void => {
+      calls.push('player');
+      draw(gfx);
+    };
+
+    w.draw(g, () => calls.push('ghosts'));
+    const at = (name: string): number => calls.indexOf(name);
+    const layers = calls.filter((c) => c.startsWith('map '));
+    // Background, main terrain, then the foreground over everything.
+    expect(layers).toHaveLength(3);
+    const [, main, fg] = layers;
+    expect(at(main)).toBeLessThan(at('ghosts'));
+    expect(at('ghosts')).toBeLessThan(at('player'));
+    expect(at('player')).toBeLessThan(calls.lastIndexOf(fg));
+  });
+});
+
 describe('the summit', () => {
   it('stops the clock and refuses to advance past level 30', () => {
     const w = newWorld();
