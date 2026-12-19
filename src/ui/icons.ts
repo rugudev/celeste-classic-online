@@ -583,7 +583,12 @@ export function deviceIcon(
   className = 'player-device',
 ): SVGSVGElement {
   const rows = deviceArt(device, host);
-  const classes = [className, ...(host ? ['is-host'] : []), ...(away ? ['is-away'] : [])];
+  const classes = [
+    className,
+    `is-${device}`,
+    ...(host ? ['is-host'] : []),
+    ...(away ? ['is-away'] : []),
+  ];
   const node = pixelSvg(rows[0].length, rows.length, scale, classes.join(' '));
   const label = deviceLabel(device, host, away);
   node.removeAttribute('aria-hidden');

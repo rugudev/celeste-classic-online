@@ -210,7 +210,7 @@ button.primary.console-cta {
 /* Every player gets the same tile, in as many columns as fit. */
 .roster,
 .console-roster {
-  --player-h: 28px;
+  --player-h: 32px;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
   gap: 6px;
@@ -234,14 +234,25 @@ button.primary.console-cta {
   font-size: 12px;
 }
 
-/* Room for the tallest icon, a crowned phone, with every device bottom-aligned. */
+/* The icon's slot fills the tile's height. Each device's body is centred on
+   one line, a pixel below the name's middle, and a crown rises above it: the
+   bottom margins below put a computer (12px tall) and a phone (16px) there, and
+   leave just enough room over a crowned phone. */
 .player-icon {
   flex: none;
+  align-self: stretch;
   display: flex;
   align-items: flex-end;
   justify-content: center;
   width: 14px;
-  height: 24px;
+}
+
+.player-icon .player-device {
+  margin-bottom: 8px;
+}
+
+.player-icon .player-device.is-touch {
+  margin-bottom: 6px;
 }
 
 /* The player's device, in grey: their colour is on the name beside it. */
