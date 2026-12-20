@@ -15,7 +15,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && prettier --check .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "diff": "node tools/diff-cart.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
@@ -25,7 +26,8 @@
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.1",
     "vite": "^6.0.5",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8",
+    "wasmoon": "1.16.0"
   },
   "dependencies": {
     "trystero": "0.27.0"

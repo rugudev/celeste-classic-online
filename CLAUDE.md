@@ -28,6 +28,7 @@ Celeste Classic Online is a browser port with solo play and peer-to-peer multipl
 - `npm run extract`: regenerate assets from `reference/celeste.p8`. To prepare the cart, download the [PICO-8 PNG](https://www.lexaloffle.com/bbs/?tid=2145) and run [shrinko8](https://github.com/thisismypassport/shrinko8) with `shrinko8 celeste.p8.png reference/celeste.p8`.
 - `npm run routes -- --import <file>`: add recorded title-race routes to `public/assets/routes.json` (record with `?record=0-29` in dev)
 - `npm run routes`: search for routes into `public/assets/routes-searched.json` (slow; frame-perfect, used only for unrecorded rooms, or with `?race=searched`)
+- `npm run diff -- --room <level> --seed <n>`: run the port against the original cart (`tests/differential.test.ts`), report the first tick where they differ and shrink the failing input. Add `--route` for the room's recorded route, `--input '<runs>'` for your own, or `--dump-lua` to write out the translated cart. Deliberate differences go in `tests/diff/known-divergences.ts`, each with a reason.
 - `npm run capture` checks the title race for visual glitches. Add `-- --gifs` to save examples in `capture/`.
 
 ## Licensing

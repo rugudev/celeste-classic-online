@@ -21,7 +21,7 @@ export const ROUTES_VERSION = 1;
 export const ORB_LEVEL = 21;
 
 /** The seed every replayed room is built with. */
-const ROOM_SEED = 0x51de;
+export const ROOM_SEED = 0x51de;
 
 /** How many dashes a run has by the time it reaches a level. */
 export function maxDjumpFor(level: number): number {
