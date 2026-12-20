@@ -5,6 +5,7 @@ import {
   min,
   max,
   mid,
+  mod,
   sgn,
   sin,
   cos,
@@ -20,6 +21,15 @@ describe('flr', () => {
     expect(flr(-3.2)).toBe(-4); // Math.trunc would give -3
     expect(flr(-0.5)).toBe(-1);
     expect(flr(5)).toBe(5);
+  });
+});
+
+describe('mod', () => {
+  it("is floored like PICO-8's %, so it never goes negative for a positive divisor", () => {
+    expect(mod(-2, 8)).toBe(6);
+    expect(mod(-8, 8)).toBe(0);
+    expect(mod(-0.5, 8)).toBe(7.5);
+    expect(mod(13, 8)).toBe(5);
   });
 });
 

@@ -31,6 +31,14 @@ export function max(a: number, b: number): number {
   return a > b ? a : b;
 }
 
+/**
+ * PICO-8's `%`: floored, so the result has the sign of the divisor
+ * (`-2 % 8` is 6). JavaScript's `%` truncates and would give -2.
+ */
+export function mod(a: number, b: number): number {
+  return a - flr(a / b) * b;
+}
+
 /** The median of three. PICO-8 code uses this as a clamp: `mid(lo, v, hi)`. */
 export function mid(a: number, b: number, c: number): number {
   return max(min(a, b), min(max(a, b), c));

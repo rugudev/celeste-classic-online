@@ -40,3 +40,21 @@ export function sign(v: number): number {
 export function maybe(rng: Rng): boolean {
   return rng.rnd(1) < 0.5;
 }
+
+/**
+ * port of: foreach (PICO-8's built-in, via all())
+ *
+ * PICO-8 re-reads the table's length on every step, so an object added
+ * during the loop is visited in the same pass, and deleting the current
+ * item does not skip the next one. A JS `for...of` over a copy does neither.
+ */
+export function foreachLive<T>(list: readonly T[], f: (item: T) => void): void {
+  let i = 0;
+  let prev: T | undefined;
+  for (;;) {
+    if (prev !== undefined && list[i] === prev) i++;
+    prev = list[i];
+    if (prev === undefined) return;
+    f(prev);
+  }
+}

@@ -7,7 +7,8 @@
  */
 
 import type { Gfx } from '../engine/gfx.ts';
-import { abs, cos, flr, max, min, Rng, sin } from '../engine/p8math.ts';
+import { abs, cos, flr, max, min, mod, Rng, sin } from '../engine/p8math.ts';
+import { foreachLive } from './helpers.ts';
 import { typeRegistry } from './type-registry.ts';
 import {
   FLAG_ICE,
@@ -540,16 +541,16 @@ export class World {
         const tile = this.tileAt(i, j);
         if (
           tile === TILE_SPIKE_FLOOR &&
-          ((y + h - 1) % 8 >= 6 || y + h === j * 8 + 8) &&
+          (mod(y + h - 1, 8) >= 6 || y + h === j * 8 + 8) &&
           yspd >= 0
         ) {
           return true;
         }
-        if (tile === TILE_SPIKE_CEILING && y % 8 <= 2 && yspd <= 0) return true;
-        if (tile === TILE_SPIKE_LEFT_WALL && x % 8 <= 2 && xspd <= 0) return true;
+        if (tile === TILE_SPIKE_CEILING && mod(y, 8) <= 2 && yspd <= 0) return true;
+        if (tile === TILE_SPIKE_LEFT_WALL && mod(x, 8) <= 2 && xspd <= 0) return true;
         if (
           tile === TILE_SPIKE_RIGHT_WALL &&
-          ((x + w - 1) % 8 >= 6 || x + w === i * 8 + 8) &&
+          (mod(x + w - 1, 8) >= 6 || x + w === i * 8 + 8) &&
           xspd >= 0
         ) {
           return true;
@@ -619,11 +620,10 @@ export class World {
 
     // Move then update, per object, in one pass - so a speed set this frame
     // lands next frame, and later objects see earlier ones already moved.
-    for (const obj of [...this.objects]) {
-      if (obj.destroyed) continue;
+    foreachLive(this.objects, (obj) => {
       obj.move(obj.spd.x, obj.spd.y);
       obj.update();
-    }
+    });
 
     // port of: the title start flow at the end of _update
     if (this.isTitle()) {
@@ -664,9 +664,12 @@ export class World {
     }
 
     // Objects, in the cart's two-pass draw order (early: platform & big_chest).
-    const snapshot = [...this.objects];
-    for (const obj of snapshot) if (obj.drawsEarly && !obj.destroyed) obj.updateLate();
-    for (const obj of snapshot) if (!obj.drawsEarly && !obj.destroyed) obj.updateLate();
+    foreachLive(this.objects, (obj) => {
+      if (obj.drawsEarly) obj.updateLate();
+    });
+    foreachLive(this.objects, (obj) => {
+      if (!obj.drawsEarly) obj.updateLate();
+    });
 
     for (const p of this.particles) {
       p.x += p.spd;
