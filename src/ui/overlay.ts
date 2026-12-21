@@ -1,4 +1,5 @@
 /** Coordinates the screen, shared top bar and responsive placement of gameplay controls. */
+import { VERSION_LABEL } from '../version.ts';
 import { Controls } from './controls.ts';
 import { GameConsole } from './console.ts';
 import { Landing, type Invite } from './landing.ts';
@@ -62,7 +63,12 @@ export class Overlay {
     this.cards = new Landing(callbacks, sprites, this.controls.cardMuteButton, previews);
     this.side = new GameConsole(callbacks, () => this.cards.name, previews);
     this.buildTopbarControls();
-    host.append(this.cards.panel, this.side.chat.chatOverlay, this.side.chat.chatToast);
+    host.append(
+      this.cards.panel,
+      this.side.chat.chatOverlay,
+      this.side.chat.chatToast,
+      el('div', 'version', VERSION_LABEL),
+    );
     workspace.prepend(this.side.gameConsole);
     // The controls hint comes first, so the keys are always directly under the
     // canvas instead of after however much room and roster happens to be there.

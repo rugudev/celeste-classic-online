@@ -34,6 +34,11 @@ Celeste Classic Online is a browser port with solo play and peer-to-peer multipl
 - `npm run fetch-tas`: download the community's full-game TAS runs into `reference/tas/`, which the differential tests then replay.
 - `npm run capture` checks the title race for visual glitches. Add `-- --gifs` to save examples in `capture/`.
 
+## Releasing
+- The version is `package.json`'s, shown in the bottom left corner with the commit. Every push to `main` deploys, tagged or not.
+- On a clean `main`, `npm version minor` (or `patch`) commits the new version and tags it; `git push --follow-tags` publishes both.
+- It is separate from `PROTOCOL_VERSION`, which changes only when builds can no longer play together.
+
 ## Licensing
 - Our own code (engine, net, race, ghosts, ui, tools): MIT.
 - `src/game/` and `public/assets/`: CC BY-NC-SA 4.0 (derived from Celeste Classic by Maddy Thorson & Noel Berry). Keep the credit in the README.

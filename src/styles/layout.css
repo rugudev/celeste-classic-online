@@ -172,6 +172,23 @@ button.topbar-icon:focus-visible {
   overflow: hidden;
 }
 
+/* Which build this is, in the bottom left corner of the page. */
+.version {
+  position: absolute;
+  z-index: 5;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(8px, env(safe-area-inset-bottom));
+  font-size: 11px;
+  line-height: 1;
+  color: #c2c3c7;
+  text-shadow: 1px 1px 0 #000;
+}
+
+/* The compact game puts its HUD and touch controls there instead. */
+#stage.in-game:not(.wide-game) .version {
+  display: none;
+}
+
 /* Outside a game the bar is the app's header: the name, then settings. */
 #topbar.shell {
   justify-content: space-between;
