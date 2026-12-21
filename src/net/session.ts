@@ -33,8 +33,10 @@ import {
   sanitiseName,
   versionMismatchReason,
   type Device,
+  type LobbyMessage,
   type PlayerInfo,
   type ProtocolMessage,
+  type WelcomeMessage,
 } from './protocol.ts';
 import { ALL, Emitter, type PeerId, type Transport, type Unsubscribe } from './transport.ts';
 
@@ -53,6 +55,18 @@ const QUIET_RESEND_MS = 1000;
  * freeze before its `away` gets out; a running game sends 20 frames a second.
  */
 export const SILENT_AWAY_MS = 3000;
+
+/**
+ * How long the next in line has to answer as host before we try the one after
+ * them: they may have no direct connection to us, or be a frozen tab.
+ */
+export const HOST_ANSWER_MS = 3000;
+
+/**
+ * Two hosts whose rooms opened at least this far apart are running different
+ * rooms under one code. Closer than this is only clock-sync error.
+ */
+const SAME_ROOM_MS = 1000;
 
 /** Client-side chat rate limit: at most 5 messages in any 3-second window. */
 const CHAT_WINDOW_MS = 3000;
@@ -138,7 +152,7 @@ export interface SessionOptions {
   name: string;
   /** What this player is on, desktop unless said. Can change, see `setDevice`. */
   device?: Device;
-  /** Whether this peer created the room and so arbitrates the roster. */
+  /** Whether this peer created the room and so starts out as its host. */
   isHost: boolean;
   now?: () => number;
 }
@@ -160,18 +174,32 @@ export class Session {
   readonly clock = new ClockSync();
 
   private readonly now: () => number;
-  private readonly isHost: boolean;
+  /** Whether we opened the room. Who hosts it now is `hostId`. */
+  private readonly createdRoom: boolean;
   private self: PlayerInfo;
 
   private hostId: PeerId | null = null;
-  /** The host's clock when the room opened; see `Epoch`. Null until known. */
+  /** When the room opened, on `epochClock`'s clock; see `Epoch`. Null until known. */
   private epoch: Epoch | null = null;
+  /** Whose clock `epoch` is on: the host's, or ours once the host has left. */
+  private epochClock: PeerId | null = null;
+  /**
+   * Everyone in the order the host admitted them, which every peer hears from
+   * the host and so agrees on. The first still here is the next host. A host
+   * keeps the departed in it, to recognise an earlier host who reconnects.
+   */
+  private seniority: PeerId[] = [];
+  /** When we began waiting for the next host to answer, or null if not waiting. */
+  private awaitingHostSince: number | null = null;
+  /** Those who did not answer as host in time during this election. */
+  private readonly passedOver = new Set<PeerId>();
+  /** Other hosts whose claim we rejected, and who have yet to hear ours. */
+  private readonly rivals = new Set<PeerId>();
   private readonly players = new Map<PeerId, PlayerInfo>();
   private readonly peers = new Map<PeerId, PeerState>();
 
   private readonly rosterChanged = new Emitter<[]>();
   private readonly refused = new Emitter<[string]>();
-  private readonly hostLeft = new Emitter<[]>();
   private readonly joined = new Emitter<[]>();
   private readonly chatReceived = new Emitter<[ChatEvent]>();
   private readonly sentChatAt: number[] = [];
@@ -199,7 +227,7 @@ export class Session {
 
   constructor(options: SessionOptions) {
     this.transport = options.transport;
-    this.isHost = options.isHost;
+    this.createdRoom = options.isHost;
     this.now = options.now ?? (() => performance.now());
     this.self = {
       id: options.transport.selfId,
@@ -220,9 +248,11 @@ export class Session {
 
     this.self = { ...this.self, id: this.transport.selfId };
     this.players.set(this.self.id, this.self);
-    if (this.isHost) {
+    this.seniority = [this.self.id];
+    if (this.createdRoom) {
       this.hostId = this.self.id;
       this.epoch = this.now();
+      this.epochClock = this.self.id;
     }
 
     this.unsubscribes = [
@@ -245,19 +275,25 @@ export class Session {
     // Creating a room and being in it are the same act, so a host has joined
     // the moment it starts. Listeners are attached before `start`, so this is
     // not missed.
-    if (this.isHost) this.markJoined();
+    if (this.createdRoom) this.markJoined();
   }
 
   stop(): void {
     if (!this.running) return;
     this.running = false;
-    if (this.transport.connected) this.transport.send(ALL, { t: 'bye' });
+    // Stop listening first: a roster without us would have us greet the host again.
     for (const off of this.unsubscribes) off();
     this.unsubscribes = [];
+    if (this.transport.connected) this.transport.send(ALL, { t: 'bye' });
     if (this.pingTimer !== null) clearInterval(this.pingTimer);
     this.pingTimer = null;
     this.hostId = null;
     this.epoch = null;
+    this.epochClock = null;
+    this.seniority = [];
+    this.awaitingHostSince = null;
+    this.passedOver.clear();
+    this.rivals.clear();
     this.hasJoined = false;
     this.wasRefused = false;
     this.players.clear();
@@ -343,6 +379,10 @@ export class Session {
     return this.hostId;
   }
 
+  private get isHost(): boolean {
+    return this.hostId !== null && this.hostId === this.self.id;
+  }
+
   setIdentity(name: string): void {
     this.updateSelf({ name: sanitiseName(name) });
   }
@@ -375,10 +415,6 @@ export class Session {
   /** The host refused our join request. */
   onRefused(cb: (reason: string) => void): Unsubscribe {
     return this.refused.on(cb);
-  }
-
-  onHostLeft(cb: () => void): Unsubscribe {
-    return this.hostLeft.on(cb);
   }
 
   /**
@@ -461,23 +497,125 @@ export class Session {
    * guessed offset and then correcting it would show up as a platform jumping.
    */
   platformPhase(now: number = this.now()): number | null {
-    const host = this.hostId;
-    if (host === null || this.epoch === null) return null;
-    const isSelf = host === this.self.id;
-    if (!isSelf && this.clock.sampleCount(host) === 0) return null;
-    const hostNow = isSelf ? now : this.clock.toPeerTime(host, now);
-    const ticks = Math.floor((hostNow - this.epoch) / TICK_MS);
+    const openedAt = this.openedAt();
+    if (openedAt === null) return null;
+    const ticks = Math.floor((now - openedAt) / TICK_MS);
     return ((ticks % PLATFORM_CYCLE) + PLATFORM_CYCLE) % PLATFORM_CYCLE;
   }
 
-  private broadcastLobby(): void {
-    if (!this.isHost || this.hostId === null) return;
-    this.transport.send(ALL, {
+  /** When the room opened on our own clock, or null if we cannot tell yet. */
+  private openedAt(): number | null {
+    if (this.epoch === null || this.epochClock === null) return null;
+    return this.toOwnTime(this.epochClock, this.epoch);
+  }
+
+  private toOwnTime(peer: PeerId, time: number): number | null {
+    if (peer === this.self.id) return time;
+    return this.clock.sampleCount(peer) === 0 ? null : this.clock.toLocalTime(peer, time);
+  }
+
+  private broadcastLobby(to: PeerId | typeof ALL = ALL): void {
+    if (!this.isHost) return;
+    this.transport.send(to, {
       t: 'lobby',
-      hostId: this.hostId,
+      hostId: this.self.id,
       players: [...this.players.values()],
       epoch: this.epoch ?? this.now(),
     });
+  }
+
+  // -- host migration ------------------------------------------------------
+
+  /**
+   * Picks the next host after the last one left. Nobody votes: everyone holds
+   * the same admission order, so everyone picks the same player.
+   */
+  private electHost(): void {
+    const next = this.seniority.find(
+      (id) => id === this.self.id || (this.players.has(id) && !this.passedOver.has(id)),
+    );
+    if (next === undefined || next === this.self.id) {
+      this.becomeHost();
+      return;
+    }
+    this.hostId = next;
+    this.awaitingHostSince = this.now();
+    // Answered once they are hosting; `pingEveryone` repeats it until then.
+    this.sayHello(next);
+  }
+
+  private becomeHost(): void {
+    this.hostId = this.self.id;
+    this.awaitingHostSince = null;
+    this.passedOver.clear();
+    // Without an offset to the old host there is no epoch to carry over.
+    this.epoch = this.openedAt() ?? this.now();
+    this.epochClock = this.self.id;
+    // A host must be connected to everyone it lists, or it would never hear
+    // them leave. Anyone still connecting greets us when they get through.
+    const connected = new Set(this.transport.peers);
+    for (const [id, player] of [...this.players]) {
+      if (id === this.self.id || connected.has(id)) continue;
+      this.removePeer(id);
+      this.announce(player, 'left');
+    }
+    this.sortPlayers();
+    this.broadcastLobby();
+  }
+
+  /**
+   * Whether to follow `rival`, who says they are hosting, over our current
+   * host (who may be us). Two hosts can appear when a connection drops, or
+   * when a host reloads and reopens a room that carried on without them.
+   * The earlier admitted wins; between strangers, the longer-open room does.
+   * When in doubt we stay put: a host repeats its claim every second.
+   */
+  private outranksHost(rival: PeerId, epoch: Epoch): boolean {
+    if (this.hostId === null || this.awaitingHostSince !== null) return true;
+    const rivalRank = this.seniority.indexOf(rival);
+    const hostRank = this.seniority.indexOf(this.hostId);
+    if (rivalRank >= 0 && hostRank >= 0) return rivalRank < hostRank;
+    const ours = this.openedAt();
+    const theirs = this.toOwnTime(rival, epoch);
+    return ours !== null && theirs !== null && theirs < ours - SAME_ROOM_MS;
+  }
+
+  private handleRoster(msg: WelcomeMessage | LobbyMessage, from: PeerId): void {
+    if (msg.hostId === this.self.id) return; // our own roster is the authority
+    // Our host may name another as it steps down; others speak for themselves.
+    if (from !== this.hostId && (from !== msg.hostId || !this.outranksHost(from, msg.epoch))) {
+      // Answered from `pingEveryone`, not here, so two hosts cannot volley.
+      if (this.isHost && from === msg.hostId) this.rivals.add(from);
+      return;
+    }
+    const listed = msg.players.some((player) => player.id === this.self.id);
+    // Until a host lists us, it has not checked our version.
+    if (!this.hasJoined && !listed) return;
+
+    const steppingDown = this.isHost;
+    const followers = steppingDown ? [...this.peers.keys()] : [];
+    this.hostId = msg.hostId;
+    this.epoch = msg.epoch;
+    this.epochClock = msg.hostId;
+    this.awaitingHostSince = null;
+    this.passedOver.clear();
+    // Stepping down is joining their room: its players are not newcomers.
+    this.applyRoster(msg.players, this.hasJoined && !steppingDown);
+    for (const id of followers) {
+      if (id !== msg.hostId) this.transport.send(id, { ...msg, t: 'lobby' });
+    }
+    if (!listed || from !== msg.hostId) this.sayHello(msg.hostId);
+    this.rosterChanged.emit();
+    this.markJoined();
+  }
+
+  /** Keeps the roster in admission order, whoever is hosting. */
+  private sortPlayers(): void {
+    const sorted = [...this.players.values()].sort(
+      (a, b) => this.seniority.indexOf(a.id) - this.seniority.indexOf(b.id),
+    );
+    this.players.clear();
+    for (const player of sorted) this.players.set(player.id, player);
   }
 
   private handlePeerJoin(id: PeerId): void {
@@ -491,14 +629,16 @@ export class Session {
     const departed = this.players.get(id);
     const wasKnown = departed !== undefined;
     const wasHost = id === this.hostId;
-    this.removePeer(id);
-    if (wasHost) {
-      this.hostId = null;
-      this.hostLeft.emit();
-    } else if (this.isHost && wasKnown) {
-      this.broadcastLobby();
+    if (id === this.epochClock) {
+      // Before `removePeer` forgets their clock, move the epoch onto ours, so
+      // that the platforms carry on from where they are.
+      this.epoch = this.openedAt();
+      this.epochClock = this.self.id;
     }
-    if (departed && !wasHost && this.hasJoined) this.announce(departed, 'left');
+    this.removePeer(id);
+    if (wasHost) this.electHost();
+    else if (wasKnown) this.broadcastLobby();
+    if (departed && this.hasJoined) this.announce(departed, 'left');
     if (wasKnown || wasHost) this.rosterChanged.emit();
   }
 
@@ -530,9 +670,10 @@ export class Session {
           device: msg.device,
           away: msg.away,
         });
+        if (!this.seniority.includes(from)) this.seniority.push(from);
         this.transport.send(from, {
           t: 'welcome',
-          hostId: this.hostId ?? this.self.id,
+          hostId: this.self.id,
           players: [...this.players.values()],
           epoch: this.epoch ?? this.now(),
         });
@@ -545,18 +686,13 @@ export class Session {
       }
 
       case 'welcome':
-      case 'lobby': {
-        if (this.isHost) return; // our own roster is the authority
-        this.hostId = msg.hostId;
-        this.epoch = msg.epoch;
-        this.applyRoster(msg.players);
-        this.rosterChanged.emit();
-        this.markJoined();
+      case 'lobby':
+        this.handleRoster(msg, from);
         break;
-      }
 
       case 'refused':
-        if (this.isHost) return;
+        // Once in, only a second host on another version would refuse us.
+        if (this.hasJoined) return;
         // Asking again would only be refused again, once per second.
         this.wasRefused = true;
         this.refused.emit(msg.reason);
@@ -594,8 +730,7 @@ export class Session {
     }
   }
 
-  private applyRoster(players: PlayerInfo[]): void {
-    const announce = this.hasJoined;
+  private applyRoster(players: PlayerInfo[], announce: boolean): void {
     const seen = new Set<PeerId>();
     for (const player of players) {
       seen.add(player.id);
@@ -616,6 +751,9 @@ export class Session {
         if (announce && departed) this.announce(departed, 'left');
       }
     }
+    this.seniority = [...seen];
+    if (!seen.has(this.self.id)) this.seniority.push(this.self.id);
+    this.sortPlayers();
   }
 
   private announce(player: PlayerInfo, event: 'joined' | 'left'): void {
@@ -708,7 +846,25 @@ export class Session {
     // listening - and a joiner that gave up after one would wait out the whole
     // join deadline and be told the room was empty when it was not.
     if (!this.isHost && !this.hasJoined && !this.wasRefused) this.sayHello(ALL);
-    for (const id of this.transport.peers) this.ping(id);
+    if (this.awaitingHostSince !== null && this.hostId !== null) {
+      if (this.now() - this.awaitingHostSince >= HOST_ANSWER_MS) {
+        this.passedOver.add(this.hostId);
+        this.electHost();
+        this.rosterChanged.emit();
+      } else {
+        this.sayHello(this.hostId);
+      }
+    }
+    for (const id of this.transport.peers) {
+      // Repeating who is hosting lets two hosts find each other and settle on
+      // one. Strangers get a greeting instead, which checks their version.
+      if (this.isHost) {
+        if (this.players.has(id) || this.rivals.has(id)) this.broadcastLobby(id);
+        else this.sayHello(id);
+      }
+      this.ping(id);
+    }
+    this.rivals.clear();
     // A peer that has gone quiet sends nothing to redraw the roster for, so
     // look here, once a second, for anyone who has slipped away or come back.
     let awayChanged = false;

@@ -28,8 +28,10 @@ export class RoomConnection {
     this.options = options;
   }
 
-  get hosting(): boolean {
-    return this.options.isHost;
+  /** Whether the room ends when we leave it, rather than passing to another host. */
+  get endsWithUs(): boolean {
+    if (!this.session?.isJoined) return this.options.isHost;
+    return this.session.roster().length === 1;
   }
 
   close(): void {
@@ -88,7 +90,6 @@ export class RoomConnection {
         events.joined(session);
       }),
       session.onRefused((message) => fail({ title: "can't join", message })),
-      session.onHostLeft(() => fail({ title: 'disconnected', message: 'The host left the room.' })),
       session.onRosterChange(() => {
         if (session.isJoined) events.roster(session.roster());
       }),

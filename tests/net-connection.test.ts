@@ -78,7 +78,7 @@ it('distinguishes an unanswered greeting from an empty room', async () => {
   );
 });
 
-it('joins once and reports a host departure without offering a retry', async () => {
+it('joins once, and stays in the room when the host leaves', async () => {
   const host = peer(true);
   const guest = peer();
   await host.start();
@@ -86,11 +86,12 @@ it('joins once and reports a host departure without offering a retry', async () 
   vi.advanceTimersByTime(12000);
   expect(host.events.joined).toHaveBeenCalledTimes(1);
   expect(guest.events.joined).toHaveBeenCalledTimes(1);
-  expect(guest.events.failed).not.toHaveBeenCalled();
+  // The room would carry on without either of them, until one is alone.
+  expect(host.connection.endsWithUs).toBe(false);
+  expect(guest.connection.endsWithUs).toBe(false);
   host.connection.close();
-  expect(guest.events.failed).toHaveBeenCalledTimes(1);
-  expect(guest.events.failed).toHaveBeenCalledWith({
-    title: 'disconnected',
-    message: 'The host left the room.',
-  });
+  vi.advanceTimersByTime(12000);
+  expect(guest.events.failed).not.toHaveBeenCalled();
+  expect(guest.transport.connected).toBe(true);
+  expect(guest.connection.endsWithUs).toBe(true);
 });

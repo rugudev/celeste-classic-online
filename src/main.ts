@@ -206,8 +206,8 @@ async function boot(): Promise<void> {
   function exitPlay(): void {
     if (recorder) finishRecording();
     finishSoloRun();
-    // Only guests can retry an existing room after leaving.
-    if (connection?.hosting) updateUrlHash(null);
+    // Keep the code while the room carries on without us, so we can go back.
+    if (connection?.endsWithUs) updateUrlHash(null);
     tearDownSession();
     menu.close();
     resetControls();

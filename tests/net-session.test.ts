@@ -593,7 +593,7 @@ describe('Session', () => {
     expect(host.visibleGhosts()[0]?.state).toBeNull();
   });
 
-  it('notifies joiners when the host leaves and updates rosters when a peer leaves', async () => {
+  it('updates rosters when a peer leaves, and hands over when the host does', async () => {
     const network = new MemoryNetwork();
     const room = makeRoomCode();
     const hostT = new MemoryTransport(network, 'host');
@@ -623,14 +623,12 @@ describe('Session', () => {
     expect(host.roster().map((p) => p.name)).toEqual(['host', 'alice']);
     expect(a.roster().map((p) => p.name)).toEqual(['alice', 'host']);
 
-    // Host leaves: a receives onHostLeft.
-    let hostLeftCount = 0;
-    a.onHostLeft(() => hostLeftCount++);
+    // Host leaves: a, the only one left, takes over.
     host.stop();
     await hostT.leave();
 
-    expect(hostLeftCount).toBe(1);
-    expect(a.host).toBeNull();
+    expect(a.host).toBe('a');
+    expect(a.roster().map((p) => p.name)).toEqual(['alice']);
   });
 
   it('propagates identity changes and records ping measurements in the roster', async () => {

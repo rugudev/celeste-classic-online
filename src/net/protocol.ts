@@ -68,7 +68,8 @@ export interface HelloMessage {
 }
 
 /**
- * The host's clock when it opened the room, in the host's own time.
+ * When the room opened, in the current host's own time. A new host converts
+ * the old host's epoch to its own clock, so the room keeps its age.
  *
  * Everything in a room that moves on its own is a function of how long the
  * room has been open, so peers need one shared answer to that. A joiner turns
