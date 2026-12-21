@@ -39,9 +39,9 @@ export function createLayout(
   let slotRight = -1;
   const { ctx, resize } = createDisplay(canvas, stage, () => {
     if (!wide) return null;
-    // One rule for both wide screens, and the console's column always counted:
-    // landing has no console yet and a collapsed one leaves a handle in its
-    // place, so the canvas is this size throughout and never resizes.
+    // One rule for both wide screens, and the console's column always counted,
+    // though landing has no console yet: the canvas is this size throughout
+    // and never resizes.
     return Math.min(
       stage.clientWidth - SIDE_SPACE - MOUNTAIN_MIN_RESERVE,
       stage.clientHeight - GAME_CHROME_H,

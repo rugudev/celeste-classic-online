@@ -1,5 +1,5 @@
 import { RoomChat } from './chat.ts';
-import { deviceIcon, uiIcon } from './icons.ts';
+import { deviceIcon } from './icons.ts';
 import type { OverlayCallbacks, ScreenName } from './overlay.ts';
 import { PICO8_PALETTE } from '../engine/palette.ts';
 import { ghostColour } from '../ghosts/render.ts';
@@ -63,9 +63,6 @@ export class GameConsole {
   );
   private readonly consoleSoloHead = el('div', 'console-head hidden');
   private readonly soloBestValue = el('span', 'console-code', '100 M');
-  private readonly soloCollapseBtn = button('topbar-icon', undefined, () =>
-    this.setSoloCollapsed(!this.soloCollapsed),
-  );
   private readonly consoleTabs = el('div', 'console-tabs');
   private readonly roomTabBtn = button('console-tab active', 'ROOM', () =>
     this.setConsoleTab('room'),
@@ -88,8 +85,6 @@ export class GameConsole {
   readonly roomLine = el('div', 'roomline');
   /** Active tab inside the desktop multiplayer console. */
   private consoleTab: 'room' | 'settings' = 'room';
-  /** Whether the user collapsed the solo side panel for pure centered focus. */
-  private soloCollapsed = false;
   /** Current room share parameters for copy-link buttons. */
   private activeRoomCode: string | null = null;
   private readonly copyTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
@@ -116,8 +111,7 @@ export class GameConsole {
 
     const soloInfo = el('div', 'console-head-info');
     soloInfo.append(el('span', 'micro-label', 'SOLO CLIMB · BEST'), this.soloBestValue);
-    // Its icon and label follow the state; `syncConsoleView` sets them.
-    this.consoleSoloHead.append(soloInfo, this.soloCollapseBtn);
+    this.consoleSoloHead.append(soloInfo);
 
     this.consoleTabs.setAttribute('role', 'tablist');
     this.roomTabBtn.replaceChildren(this.roomTabLabel, this.chat.roomTabBadge);
@@ -130,7 +124,6 @@ export class GameConsole {
       this.settingsTabBtn,
       this.consoleCopyBtn,
       this.hostAloneCopyBtn,
-      this.soloCollapseBtn,
     );
     this.consoleTabs.append(this.roomTabBtn, this.settingsTabBtn);
 
@@ -168,14 +161,6 @@ export class GameConsole {
     this.syncConsoleView();
   }
 
-  private setSoloCollapsed(collapsed: boolean): void {
-    if (collapsed === this.soloCollapsed) return;
-    this.soloCollapsed = collapsed;
-    this.syncConsoleView();
-
-    this.callbacks.onLayoutChange?.();
-  }
-
   layout(screen: ScreenName, wide: boolean) {
     this.solo = screen === 'solo';
     this.visible = wide && (this.solo || screen === 'playing');
@@ -203,25 +188,14 @@ export class GameConsole {
       return;
     }
 
-    // Collapsed, the panel folds up into its own head: the best-altitude figure
-    // and this toggle stay exactly where they were, and the game beside it and
-    // the name above it have nothing to react to.
-    const collapsed = solo && this.soloCollapsed;
-    this.gameConsole.classList.toggle('collapsed', collapsed);
-    this.soloCollapseBtn.replaceChildren(uiIcon(collapsed ? 'panelOpen' : 'panelClose'));
-    const toggleLabel = collapsed ? 'Show side panel' : 'Hide side panel';
-    this.soloCollapseBtn.setAttribute('aria-label', toggleLabel);
-    this.soloCollapseBtn.setAttribute('aria-expanded', String(!collapsed));
-    this.soloCollapseBtn.title = toggleLabel;
-
     this.consoleRoomHead.classList.toggle('hidden', solo);
     this.consoleSoloHead.classList.toggle('hidden', !solo);
-    this.consoleTabs.classList.toggle('hidden', solo || collapsed);
+    this.consoleTabs.classList.toggle('hidden', solo);
 
     const showSettings = solo || this.consoleTab === 'settings';
-    this.consoleRoomPane.classList.toggle('hidden', showSettings || collapsed);
-    this.consoleSettingsPane.classList.toggle('hidden', !showSettings || collapsed);
-    if (!showSettings || collapsed) this.consoleSettings.hidePreview();
+    this.consoleRoomPane.classList.toggle('hidden', showSettings);
+    this.consoleSettingsPane.classList.toggle('hidden', !showSettings);
+    if (!showSettings) this.consoleSettings.hidePreview();
     this.consoleSettings.setSoloHint(solo);
   }
 

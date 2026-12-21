@@ -233,11 +233,7 @@ export class Overlay {
     return isInGame(this.cards.current);
   }
 
-  /**
-   * Whether the desktop left console stands beside the game. Collapsing folds it
-   * up into its own head rather than taking it away, so this stays true: the
-   * column, and everything lined up with it, does not depend on the panel's state.
-   */
+  /** Whether the desktop left console stands beside the game. */
   get consoleVisible(): boolean {
     return this.inGame && this.wideGame;
   }
