@@ -125,6 +125,19 @@
   text-align: center;
 }
 
+.course-make {
+  margin-top: -6px;
+  color: #c2c3c7;
+  font-size: 12px;
+  text-align: right;
+  text-underline-offset: 3px;
+}
+
+.course-make:hover,
+.course-make:focus-visible {
+  color: var(--warn);
+}
+
 .mode-choice {
   display: flex;
   align-items: center;

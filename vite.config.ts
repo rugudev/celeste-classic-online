@@ -24,5 +24,7 @@ export default defineConfig(({ command }) => ({
   build: {
     target: 'es2022',
     assetsInlineLimit: 0,
+    // The game, and the course editor as a page of its own.
+    rollupOptions: { input: { main: 'index.html', editor: 'editor.html' } },
   },
 }));

@@ -17,6 +17,7 @@ import { hairColour } from './game/hair.ts';
 import type { Player } from './game/objects/player.ts';
 import { CART_TYPES } from './game/objects/index.ts';
 import { classicGame } from './game/classic-course.ts';
+import { loadPlayableCourses } from './editor/saved.ts';
 import {
   courseEntry,
   loadBundledCourses,
@@ -152,8 +153,10 @@ async function boot(): Promise<void> {
   });
   const classicEntry = courseEntry(classic.course, classic.flags);
   const bundled = await loadBundledCourses(`${import.meta.env.BASE_URL}courses/`, assets.flags);
-  /** Every course this build can play, classic first. */
-  const courses: readonly CourseEntry[] = [classicEntry, ...bundled];
+  // Made in the editor, in this browser: sent to whoever joins a room on one.
+  const made = loadPlayableCourses().map((course) => courseEntry(course, assets.flags, false));
+  /** Every course this build can play: classic, the shipped ones, then your own. */
+  const courses: readonly CourseEntry[] = [classicEntry, ...bundled, ...made];
   /** The course picked for solo play and hosting. */
   const selectedCourse = (): CourseEntry =>
     courses.find((c) => c.game.course.id === settings.course) ?? classicEntry;

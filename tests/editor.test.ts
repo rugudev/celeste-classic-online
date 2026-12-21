@@ -1,0 +1,125 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { GROUND_TILES, groundTile, paintGround, retileAll } from '../src/editor/autotile.ts';
+import {
+  blankLevel,
+  draftFromJson,
+  draftToJson,
+  fromCourse,
+  newDraft,
+  problems,
+  syncMessages,
+  toCourse,
+} from '../src/editor/draft.ts';
+import { deleteDraft, loadDrafts, loadPlayableCourses, saveDraft } from '../src/editor/saved.ts';
+import { courseHash, parseCourse, serializeCourse } from '../src/game/course-file.ts';
+import { CART_TYPES, Message, PlayerSpawn } from '../src/game/objects/index.ts';
+import { World } from '../src/game/world.ts';
+import { loadCartMap } from './helpers/cart.ts';
+import { MemoryStorage } from './helpers/storage.ts';
+
+const N = 16;
+const tutorial = parseCourse(
+  JSON.parse(readFileSync(resolve(import.meta.dirname, '../public/courses/tutorial.json'), 'utf8')),
+);
+
+beforeEach(() => {
+  (globalThis as { localStorage?: unknown }).localStorage = new MemoryStorage();
+});
+afterEach(() => {
+  delete (globalThis as { localStorage?: unknown }).localStorage;
+});
+
+describe('the ground brush', () => {
+  it('picks the same edges as the tutorial was drawn with', () => {
+    // Retiling a hand-checked course from scratch changes none of its ground.
+    for (const level of tutorial.levels) {
+      const tiles = level.tiles.slice();
+      for (let i = 0; i < tiles.length; i++) if (GROUND_TILES.has(tiles[i])) tiles[i] = 32;
+      retileAll(tiles);
+      expect(Array.from(tiles), level.title).toEqual(Array.from(level.tiles));
+    }
+  });
+
+  it('fixes the neighbours of a cell it paints or clears', () => {
+    const tiles = new Uint8Array(N * N);
+    for (let x = 4; x <= 6; x++) paintGround(tiles, x, 8, true);
+    expect([tiles[8 * N + 4], tiles[8 * N + 5], tiles[8 * N + 6]]).toEqual([
+      groundTile(false, false, false, true),
+      groundTile(false, false, true, true),
+      groundTile(false, false, true, false),
+    ]);
+    paintGround(tiles, 5, 8, false);
+    expect(tiles[8 * N + 5]).toBe(0);
+    expect(tiles[8 * N + 4]).toBe(groundTile(false, false, false, false));
+  });
+});
+
+describe('drafts', () => {
+  it('start playable: a floor and a place to land, as the summit', () => {
+    const draft = newDraft();
+    expect(draft.id).toMatch(/^my-/);
+    expect(problems(draft)).toEqual([]);
+    const course = toCourse(draft);
+    expect(course.summitLevel).toBe(0);
+    const world = new World({ course, flags: loadCartMap().flags }, CART_TYPES);
+    world.beginGame();
+    expect(world.objects.some((o) => o instanceof PlayerSpawn)).toBe(true);
+  });
+
+  it('say what stops them being played', () => {
+    const draft = newDraft();
+    draft.levels.push(blankLevel());
+    draft.levels[1].tiles.fill(0);
+    draft.levels[0].tiles[5] = PlayerSpawn.tile;
+    draft.levels[0].hintLines = ['x'.repeat(40)];
+    const found = problems(draft);
+    expect(found).toContain('Level 1 has 2 places to land: keep one.');
+    expect(found).toContain('Level 2 has nowhere to land: place the player.');
+    draft.levels[0].tiles[5] = 0;
+    draft.levels[1] = blankLevel();
+    expect(problems(draft)).toEqual([expect.stringMatching(/hint/)]);
+  });
+
+  it('keep message texts with their tiles', () => {
+    const level = blankLevel();
+    level.tiles[3 * N + 7] = Message.tile;
+    syncMessages(level);
+    expect([...level.messages.keys()]).toEqual(['7,3']);
+    level.messages.set('7,3', 'hello#there');
+    const course = toCourse({ ...newDraft(), levels: [level] });
+    expect(course.levels[0].props).toEqual([{ x: 7, y: 3, text: 'hello#there' }]);
+    level.tiles[3 * N + 7] = 0;
+    syncMessages(level);
+    expect(level.messages.size).toBe(0);
+  });
+
+  it('round-trip a course: the tutorial edits back into itself', () => {
+    const again = toCourse(fromCourse(tutorial));
+    expect(serializeCourse(again)).toEqual(serializeCourse(tutorial));
+    expect(courseHash(again)).toBe(courseHash(tutorial));
+  });
+
+  it('are stored as they are, and listed in the game only once playable', () => {
+    const good = newDraft();
+    const broken = newDraft();
+    broken.title = 'broken';
+    broken.levels[0].tiles.fill(0);
+    saveDraft(good);
+    saveDraft(broken);
+    expect(loadDrafts().map((d) => d.id)).toEqual([broken.id, good.id]);
+    expect(loadPlayableCourses().map((c) => c.id)).toEqual([good.id]);
+    deleteDraft(good.id);
+    expect(loadDrafts().map((d) => d.id)).toEqual([broken.id]);
+  });
+
+  it('read back exactly, and refuse what is not a draft', () => {
+    const draft = fromCourse(tutorial);
+    draft.id = 'my-abc123';
+    expect(draftFromJson(JSON.parse(JSON.stringify(draftToJson(draft))))).toEqual(draft);
+    expect(draftFromJson({ ...draftToJson(draft), id: 'tutorial' })).toBeNull();
+    expect(draftFromJson({ ...draftToJson(draft), levels: [] })).toBeNull();
+    expect(draftFromJson('nonsense')).toBeNull();
+  });
+});

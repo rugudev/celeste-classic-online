@@ -161,7 +161,9 @@ export class Landing {
     const credit = el('p', 'game-credit');
     credit.append('A fan-made port of ', original, '.');
     this.buildCoursePicker();
-    this.titleChoose.append(sub, this.coursePicker, soloChoice, togetherChoice, credit);
+    const make = el('a', 'course-make', 'make your own course');
+    make.href = './editor.html';
+    this.titleChoose.append(sub, this.coursePicker, make, soloChoice, togetherChoice, credit);
 
     this.buildIdentity();
 
