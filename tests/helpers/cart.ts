@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { MapData } from '../../src/game/types.ts';
+import { classicGame } from '../../src/game/classic-course.ts';
+import type { GameData, MapData } from '../../src/game/types.ts';
 import type { World } from '../../src/game/world.ts';
 import { parseRoutes, preferRoutes, type RouteBook } from '../../src/ui/routes.ts';
 
@@ -24,18 +25,24 @@ export function loadCartMap(): MapData {
   };
 }
 
+/** The real cart's rooms as the classic course, for tests that play them. */
+export function loadCartGame(): GameData {
+  return classicGame(loadCartMap());
+}
+
 /** A tile that is solid in the real cart, reused for synthetic rooms. */
 export const SOLID_TILE = 32;
 /** A tile that is both solid and ice in the real cart. */
 export const ICE_TILE = 66;
 
 /**
- * An empty 128x64 map. `paint` can drop tiles into it; coordinates are
- * absolute map cells, so room 0 is cells 0..15 in both axes.
+ * An empty 128x64 map, as the classic course. `paint` can drop tiles into
+ * it; coordinates are absolute map cells, so level 0 is cells 0..15 in both
+ * axes and level 1 is 16..31 across.
  */
 export function blankMap(
   paint?: (set: (x: number, y: number, tile: number) => void) => void,
-): MapData {
+): GameData {
   const width = 128;
   const height = 64;
   const tiles = new Uint8Array(width * height);
@@ -45,11 +52,11 @@ export function blankMap(
   paint?.((x, y, tile) => {
     tiles[y * width + x] = tile;
   });
-  return { tiles, flags, width, height };
+  return classicGame({ tiles, flags, width, height });
 }
 
-/** A room 0 with a solid floor across the bottom of the playfield. */
-export function flatRoomMap(floorRow = 12): MapData {
+/** A level 0 with a solid floor across the bottom of the playfield. */
+export function flatRoomMap(floorRow = 12): GameData {
   return blankMap((set) => {
     for (let tx = 0; tx < 16; tx++) set(tx, floorRow, SOLID_TILE);
   });
@@ -77,7 +84,7 @@ export class TestInput {
 export function digest(w: World): string {
   const n = (v: number): string => v.toFixed(6);
   const parts: string[] = [
-    `room ${w.room.x},${w.room.y}`,
+    `level ${w.level}`,
     `t ${w.frames} ${w.seconds} ${w.minutes} ${w.deaths}`,
     `frz ${w.freeze} shake ${w.shake} ${n(w.shakeX)} ${n(w.shakeY)}`,
     `restart ${w.willRestart ? 1 : 0} ${w.delayRestart}`,

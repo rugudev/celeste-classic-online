@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { Gfx } from '../src/engine/gfx.ts';
-import { SUMMIT_LEVEL } from '../src/game/constants.ts';
+import { SUMMIT_LEVEL } from '../src/game/classic-course.ts';
 import { Attract, Racer, SUMMIT_TICKS } from '../src/ui/attract.ts';
 import type { RouteBook } from '../src/ui/routes.ts';
-import { digest, loadCartMap, loadRaceRoutes } from './helpers/cart.ts';
+import { digest, loadCartGame, loadRaceRoutes } from './helpers/cart.ts';
 
-const map = loadCartMap();
+const map = loadCartGame();
 const book = loadRaceRoutes();
 
 /** A small seeded generator, so a failure can be replayed. */
@@ -21,9 +21,9 @@ const gfx = (): Gfx =>
   new Gfx({
     sprites: new Uint8Array(128 * 128),
     flags: map.flags,
-    tiles: map.tiles,
-    mapWidth: map.width,
-    mapHeight: map.height,
+    tiles: new Uint8Array(0),
+    mapWidth: 0,
+    mapHeight: 0,
   });
 
 describe('Attract', () => {

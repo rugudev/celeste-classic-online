@@ -33,6 +33,7 @@ import { fromBits, fx } from '../../src/engine/p8math.ts';
 import { Balloon, Chest, PlayerSpawn } from '../../src/game/objects/index.ts';
 import { CART_TYPES } from '../../src/game/objects/index.ts';
 import type { MapData } from '../../src/game/types.ts';
+import { classicGame } from '../../src/game/classic-course.ts';
 import { World } from '../../src/game/world.ts';
 import { BitsInput } from '../../src/ui/routes.ts';
 import type { ObjectField } from './runner.ts';
@@ -173,9 +174,9 @@ export interface TasRun {
  * differential runner can give both sides exactly the same.
  */
 export function tasRun(map: MapData, tas: TasCategory): TasRun {
-  const world = new World(map, { ...CART_TYPES, seed: 1 });
+  const world = new World(classicGame(map), { ...CART_TYPES, seed: 1 });
   world.maxDjump = 1;
-  world.loadRoom(0, 0);
+  world.loadLevel(0);
 
   const input = new BitsInput();
   const inputs: number[] = [];

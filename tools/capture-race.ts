@@ -30,7 +30,8 @@ import { Gfx, SCREEN_H, SCREEN_W, type GfxAssets } from '../src/engine/gfx.ts';
 import { PICO8_PALETTE } from '../src/engine/palette.ts';
 import { Platform } from '../src/game/objects/platform.ts';
 import type { GameObject } from '../src/game/object.ts';
-import type { MapData } from '../src/game/types.ts';
+import { classicGame } from '../src/game/classic-course.ts';
+import type { GameData } from '../src/game/types.ts';
 import { Attract, type Racer } from '../src/ui/attract.ts';
 import { parseRoutes, preferRoutes, type RouteBook } from '../src/ui/routes.ts';
 import { encodeGif, scalePixels, type GifColour, type GifFrame } from './gif.ts';
@@ -79,7 +80,7 @@ function parseArgs(argv: readonly string[]): Options {
   };
 }
 
-async function loadAssets(): Promise<{ gfxAssets: GfxAssets; map: MapData }> {
+async function loadAssets(): Promise<{ gfxAssets: GfxAssets; game: GameData }> {
   const sheet = readFileSync(resolve(assets, 'sprites.png'));
   const mapJson = JSON.parse(readFileSync(resolve(assets, 'map.json'), 'utf8')) as {
     width: number;
@@ -91,8 +92,6 @@ async function loadAssets(): Promise<{ gfxAssets: GfxAssets; map: MapData }> {
   );
   const tiles = Uint8Array.from(mapJson.tiles);
   return {
-    // `Gfx` needs the map's width as well as its tiles: without it `mget`
-    // indexes with NaN and the whole terrain layer quietly vanishes.
     gfxAssets: {
       sprites: await decodeSpriteSheet(new Uint8Array(sheet)),
       flags,
@@ -100,7 +99,7 @@ async function loadAssets(): Promise<{ gfxAssets: GfxAssets; map: MapData }> {
       mapWidth: mapJson.width,
       mapHeight: mapJson.height,
     },
-    map: { tiles, flags, width: mapJson.width, height: mapJson.height },
+    game: classicGame({ tiles, flags, width: mapJson.width, height: mapJson.height }),
   };
 }
 
@@ -152,8 +151,8 @@ interface Watch {
   where: string;
 }
 
-function watchRace(map: MapData, book: RouteBook, seed: number, ticks: number): Episode[] {
-  const attract = new Attract(map, book, mulberry32(seed));
+function watchRace(game: GameData, book: RouteBook, seed: number, ticks: number): Episode[] {
+  const attract = new Attract(game, book, mulberry32(seed));
   const watches: Watch[] = attract.racers.map(() => ({ still: 0, where: '' }));
   const episodes: Episode[] = [];
 
@@ -207,7 +206,7 @@ function watchRace(map: MapData, book: RouteBook, seed: number, ticks: number): 
 
 /** Replays a race and draws the frames in `[from, to)`. */
 function film(
-  map: MapData,
+  game: GameData,
   gfxAssets: GfxAssets,
   book: RouteBook,
   seed: number,
@@ -215,7 +214,7 @@ function film(
   to: number,
 ): GifFrame[] {
   const gfx = new Gfx(gfxAssets);
-  const attract = new Attract(map, book, mulberry32(seed));
+  const attract = new Attract(game, book, mulberry32(seed));
   const frames: GifFrame[] = [];
   for (let tick = 0; tick < to; tick++) {
     attract.tick();
@@ -237,11 +236,11 @@ function film(
 }
 
 const options = parseArgs(process.argv.slice(2));
-const { gfxAssets, map } = await loadAssets();
+const { gfxAssets, game } = await loadAssets();
 const book = loadBook(options.book);
 const ticks = options.seconds * 30;
 
-const found = options.seeds.flatMap((seed) => watchRace(map, book, seed, ticks));
+const found = options.seeds.flatMap((seed) => watchRace(game, book, seed, ticks));
 found.sort((a, b) => b.to - b.from - (a.to - a.from));
 
 const counts = new Map<Kind, number>();
@@ -277,7 +276,7 @@ if (options.gifs && found.length > 0) {
     seen.add(key);
     const from = Math.max(0, e.from - PAD);
     const to = Math.min(from + MAX_FRAMES, e.to + PAD);
-    const frames = film(map, gfxAssets, book, e.seed, from, to);
+    const frames = film(game, gfxAssets, book, e.seed, from, to);
     const name = `${e.kind}-room${e.level}-${options.book}-seed${e.seed}.gif`;
     const gif = encodeGif(SCREEN_W * SCALE, SCREEN_H * SCALE, palette, frames);
     writeFileSync(resolve(dir, name), gif);

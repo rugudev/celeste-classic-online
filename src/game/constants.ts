@@ -26,13 +26,6 @@ export const LAYER_MAIN = 2;
 export const LAYER_BG = 4;
 export const LAYER_FG = 8;
 
-/** The timer stops here, and `next_room` refuses to advance past it. */
-export const SUMMIT_LEVEL = 30;
-/** Room (7,3): the title screen. */
-export const TITLE_LEVEL = 31;
-/** `got_fruit` holds one entry per level, 1-based. */
-export const LEVEL_COUNT = 30;
-
 /** Tiles that `load_room` special-cases into moving platforms. */
 export const TILE_PLATFORM_LEFT = 11;
 export const TILE_PLATFORM_RIGHT = 12;

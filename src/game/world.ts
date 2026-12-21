@@ -18,25 +18,22 @@ import {
   LAYER_BG,
   LAYER_FG,
   LAYER_MAIN,
-  LEVEL_COUNT,
-  ROOM_TILES,
-  SUMMIT_LEVEL,
   TILE_PLATFORM_LEFT,
   TILE_PLATFORM_RIGHT,
   TILE_SPIKE_CEILING,
   TILE_SPIKE_FLOOR,
   TILE_SPIKE_LEFT_WALL,
   TILE_SPIKE_RIGHT_WALL,
-  TITLE_LEVEL,
 } from './constants.ts';
+import { levelTile, type Course, type Level, type LevelProp } from './course.ts';
 import type { GameObject, ObjectCtor } from './object.ts';
 import {
   NO_INPUT,
   NULL_AUDIO,
   type AudioSink,
+  type GameData,
   type HiddenThing,
   type InputSource,
-  type MapData,
 } from './types.ts';
 
 /**
@@ -86,7 +83,9 @@ export interface WorldOptions {
 }
 
 export class World {
-  readonly map: MapData;
+  readonly course: Course;
+  /** Sprite flags, one byte per tile number: solid, ice and the draw layers. */
+  readonly flags: Uint8Array;
   readonly rng: Rng;
   readonly audio: AudioSink;
   private readonly types: readonly ObjectCtor[];
@@ -94,7 +93,12 @@ export class World {
   private readonly platformType: ObjectCtor | null;
 
   // -- the cart's globals -------------------------------------------------
-  room = { x: 0, y: 0 };
+  /**
+   * The level being played, an index into `course.levels`. The cart keeps a
+   * room position instead and derives this (`level_index`); for the classic
+   * course the two are the same thing (see `classicCourse`).
+   */
+  level = 0;
   objects: GameObject[] = [];
   freeze = 0;
   shake = 0;
@@ -119,7 +123,7 @@ export class World {
    * from, since a thing that has been taken no longer has one of its own.
    */
   roomTicks = 0;
-  /** Where this room's one-shot things were. Rebuilt by `loadRoom`. */
+  /** Where this room's one-shot things were. Rebuilt by `loadLevel`. */
   private hintSites: HintSite[] = [];
   seconds = 0;
   minutes = 0;
@@ -148,8 +152,9 @@ export class World {
   /** Whatever is driving this tick. Object code reads it through `btn`. */
   private input: InputSource = NO_INPUT;
 
-  constructor(map: MapData, options: WorldOptions = {}) {
-    this.map = map;
+  constructor(game: GameData, options: WorldOptions = {}) {
+    this.course = game.course;
+    this.flags = game.flags;
     this.rng = new Rng(options.seed ?? 1);
     this.audio = options.audio ?? NULL_AUDIO;
     this.types = options.types ?? [];
@@ -201,25 +206,44 @@ export class World {
 
   // port of: level_index
   levelIndex(): number {
-    return (this.room.x % 8) + this.room.y * 8;
+    return this.level;
+  }
+
+  /** The level being played. */
+  get currentLevel(): Level {
+    return this.course.levels[this.level];
   }
 
   // port of: is_title
   isTitle(): boolean {
-    return this.levelIndex() === TITLE_LEVEL;
+    return this.levelIndex() === this.course.titleLevel;
+  }
+
+  /** Whether this is the summit, where the climb ends. */
+  isSummit(): boolean {
+    return this.levelIndex() === this.course.summitLevel;
+  }
+
+  /**
+   * What `room_title` shows on entering the level: its title, or else its
+   * altitude, as the cart writes `(1 + level_index()) * 100 .. " m"`.
+   */
+  levelTitle(): string {
+    return this.currentLevel.title ?? `${(1 + this.levelIndex()) * 100} m`;
   }
 
   // port of: title_screen
   titleScreen(): void {
     this.gotFruit = [];
-    for (let i = 0; i <= 29; i++) this.gotFruit[1 + i] = false;
+    // The cart clears its 30 levels' entries; the climb is all before the summit.
+    for (let i = 0; i < this.course.summitLevel; i++) this.gotFruit[1 + i] = false;
     this.frames = 0;
     this.deaths = 0;
     this.maxDjump = 1;
     this.startGame = false;
     this.startGameFlash = 0;
     this.audio.music(40, 0, 7);
-    this.loadRoom(7, 3);
+    this.loadLevel(this.course.titleLevel);
   }
 
   // port of: begin_game
@@ -230,7 +254,7 @@ export class World {
     this.musicTimer = 0;
     this.startGame = false;
     this.audio.music(0, 0, 7);
-    this.loadRoom(0, 0);
+    this.loadLevel(0);
   }
 
   // port of: restart_room
@@ -239,16 +263,18 @@ export class World {
     this.delayRestart = 15;
   }
 
-  // port of: next_room
-  nextRoom(): void {
-    const { x, y } = this.room;
-    if (x === 2 && y === 1) this.audio.music(30, 500, 7);
-    else if (x === 3 && y === 1) this.audio.music(20, 500, 7);
-    else if (x === 4 && y === 2) this.audio.music(30, 500, 7);
-    else if (x === 5 && y === 3) this.audio.music(30, 500, 7);
-
-    if (x === 7) this.loadRoom(0, y + 1);
-    else this.loadRoom(x + 1, y);
+  /**
+   * port of: next_room
+   *
+   * The cart moves one room right, wrapping to the next row after column 7,
+   * which is one level on. The songs it starts for particular rooms are the
+   * levels' `music`, still started before the level loads.
+   */
+  nextLevel(): void {
+    const next = this.level + 1;
+    const song = this.course.levels[next]?.music;
+    if (song !== undefined) this.audio.music(song, 500, 7);
+    this.loadLevel(next);
   }
 
   /**
@@ -258,7 +284,7 @@ export class World {
    * of `objects`, and `collide` returns the first match by index, so the scan
    * order is observable behaviour - do not "tidy" it into row-major.
    */
-  loadRoom(x: number, y: number): void {
+  loadLevel(index: number): void {
     this.hasDashed = false;
     this.hasKey = false;
     this.roomTicks = 0;
@@ -266,12 +292,12 @@ export class World {
 
     for (const obj of [...this.objects]) this.destroyObject(obj);
 
-    this.room.x = x;
-    this.room.y = y;
+    this.level = index;
+    const { width, height } = this.currentLevel;
 
-    for (let tx = 0; tx <= 15; tx++) {
-      for (let ty = 0; ty <= 15; ty++) {
-        const tile = this.mget(this.room.x * ROOM_TILES + tx, this.room.y * ROOM_TILES + ty);
+    for (let tx = 0; tx < width; tx++) {
+      for (let ty = 0; ty < height; ty++) {
+        const tile = this.tileAt(tx, ty);
         if (tile === TILE_PLATFORM_LEFT) {
           this.spawnPlatform(tx * 8, ty * 8, -1);
         } else if (tile === TILE_PLATFORM_RIGHT) {
@@ -303,7 +329,7 @@ export class World {
    * fly fruit, a key, a chest or a fake wall is one-shot: using it calls
    * `destroy_object` and there is nothing left to ask - and on a level whose
    * fruit is already taken it never spawned in the first place. Those come
-   * from the sites `loadRoom` recorded, which covers both the same way.
+   * from the sites `loadLevel` recorded, which covers both the same way.
    *
    * It used to ask the map for that second group, behind a `gotFruit` check,
    * which is why opening a fake wall or pocketing a key showed no hint until
@@ -437,7 +463,7 @@ export class World {
    * spawns lands after it and its own `collide` already excludes itself.
    *
    * Not from the cart: every one-shot thing is noted here as a hint site,
-   * whether it spawned or was skipped. Here rather than in `loadRoom`
+   * whether it spawned or was skipped. Here rather than in `loadLevel`
    * because not all of them come from a tile - the berry inside a fake wall
    * and the one a chest drops are made in code, and a berry you have taken
    * leaves the room looking the same either way (issue #13).
@@ -494,18 +520,26 @@ export class World {
 
   // -- map queries ---------------------------------------------------------
 
-  mget(x: number, y: number): number {
-    if (x < 0 || y < 0 || x >= this.map.width || y >= this.map.height) return 0;
-    return this.map.tiles[y * this.map.width + x];
-  }
-
   fget(tile: number, flag: number): boolean {
-    return (this.map.flags[tile & 0xff] & (1 << flag)) !== 0;
+    return (this.flags[tile & 0xff] & (1 << flag)) !== 0;
   }
 
-  // port of: tile_at
+  /**
+   * port of: tile_at
+   *
+   * Outside the level this is 0. The cart would read the neighbouring room
+   * off its map there, but every caller keeps inside the room.
+   */
   tileAt(x: number, y: number): number {
-    return this.mget(this.room.x * ROOM_TILES + x, this.room.y * ROOM_TILES + y);
+    return levelTile(this.currentLevel, x, y);
+  }
+
+  /**
+   * Not from the cart: the settings for the object spawned at pixel `x`,`y`
+   * of this level, such as a message's text.
+   */
+  propAt(x: number, y: number): LevelProp | undefined {
+    return this.currentLevel.props?.find((p) => p.x * 8 === x && p.y * 8 === y);
   }
 
   /**
@@ -513,11 +547,13 @@ export class World {
    *
    * The upper bounds are deliberately unfloored: PICO-8's numeric `for`
    * truncates towards the limit, and `i <= limit` with a fractional limit
-   * behaves the same way here.
+   * behaves the same way here. The cart's 15 is the last column and row of a
+   * 16x16 room.
    */
   tileFlagAt(x: number, y: number, w: number, h: number, flag: number): boolean {
-    for (let i = max(0, flr(div(x, 8))); i <= min(15, div(x + w - 1, 8)); i++) {
-      for (let j = max(0, flr(div(y, 8))); j <= min(15, div(y + h - 1, 8)); j++) {
+    const { width, height } = this.currentLevel;
+    for (let i = max(0, flr(div(x, 8))); i <= min(width - 1, div(x + w - 1, 8)); i++) {
+      for (let j = max(0, flr(div(y, 8))); j <= min(height - 1, div(y + h - 1, 8)); j++) {
         if (this.fget(this.tileAt(i, j), flag)) return true;
       }
     }
@@ -536,8 +572,9 @@ export class World {
 
   /** port of: spikes_at - each spike tile only kills from its own side. */
   spikesAt(x: number, y: number, w: number, h: number, xspd: number, yspd: number): boolean {
-    for (let i = max(0, flr(div(x, 8))); i <= min(15, div(x + w - 1, 8)); i++) {
-      for (let j = max(0, flr(div(y, 8))); j <= min(15, div(y + h - 1, 8)); j++) {
+    const { width, height } = this.currentLevel;
+    for (let i = max(0, flr(div(x, 8))); i <= min(width - 1, div(x + w - 1, 8)); i++) {
+      for (let j = max(0, flr(div(y, 8))); j <= min(height - 1, div(y + h - 1, 8)); j++) {
         const tile = this.tileAt(i, j);
         if (
           tile === TILE_SPIKE_FLOOR &&
@@ -567,7 +604,7 @@ export class World {
     this.input = input;
 
     this.frames = mod(this.frames + 1, 30);
-    if (this.frames === 0 && this.levelIndex() < SUMMIT_LEVEL) {
+    if (this.frames === 0 && this.levelIndex() < this.course.summitLevel) {
       this.seconds = mod(this.seconds + 1, 60);
       if (this.seconds === 0) this.minutes += 1;
     }
@@ -612,7 +649,7 @@ export class World {
       this.delayRestart -= 1;
       if (this.delayRestart <= 0) {
         this.willRestart = false;
-        this.loadRoom(this.room.x, this.room.y);
+        this.loadLevel(this.level);
       }
     }
 
@@ -749,17 +786,17 @@ export class World {
       }
     }
 
-    const mapX = this.room.x * ROOM_TILES;
-    const mapY = this.room.y * ROOM_TILES;
+    const level = this.currentLevel;
+    const { width, height } = level;
 
-    g.map(mapX, mapY, 0, 0, 16, 16, LAYER_BG);
+    g.mapFrom(level, 0, 0, 0, 0, width, height, LAYER_BG);
 
     for (const obj of this.objects) {
       if (obj.drawsEarly) obj.draw(g);
     }
 
     const off = this.isTitle() ? -4 : 0;
-    g.map(mapX, mapY, off, 0, 16, 16, LAYER_MAIN);
+    g.mapFrom(level, 0, 0, off, 0, width, height, LAYER_MAIN);
 
     underObjects?.(g);
 
@@ -767,7 +804,7 @@ export class World {
       if (!obj.drawsEarly) obj.draw(g);
     }
 
-    g.map(mapX, mapY, 0, 0, 16, 16, LAYER_FG);
+    g.mapFrom(level, 0, 0, 0, 0, width, height, LAYER_FG);
 
     for (const p of this.particles) {
       g.rectfill(p.x, p.y, p.x + p.s, p.y + p.s, p.c);
@@ -789,7 +826,7 @@ export class World {
       g.print('noel berry', 46, 102, 5);
     }
 
-    if (this.levelIndex() === SUMMIT_LEVEL) {
+    if (this.isSummit()) {
       const p = this.objects.find((o) => o.isPlayer);
       if (p) {
         const diff = min(24, 40 - abs(p.x + 4 - 64));
@@ -812,7 +849,7 @@ export class World {
   /** How many fruit have been collected, for the summit score card. */
   fruitCount(): number {
     let score = 0;
-    for (let i = 1; i <= LEVEL_COUNT; i++) if (this.gotFruit[i]) score += 1;
+    for (let i = 1; i <= this.course.levels.length; i++) if (this.gotFruit[i]) score += 1;
     return score;
   }
 }

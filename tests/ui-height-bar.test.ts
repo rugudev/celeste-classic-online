@@ -1,6 +1,6 @@
 import { playerRank, type Climber } from '../src/ui/climbers.ts';
 import { describe, expect, it } from 'vitest';
-import { SUMMIT_LEVEL, TITLE_LEVEL } from '../src/game/constants.ts';
+import { SUMMIT_LEVEL, TITLE_LEVEL } from '../src/game/classic-course.ts';
 import {
   chooseGauge,
   climbFraction,

@@ -8,7 +8,7 @@ import {
   MAX_RUNS,
   type RunRecord,
 } from '../src/ui/runs.ts';
-import { LEVEL_COUNT, SUMMIT_LEVEL } from '../src/game/constants.ts';
+import { LEVEL_COUNT, SUMMIT_LEVEL } from '../src/game/classic-course.ts';
 import { MemoryStorage } from './helpers/storage.ts';
 
 const KEY = 'celeste-classic-online.runs';

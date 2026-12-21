@@ -9,7 +9,7 @@
  * result is a routes file that `npm run routes -- --import` adds to the rest.
  */
 
-import { NO_INPUT, type MapData } from '../game/types.ts';
+import { NO_INPUT, type GameData } from '../game/types.ts';
 import type { World } from '../game/world.ts';
 import {
   BitsInput,
@@ -46,14 +46,14 @@ export class RouteRecorder {
   private dying = 0;
   private readonly input = new BitsInput();
   private readonly kept = new Map<number, EncodedRoute>();
-  private readonly map: MapData;
+  private readonly game: GameData;
   private readonly levels: readonly number[];
 
-  constructor(map: MapData, levels: readonly number[]) {
+  constructor(game: GameData, levels: readonly number[]) {
     if (levels.length === 0) throw new Error('nothing to record');
-    this.map = map;
+    this.game = game;
     this.levels = levels;
-    this.world = roomWorld(map, levels[0]);
+    this.world = roomWorld(game, levels[0]);
   }
 
   /** The room being played, or -1 once every room is recorded. */
@@ -93,7 +93,7 @@ export class RouteRecorder {
     if (this.world.levelIndex() !== level) {
       // Replayed from scratch before it is kept: the file must never lie.
       const route = Uint8Array.from(this.frames);
-      const exit = playRoute(this.map, level, route);
+      const exit = playRoute(this.game, level, route);
       if (exit < 0) {
         this.restart();
         return 'restarted';
@@ -119,7 +119,7 @@ export class RouteRecorder {
   }
 
   private restart(): void {
-    this.world = roomWorld(this.map, this.levels[this.index]);
+    this.world = roomWorld(this.game, this.levels[this.index]);
     this.frames = [];
     this.dying = 0;
   }

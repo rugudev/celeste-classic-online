@@ -14,7 +14,7 @@
 
 import type { World } from '../game/world.ts';
 import { readStored, writeStored } from './storage.ts';
-import { LEVEL_COUNT, SUMMIT_LEVEL } from '../game/constants.ts';
+import { LEVEL_COUNT, SUMMIT_LEVEL } from '../game/classic-course.ts';
 
 const KEY = 'celeste-classic-online.runs';
 

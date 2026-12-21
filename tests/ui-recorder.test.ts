@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { K_RIGHT } from '../src/game/constants.ts';
 import { RouteRecorder, parseLevelList } from '../src/ui/recorder.ts';
 import { decodeRoute, parseRoutes, playRoute } from '../src/ui/routes.ts';
-import { loadCartMap, loadRaceRoutes } from './helpers/cart.ts';
+import { loadCartGame, loadRaceRoutes } from './helpers/cart.ts';
 
-const map = loadCartMap();
+const map = loadCartGame();
 const book = loadRaceRoutes();
 const [first, second] = [...book.keys()].sort((a, b) => a - b);
 

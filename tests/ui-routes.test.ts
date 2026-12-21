@@ -13,10 +13,11 @@ import {
   trimPauses,
   varyRoute,
 } from '../src/ui/routes.ts';
-import { K_RIGHT, SUMMIT_LEVEL } from '../src/game/constants.ts';
-import { digest, loadCartMap, loadRaceRoutes, loadRouteFile } from './helpers/cart.ts';
+import { K_RIGHT } from '../src/game/constants.ts';
+import { SUMMIT_LEVEL } from '../src/game/classic-course.ts';
+import { digest, loadCartGame, loadRaceRoutes, loadRouteFile } from './helpers/cart.ts';
 
-const map = loadCartMap();
+const map = loadCartGame();
 
 describe('route encoding', () => {
   it('round-trips through run-length encoding', () => {

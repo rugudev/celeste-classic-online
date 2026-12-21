@@ -145,7 +145,9 @@ export function portState(w: World): State {
   });
 
   const globals: Record<string, unknown> = {
-    room: w.room,
+    // The cart's room position. The port keeps the level number, which for the
+    // classic course is the cart's level_index: room x + room y * 8.
+    room: { x: w.level % 8, y: Math.floor(w.level / 8) },
     freeze: w.freeze,
     shake: w.shake,
     will_restart: w.willRestart,

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { Gfx } from '../src/engine/gfx.ts';
 import { Rng } from '../src/engine/p8math.ts';
-import { K_DASH, K_JUMP, SUMMIT_LEVEL, TITLE_LEVEL } from '../src/game/constants.ts';
+import { K_DASH, K_JUMP } from '../src/game/constants.ts';
+import { SUMMIT_LEVEL, TITLE_LEVEL } from '../src/game/classic-course.ts';
 import {
   Balloon,
   CART_TYPES,
@@ -17,10 +18,10 @@ import {
   RoomTitle,
 } from '../src/game/objects/index.ts';
 import { World } from '../src/game/world.ts';
-import type { MapData } from '../src/game/types.ts';
-import { digest, loadCartMap, TestInput } from './helpers/cart.ts';
+import type { GameData } from '../src/game/types.ts';
+import { digest, loadCartGame, TestInput } from './helpers/cart.ts';
 
-const cartMap: MapData = loadCartMap();
+const cartMap: GameData = loadCartGame();
 
 function newWorld(seed = 1): World {
   return new World(cartMap, { ...CART_TYPES, seed });
@@ -59,7 +60,7 @@ describe('boot', () => {
 describe('load_room', () => {
   it('spawns from tiles in column-major order, then the room title', () => {
     const w = newWorld();
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     // Level 0 holds a fake wall at tile (1,4) and the spawn at (1,12), so a
     // column-major scan must produce them in that order.
     expect(w.objects.map((o) => o.constructor)).toEqual([FakeWall, PlayerSpawn, RoomTitle]);
@@ -67,15 +68,15 @@ describe('load_room', () => {
 
   it('does not spawn a room title on the title screen', () => {
     const w = newWorld();
-    w.loadRoom(7, 3);
+    w.loadLevel(31);
     expect(w.objects.some((o) => o.constructor === RoomTitle)).toBe(false);
   });
 
   it('clears the previous room first', () => {
     const w = newWorld();
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     const before = w.objects.length;
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     expect(w.objects).toHaveLength(before);
   });
 
@@ -83,7 +84,7 @@ describe('load_room', () => {
     const w = newWorld();
     w.hasDashed = true;
     w.hasKey = true;
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     expect(w.hasDashed).toBe(false);
     expect(w.hasKey).toBe(false);
   });
@@ -91,22 +92,38 @@ describe('load_room', () => {
   it('skips fruit that has already been collected', () => {
     const w = newWorld();
     // Level 2 holds a fruit at tile (1,6).
-    w.loadRoom(2, 0);
+    w.loadLevel(2);
     const withFruit = w.objects.length;
     w.gotFruit[1 + 2] = true;
-    w.loadRoom(2, 0);
+    w.loadLevel(2);
     expect(w.objects.length).toBe(withFruit - 1);
   });
 });
 
 describe('next_room', () => {
-  it('advances along the row and wraps to the next row', () => {
+  it('advances one level, across the end of a row of the cart map', () => {
     const w = newWorld();
-    w.loadRoom(6, 0);
-    w.nextRoom();
-    expect([w.room.x, w.room.y]).toEqual([7, 0]);
-    w.nextRoom();
-    expect([w.room.x, w.room.y]).toEqual([0, 1]);
+    w.loadLevel(6);
+    w.nextLevel();
+    expect(w.levelIndex()).toBe(7);
+    w.nextLevel();
+    expect(w.levelIndex()).toBe(8);
+  });
+
+  it("starts the cart's songs on arriving in the levels that change them", () => {
+    const songs: string[] = [];
+    const w = new World(cartMap, {
+      ...CART_TYPES,
+      audio: { sfx: () => {}, music: (n, fade) => songs.push(`${n} ${fade}`) },
+    });
+    const heard = [9, 10, 11, 19, 20, 29].map((from) => {
+      w.loadLevel(from);
+      songs.length = 0;
+      w.nextLevel();
+      return songs.join(',');
+    });
+    // Leaving rooms (2,1), (3,1), (4,2) and (5,3): levels 10, 11, 20 and 29.
+    expect(heard).toEqual(['', '30 500', '20 500', '', '30 500', '30 500']);
   });
 });
 
@@ -116,7 +133,7 @@ describe('every room runs without throwing', () => {
     const input = new TestInput();
     for (let level = 0; level < 32; level++) {
       const w = newWorld(level + 1);
-      w.loadRoom(level % 8, Math.floor(level / 8));
+      w.loadLevel(level);
       expect(() => {
         for (let i = 0; i < 300; i++) {
           if (i % 5 === 0) input.held = rng.rndInt(64);
@@ -160,13 +177,14 @@ describe('determinism', () => {
 });
 
 describe('drawing never changes simulation state', () => {
-  function gfxFor(map: MapData): Gfx {
+  // The world draws its level's own tiles, so Gfx needs no map of its own.
+  function gfxFor(game: GameData): Gfx {
     return new Gfx({
       sprites: new Uint8Array(128 * 128),
-      flags: map.flags,
-      tiles: map.tiles,
-      mapWidth: map.width,
-      mapHeight: map.height,
+      flags: game.flags,
+      tiles: new Uint8Array(0),
+      mapWidth: 0,
+      mapHeight: 0,
     });
   }
 
@@ -220,15 +238,15 @@ describe('other players drawn into the room', () => {
     const g = new Gfx({
       sprites: new Uint8Array(128 * 128),
       flags: cartMap.flags,
-      tiles: cartMap.tiles,
-      mapWidth: cartMap.width,
-      mapHeight: cartMap.height,
+      tiles: new Uint8Array(0),
+      mapWidth: 0,
+      mapHeight: 0,
     });
     const calls: string[] = [];
-    const map = g.map.bind(g);
-    g.map = (...args: Parameters<Gfx['map']>): void => {
-      calls.push(`map ${args[6] ?? 0}`);
-      map(...args);
+    const mapFrom = g.mapFrom.bind(g);
+    g.mapFrom = (...args: Parameters<Gfx['mapFrom']>): void => {
+      calls.push(`map ${args[7] ?? 0}`);
+      mapFrom(...args);
     };
     const draw = player!.draw.bind(player);
     player!.draw = (gfx: Gfx): void => {
@@ -251,7 +269,7 @@ describe('other players drawn into the room', () => {
 describe('the summit', () => {
   it('stops the clock and refuses to advance past level 30', () => {
     const w = newWorld();
-    w.loadRoom(6, 3); // level 30
+    w.loadLevel(30);
     expect(w.levelIndex()).toBe(SUMMIT_LEVEL);
     const input = new TestInput();
     const before = { s: w.seconds, m: w.minutes };
@@ -290,7 +308,7 @@ describe('blockedAt', () => {
   /** Room 0 is the only early room with a fake wall: tile (1,4), so 8,32. */
   function roomWithFakeWall(): World {
     const w = newWorld();
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     return w;
   }
 
@@ -322,7 +340,7 @@ describe('blockedAt', () => {
 
   it('catches a crumbling floor that is still there, and not one that has gone', () => {
     const w = newWorld();
-    w.loadRoom(3, 0);
+    w.loadLevel(3);
     const floor = w.objects.find((o) => o instanceof FallFloor);
     expect(floor).toBeDefined();
     if (!floor) return;
@@ -338,7 +356,7 @@ describe('blockedAt', () => {
 
   it('does not count a moving platform, which is one-way and stood on', () => {
     const w = newWorld();
-    w.loadRoom(2, 1);
+    w.loadLevel(10);
     const platform = w.objects.find((o) => o instanceof Platform);
     expect(platform).toBeDefined();
     if (!platform) return;
@@ -366,13 +384,13 @@ describe('blockedAt', () => {
 describe('hiddenAt', () => {
   it('finds nothing in a room where everything is still showing', () => {
     const w = newWorld();
-    w.loadRoom(3, 0);
+    w.loadLevel(3);
     expect(w.hiddenAt(0, 0, 128, 128)).toEqual([]);
   });
 
   it('finds a crumbling floor that has dropped, and only while it is gone', () => {
     const w = newWorld();
-    w.loadRoom(3, 0);
+    w.loadLevel(3);
     const floor = w.objects.find((o) => o instanceof FallFloor);
     expect(floor).toBeDefined();
     if (!floor) return;
@@ -400,7 +418,7 @@ describe('hiddenAt', () => {
 
   it('only reports what the box actually touches', () => {
     const w = newWorld();
-    w.loadRoom(3, 0);
+    w.loadLevel(3);
     for (const o of w.objects) if (o instanceof FallFloor) o.state = 2;
     const all = w.hiddenAt(0, 0, 128, 128);
     expect(all.length).toBeGreaterThan(1);
@@ -412,7 +430,7 @@ describe('hiddenAt', () => {
 
   it('names the sprite each hidden thing would be drawn with', () => {
     const w = newWorld();
-    w.loadRoom(7, 0);
+    w.loadLevel(7);
     for (const o of w.objects) {
       if (o instanceof FallFloor) o.state = 2;
       if (o instanceof Spring || o instanceof Balloon) o.spr = 0;
@@ -428,7 +446,7 @@ describe('hiddenAt', () => {
     // Room 2 of the cart is the first with a balloon in it.
     let balloon: Balloon | undefined;
     for (let level = 0; level < 12 && !balloon; level++) {
-      w.loadRoom(level % 8, Math.floor(level / 8));
+      w.loadLevel(level);
       balloon = w.objects.find((o): o is Balloon => o instanceof Balloon);
     }
     expect(balloon).toBeDefined();
@@ -441,7 +459,7 @@ describe('hiddenAt', () => {
 
   it('bobs a taken fly fruit exactly as a world that still has one would', () => {
     const w = newWorld();
-    w.loadRoom(3, 0);
+    w.loadLevel(3);
     const fly = w.objects.find((o): o is FlyFruit => o instanceof FlyFruit);
     expect(fly).toBeDefined();
     if (!fly) return;
@@ -457,7 +475,7 @@ describe('hiddenAt', () => {
 
     // And where the hint draws one, with no object left to ask.
     const taken = newWorld();
-    taken.loadRoom(3, 0);
+    taken.loadLevel(3);
     const other = taken.objects.find((o): o is FlyFruit => o instanceof FlyFruit);
     expect(other).toBeDefined();
     if (!other) return;
@@ -516,7 +534,7 @@ describe('hiddenAt', () => {
     };
 
     const w = newWorld();
-    w.loadRoom(2, 0);
+    w.loadLevel(2);
     const fruit = w.objects.find((o) => o instanceof Fruit);
     expect(fruit).toBeDefined();
     if (!fruit) return;
@@ -531,7 +549,7 @@ describe('hiddenAt', () => {
     expect(rows(w, berry.x, berry.y)).not.toBe(level);
 
     const k = newWorld();
-    k.loadRoom(4, 0);
+    k.loadLevel(4);
     const key = k.objects.find((o) => o instanceof Key);
     expect(key).toBeDefined();
     if (!key) return;
@@ -550,7 +568,7 @@ describe('hiddenAt', () => {
     const w = newWorld();
     let balloon: Balloon | undefined;
     for (let level = 0; level < 12 && !balloon; level++) {
-      w.loadRoom(level % 8, Math.floor(level / 8));
+      w.loadLevel(level);
       balloon = w.objects.find((o): o is Balloon => o instanceof Balloon);
     }
     expect(balloon).toBeDefined();
@@ -562,7 +580,7 @@ describe('hiddenAt', () => {
     expect(hint.draw).toBeTypeOf('function');
 
     const gfx = new Gfx({
-      sprites: cartMap.tiles.length ? new Uint8Array(128 * 128).fill(7) : new Uint8Array(0),
+      sprites: new Uint8Array(128 * 128).fill(7),
       flags: new Uint8Array(256),
       tiles: new Uint8Array(16),
       mapWidth: 4,
@@ -580,7 +598,7 @@ describe('hiddenAt', () => {
     const w = newWorld();
     let balloon: Balloon | undefined;
     for (let level = 0; level < 12 && !balloon; level++) {
-      w.loadRoom(level % 8, Math.floor(level / 8));
+      w.loadLevel(level);
       balloon = w.objects.find((o): o is Balloon => o instanceof Balloon);
     }
     expect(balloon).toBeDefined();
@@ -616,7 +634,7 @@ describe('hiddenAt', () => {
   it('remembers a berry the map still has but this world never spawned', () => {
     const w = newWorld();
     // Room 2 is the first with a strawberry in it.
-    w.loadRoom(2, 0);
+    w.loadLevel(2);
     const fruit = w.objects.find((o) => o instanceof Fruit);
     expect(fruit).toBeDefined();
     if (!fruit) return;
@@ -625,7 +643,7 @@ describe('hiddenAt', () => {
     // Take it, then come back: `ifNotFruit` stops it spawning at all, so only
     // the map knows where it was.
     w.gotFruit[1 + w.levelIndex()] = true;
-    w.loadRoom(2, 0);
+    w.loadLevel(2);
     expect(w.objects.some((o) => o instanceof Fruit)).toBe(false);
     expect(w.hiddenAt(x, y, 8, 8)).toEqual([
       {
@@ -644,13 +662,13 @@ describe('hiddenAt', () => {
 
   it('gives a fake wall its full 16x16, not a single tile', () => {
     const w = newWorld();
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     const wall = w.objects.find((o) => o instanceof FakeWall);
     expect(wall).toBeDefined();
     if (!wall) return;
 
     w.gotFruit[1 + w.levelIndex()] = true;
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     const found = w.hiddenAt(wall.x, wall.y, 8, 8);
     // Two cells by two, so it is drawn as one sprite rather than four.
     expect(found).toContainEqual({
@@ -668,7 +686,7 @@ describe('hiddenAt', () => {
 
   it('marks a fake wall the moment it is opened, not when its berry is taken', () => {
     const w = newWorld();
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     const wall = w.objects.find((o) => o instanceof FakeWall);
     expect(wall).toBeDefined();
     if (!wall) return;
@@ -684,7 +702,7 @@ describe('hiddenAt', () => {
   it('marks a key the moment it is picked up, with the level fruit still out', () => {
     const w = newWorld();
     // Room 5 of the cart is the first with a key in it.
-    w.loadRoom(4, 0);
+    w.loadLevel(4);
     const key = w.objects.find((o) => o instanceof Key);
     expect(key).toBeDefined();
     if (!key) return;
@@ -709,7 +727,7 @@ describe('hiddenAt', () => {
 
   it('marks a chest where it stood, which is not where its tile is', () => {
     const w = newWorld();
-    w.loadRoom(4, 0);
+    w.loadLevel(4);
     const chest = w.objects.find((o) => o instanceof Chest);
     expect(chest).toBeDefined();
     if (!chest) return;
@@ -733,20 +751,20 @@ describe('hiddenAt', () => {
 
   it("forgets a room's sites when another room is loaded", () => {
     const w = newWorld();
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     const wall = w.objects.find((o) => o instanceof FakeWall);
     expect(wall).toBeDefined();
     if (!wall) return;
     w.destroyObject(wall);
     expect(w.hiddenAt(0, 0, 128, 128)).toHaveLength(1);
 
-    w.loadRoom(1, 0);
+    w.loadLevel(1);
     expect(w.hiddenAt(0, 0, 128, 128)).toEqual([]);
   });
 
   it('marks the berry a fake wall was hiding, which never came from a tile', () => {
     const w = newWorld();
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     const wall = w.objects.find((o) => o instanceof FakeWall);
     expect(wall).toBeDefined();
     if (!wall) return;
@@ -778,7 +796,7 @@ describe('hiddenAt', () => {
 
   it('marks the berry a chest dropped too', () => {
     const w = newWorld();
-    w.loadRoom(4, 0);
+    w.loadLevel(4);
     const chest = w.objects.find((o) => o instanceof Chest);
     expect(chest).toBeDefined();
     if (!chest) return;

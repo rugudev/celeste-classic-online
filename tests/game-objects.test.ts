@@ -26,7 +26,7 @@ import { flatRoomMap, TestInput } from './helpers/cart.ts';
 /** A world with a floor at y=96, plus a player resting on it at x=40. */
 function flatWorld(): { w: World; input: TestInput } {
   const w = new World(flatRoomMap(12));
-  w.loadRoom(0, 0);
+  w.loadLevel(0);
   return { w, input: new TestInput() };
 }
 

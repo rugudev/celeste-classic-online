@@ -80,6 +80,13 @@ export const SHEET_W = 128;
 export const SHEET_H = 128;
 const SPRITES_PER_ROW = 16;
 
+/** A grid of tile numbers, row-major, for `mapFrom`. */
+export interface TileSource {
+  readonly tiles: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** The cart data `Gfx` draws from. */
 export interface GfxAssets {
   /** 128x128 palette indices, row-major. */
@@ -440,9 +447,31 @@ export class Gfx {
     celh: number,
     layer = 0,
   ): void {
+    const { tiles, mapWidth: width, mapHeight: height } = this.assets;
+    this.mapFrom({ tiles, width, height }, celx, cely, sx, sy, celw, celh, layer);
+  }
+
+  /**
+   * `map`, reading cells from `source` instead of the cart's map: a level of
+   * a course, which is not cut from any one map. Cells outside it are 0.
+   */
+  mapFrom(
+    source: TileSource,
+    celx: number,
+    cely: number,
+    sx: number,
+    sy: number,
+    celw: number,
+    celh: number,
+    layer = 0,
+  ): void {
+    const { tiles, width, height } = source;
     for (let j = 0; j < celh; j++) {
       for (let i = 0; i < celw; i++) {
-        const tile = this.mget(celx + i, cely + j);
+        const x = celx + i;
+        const y = cely + j;
+        if (x < 0 || y < 0 || x >= width || y >= height) continue;
+        const tile = tiles[y * width + x];
         if (tile === 0) continue;
         if (layer !== 0 && (this.assets.flags[tile] & layer) === 0) continue;
         this.spr(tile, sx + i * 8, sy + j * 8);

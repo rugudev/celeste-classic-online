@@ -15,7 +15,7 @@ let obj: Mover;
 
 beforeEach(() => {
   world = makeWorld();
-  world.loadRoom(0, 0);
+  world.loadLevel(0);
   obj = world.initObject(Mover, 40, 40) as Mover;
 });
 
@@ -48,7 +48,7 @@ describe('rem sub-pixel accumulation', () => {
         set(6, 5, SOLID_TILE);
       }),
     );
-    world.loadRoom(0, 0);
+    world.loadLevel(0);
     const o = world.initObject(Mover, 40, 40) as Mover;
     o.move(4, 4);
     expect(o.x).toBeLessThan(48); // blocked horizontally
@@ -98,7 +98,7 @@ describe('hitting a solid', () => {
         for (let ty = 0; ty < 16; ty++) set(6, ty, SOLID_TILE);
       }),
     );
-    world.loadRoom(0, 0);
+    world.loadLevel(0);
     const o = world.initObject(Mover, 40, 40) as Mover;
     o.spd.x = 4;
     o.rem.x = 0.25;
@@ -114,7 +114,7 @@ describe('hitting a solid', () => {
         for (let ty = 0; ty < 16; ty++) set(6, ty, SOLID_TILE);
       }),
     );
-    world.loadRoom(0, 0);
+    world.loadLevel(0);
     const o = world.initObject(Mover, 40, 40) as Mover;
     o.spd.x = 4;
     o.spd.y = 1;
@@ -130,7 +130,7 @@ describe('hitting a solid', () => {
         for (let ty = 0; ty < 16; ty++) set(6, ty, SOLID_TILE);
       }),
     );
-    world.loadRoom(0, 0);
+    world.loadLevel(0);
     const o = world.initObject(Mover, 40, 40) as Mover;
     o.solids = false;
     o.move(4, 0);
@@ -143,7 +143,7 @@ describe('hitting a solid', () => {
 describe('a settled object on a floor', () => {
   it('rests exactly on top of the tile', () => {
     const w = new World(flatRoomMap(12));
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     const o = w.initObject(Mover, 40, 40) as Mover;
     for (let i = 0; i < 40; i++) o.move(0, 2);
     // Floor tiles start at y = 96; a default 8-tall hitbox rests at 88.

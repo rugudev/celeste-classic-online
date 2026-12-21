@@ -11,7 +11,7 @@
  */
 
 import { CART_TYPES } from '../game/objects/index.ts';
-import type { InputSource, MapData } from '../game/types.ts';
+import type { GameData, InputSource } from '../game/types.ts';
 import { World } from '../game/world.ts';
 
 /** Bump when the file format or `roomWorld` changes: old routes go stale. */
@@ -29,10 +29,10 @@ export function maxDjumpFor(level: number): number {
 }
 
 /** A fresh world in `level`, exactly as a route through it expects. */
-export function roomWorld(map: MapData, level: number): World {
-  const world = new World(map, { ...CART_TYPES, seed: ROOM_SEED });
+export function roomWorld(game: GameData, level: number): World {
+  const world = new World(game, { ...CART_TYPES, seed: ROOM_SEED });
   world.maxDjump = maxDjumpFor(level);
-  world.loadRoom(level % 8, Math.floor(level / 8));
+  world.loadLevel(level);
   return world;
 }
 
@@ -105,8 +105,8 @@ export type RouteEnd =
   | { readonly kind: 'stranded' };
 
 /** Plays a route in a fresh world and says how it ended. */
-export function routeEnd(map: MapData, level: number, frames: Uint8Array, slack = 0): RouteEnd {
-  const world = roomWorld(map, level);
+export function routeEnd(game: GameData, level: number, frames: Uint8Array, slack = 0): RouteEnd {
+  const world = roomWorld(game, level);
   const input = new BitsInput();
   for (let i = 0; i < frames.length + slack; i++) {
     input.bits = i < frames.length ? frames[i] : 0;
@@ -121,8 +121,8 @@ export function routeEnd(map: MapData, level: number, frames: Uint8Array, slack 
  * Plays a route in a fresh world and says how it ended: the frame it left
  * the room on, or -1 if it died or never left.
  */
-export function playRoute(map: MapData, level: number, frames: Uint8Array, slack = 0): number {
-  const end = routeEnd(map, level, frames, slack);
+export function playRoute(game: GameData, level: number, frames: Uint8Array, slack = 0): number {
+  const end = routeEnd(game, level, frames, slack);
   return end.kind === 'exited' ? end.frame : -1;
 }
 
@@ -163,7 +163,7 @@ export function preferRoutes(preferred: RouteBook, fallback: RouteBook): RouteBo
  * tries makes it out of the room, the original is returned.
  */
 export function varyRoute(
-  map: MapData,
+  game: GameData,
   level: number,
   route: Uint8Array,
   random: () => number,
@@ -196,7 +196,7 @@ export function varyRoute(
       }
     }
     const candidate = Uint8Array.from(frames);
-    if (playRoute(map, level, candidate) >= 0) return candidate;
+    if (playRoute(game, level, candidate) >= 0) return candidate;
   }
   return route;
 }
@@ -222,7 +222,7 @@ export const PAUSE_CAP = 20;
  * changed; this is presentation only.
  */
 export function trimPauses(
-  map: MapData,
+  game: GameData,
   level: number,
   route: Uint8Array,
   cap = PAUSE_CAP,
@@ -247,7 +247,7 @@ export function trimPauses(
     }
     if (!changed) return route;
     const candidate = Uint8Array.from(frames);
-    if (playRoute(map, level, candidate) >= 0) return candidate;
+    if (playRoute(game, level, candidate) >= 0) return candidate;
   }
   return route;
 }

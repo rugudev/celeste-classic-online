@@ -7,6 +7,7 @@
  */
 
 import type { Gfx } from '../engine/gfx.ts';
+import type { Course } from './course.ts';
 
 /** A rectangle in room pixels. */
 export interface Box {
@@ -64,12 +65,23 @@ export const NULL_AUDIO: AudioSink = {
 };
 
 /**
- * The cart's map and sprite flags. The cart never calls `mset`, so this is
- * read-only and many `World`s can share one copy.
+ * The cart's whole 128x64 map and its sprite flags, as `npm run extract`
+ * writes them. The game plays courses (see `classicCourse`); this is what the
+ * classic course is cut from, and what the differential tests' copy of the
+ * cart reads.
  */
 export interface MapData {
   readonly tiles: Uint8Array;
   readonly flags: Uint8Array;
   readonly width: number;
   readonly height: number;
+}
+
+/**
+ * What a `World` plays: a course, and the sprite flags its tiles are read
+ * with. Read-only, so many worlds can share one.
+ */
+export interface GameData {
+  readonly course: Course;
+  readonly flags: Uint8Array;
 }

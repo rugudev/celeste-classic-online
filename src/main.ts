@@ -13,11 +13,12 @@ import { cssColour } from './engine/palette.ts';
 import { createLayout } from './ui/layout.ts';
 import { Input, isEditableTarget } from './engine/input.ts';
 import { startLoop } from './engine/loop.ts';
-import { SUMMIT_LEVEL } from './game/constants.ts';
+import { SUMMIT_LEVEL } from './game/classic-course.ts';
 import { hairColour } from './game/hair.ts';
 import type { Player } from './game/objects/player.ts';
 import { CART_TYPES } from './game/objects/index.ts';
-import { NO_INPUT, type MapData } from './game/types.ts';
+import { classicGame } from './game/classic-course.ts';
+import { NO_INPUT, type GameData } from './game/types.ts';
 import { World } from './game/world.ts';
 import { GHOST_COLOURS, drawGhosts, ghostTerrain } from './ghosts/render.ts';
 import { RoomConnection } from './net/connection.ts';
@@ -82,8 +83,8 @@ const gameArea = requireEl<HTMLElement>('#game-area');
 const canvasCol = requireEl<HTMLElement>('#canvas-col');
 const touchRoot = requireEl<HTMLElement>('#touch');
 
-function makeWorld(map: MapData, audio: Pico8Audio): World {
-  return new World(map, { ...CART_TYPES, seed: Math.floor(Math.random() * 0x7fffffff), audio });
+function makeWorld(game: GameData, audio: Pico8Audio): World {
+  return new World(game, { ...CART_TYPES, seed: Math.floor(Math.random() * 0x7fffffff), audio });
 }
 
 function updateUrlHash(code: string | null): void {
@@ -137,18 +138,18 @@ async function boot(): Promise<void> {
   // Tries straight away, and waits for a gesture if the browser says no.
   audio.attach(window);
 
-  const cartMap: MapData = {
+  const classic = classicGame({
     tiles: assets.tiles,
     flags: assets.flags,
     width: assets.mapWidth,
     height: assets.mapHeight,
-  };
-  let world = makeWorld(cartMap, audio);
+  });
+  let world = makeWorld(classic, audio);
   /**
    * The race that plays itself behind the title screens. Without routes the
    * cart's own title screen shows there instead, as it always did.
    */
-  const attract = Attract.hasRoutes(routes) ? new Attract(cartMap, routes) : null;
+  const attract = Attract.hasRoutes(routes) ? new Attract(classic, routes) : null;
 
   /**
    * Development only: `?record=21` plays rooms to record routes for the
@@ -157,7 +158,7 @@ async function boot(): Promise<void> {
   const recordList = import.meta.env.DEV
     ? parseLevelList(new URLSearchParams(location.search).get('record') ?? '')
     : [];
-  let recorder = recordList.length > 0 ? new RouteRecorder(cartMap, recordList) : null;
+  let recorder = recordList.length > 0 ? new RouteRecorder(classic, recordList) : null;
   // The title race shares the room-hint preference with live play.
   attract?.showHints(settings.roomHints);
   let session: Session | null = null;
@@ -184,7 +185,7 @@ async function boot(): Promise<void> {
   }
 
   function beginClimb(): void {
-    world = makeWorld(cartMap, audio);
+    world = makeWorld(classic, audio);
     world.beginGame();
     tickCount = 0;
     resetControls();

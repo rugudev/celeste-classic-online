@@ -44,7 +44,8 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { K_DASH, K_DOWN, K_JUMP, K_LEFT, K_RIGHT, K_UP } from '../src/game/constants.ts';
-import type { MapData } from '../src/game/types.ts';
+import { classicGame } from '../src/game/classic-course.ts';
+import type { GameData } from '../src/game/types.ts';
 import type { World } from '../src/game/world.ts';
 import type { Player } from '../src/game/objects/player.ts';
 import {
@@ -107,23 +108,31 @@ const MOVES: readonly number[] = [
   X | D | R,
 ];
 
-function loadMap(): MapData {
+function loadGame(): GameData {
   const map = JSON.parse(readFileSync(resolve(assets, 'map.json'), 'utf8')) as {
     width: number;
     height: number;
     tiles: number[];
   };
   const flags = JSON.parse(readFileSync(resolve(assets, 'flags.json'), 'utf8')) as number[];
-  return {
+  return classicGame({
     tiles: Uint8Array.from(map.tiles),
     flags: Uint8Array.from(flags),
     width: map.width,
     height: map.height,
-  };
+  });
 }
 
 /** Fields shared between copies rather than copied: read-only, or stateless. */
-const SHARED = new Set(['map', 'audio', 'types', 'input', 'roomTitleType', 'platformType']);
+const SHARED = new Set([
+  'course',
+  'flags',
+  'audio',
+  'types',
+  'input',
+  'roomTitleType',
+  'platformType',
+]);
 
 /** A deep copy that keeps classes and cycles: every object points at its world. */
 function cloneWorld(world: World): World {
@@ -188,8 +197,8 @@ function stateKey(world: World, p: Player): string {
 }
 
 /** Searches one room with one move length. Returns per-frame buttons, or null. */
-function solve(map: MapData, level: number, moveLength: number): number[] | null {
-  const start = roomWorld(map, level);
+function solve(game: GameData, level: number, moveLength: number): number[] | null {
+  const start = roomWorld(game, level);
   const input = new BitsInput();
   let lead = 0;
   // Nothing can be done until the player has landed from the spawn.
@@ -244,20 +253,20 @@ function solve(map: MapData, level: number, moveLength: number): number[] | null
 
 /** Solves some rooms; returns their routes, fastest first. */
 function solveLevels(levels: readonly number[]): Record<string, EncodedRoute[]> {
-  const map = loadMap();
+  const game = loadGame();
   const found: Record<string, EncodedRoute[]> = {};
   for (const level of levels) {
     const routes: { frames: number[]; exit: number }[] = [];
     for (const moveLength of MOVE_LENGTHS) {
       const started = Date.now();
-      const frames = solve(map, level, moveLength);
+      const frames = solve(game, level, moveLength);
       const took = ((Date.now() - started) / 1000).toFixed(1);
       if (!frames) {
         console.log(`level ${level}, moves of ${moveLength}: no route (${took}s)`);
         continue;
       }
       // Never trust the search alone: it must play back in a fresh world.
-      const exit = playRoute(map, level, Uint8Array.from(frames));
+      const exit = playRoute(game, level, Uint8Array.from(frames));
       if (exit < 0) {
         console.log(`level ${level}, moves of ${moveLength}: route did not replay`);
         continue;
@@ -299,7 +308,7 @@ function writeRoutes(out: string, levels: Record<string, EncodedRoute[]>): void 
  * and kept only if it still leaves the room alive.
  */
 function importRoutes(files: readonly string[], replace: boolean): void {
-  const map = loadMap();
+  const game = loadGame();
   const levels: Record<string, EncodedRoute[]> = {};
   if (existsSync(recordedOut)) {
     const current = JSON.parse(readFileSync(recordedOut, 'utf8')) as RouteFile;
@@ -318,7 +327,7 @@ function importRoutes(files: readonly string[], replace: boolean): void {
       const level = Number(key);
       for (const route of routes) {
         const frames = decodeRoute(route);
-        const exit = playRoute(map, level, frames);
+        const exit = playRoute(game, level, frames);
         if (exit < 0) {
           console.log(`level ${level}: recorded route does not replay; skipped`);
           continue;

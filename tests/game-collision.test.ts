@@ -16,7 +16,7 @@ let world: World;
 
 beforeEach(() => {
   world = new World(blankMap());
-  world.loadRoom(0, 0);
+  world.loadLevel(0);
 });
 
 describe('collide', () => {
@@ -76,7 +76,7 @@ describe('solidAt and iceAt', () => {
         set(7, 5, ICE_TILE);
       }),
     );
-    world.loadRoom(0, 0);
+    world.loadLevel(0);
   });
 
   it('reports a solid tile under a box', () => {
@@ -95,7 +95,7 @@ describe('solidAt and iceAt', () => {
 
   it('is room relative, so the same query differs per room', () => {
     expect(world.solidAt(40, 40, 8, 8)).toBe(true);
-    world.loadRoom(1, 0);
+    world.loadLevel(1);
     expect(world.solidAt(40, 40, 8, 8)).toBe(false);
   });
 
@@ -109,7 +109,7 @@ describe('spikesAt', () => {
   /** Puts one spike tile at cell (2,2), covering x and y 16..23. */
   function withSpike(tile: number): World {
     const w = new World(blankMap((set) => set(2, 2, tile)));
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     return w;
   }
 
@@ -147,7 +147,7 @@ describe('spikesAt', () => {
 
   it('finds nothing on an empty room', () => {
     const w = new World(blankMap());
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     expect(w.spikesAt(16, 16, 8, 8, 1, 1)).toBe(false);
   });
 });

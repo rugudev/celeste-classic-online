@@ -15,7 +15,7 @@
  */
 
 import { cssColour } from '../engine/palette.ts';
-import { SUMMIT_LEVEL, TITLE_LEVEL } from '../game/constants.ts';
+import { SUMMIT_LEVEL, TITLE_LEVEL } from '../game/classic-course.ts';
 import { ghostColour } from '../ghosts/render.ts';
 import { el } from './dom.ts';
 import { CLIMBER, climberIcon, flagIcon } from './icons.ts';

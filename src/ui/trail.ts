@@ -1,6 +1,6 @@
 import { SHEET_W } from '../engine/gfx.ts';
 import { cssColour } from '../engine/palette.ts';
-import { SUMMIT_LEVEL } from '../game/constants.ts';
+import { SUMMIT_LEVEL } from '../game/classic-course.ts';
 import { groupClimbers, type Climber } from './climbers.ts';
 import { CLIMBER, IDLE_CLIMBER_SPRITE } from './icons.ts';
 

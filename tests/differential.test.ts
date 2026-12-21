@@ -13,7 +13,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { K_JUMP, SUMMIT_LEVEL } from '../src/game/constants.ts';
+import { K_JUMP } from '../src/game/constants.ts';
+import { SUMMIT_LEVEL } from '../src/game/classic-course.ts';
 import { ROOM_SEED } from '../src/ui/routes.ts';
 import { hasCart } from './diff/cart.ts';
 import { hasOracle } from './diff/oracle.ts';

@@ -4,9 +4,11 @@
  */
 
 import { Rng } from '../../src/engine/p8math.ts';
-import { K_JUMP, SUMMIT_LEVEL } from '../../src/game/constants.ts';
+import { K_JUMP } from '../../src/game/constants.ts';
+import { SUMMIT_LEVEL } from '../../src/game/classic-course.ts';
 import { CART_TYPES, Chest } from '../../src/game/objects/index.ts';
 import type { AudioSink, MapData } from '../../src/game/types.ts';
+import { classicGame } from '../../src/game/classic-course.ts';
 import { World } from '../../src/game/world.ts';
 import { BitsInput, maxDjumpFor, ROOM_SEED, type RouteBook } from '../../src/ui/routes.ts';
 import { runZ8, type Z8Tick } from './oracle.ts';
@@ -105,11 +107,11 @@ function cartTicks(map: MapData, c: DiffCase): Z8Tick[] {
 /** Runs the case on the cart, then steps the port and compares it with the cart after every tick. */
 export function runDiff(map: MapData, c: DiffCase): DiffResult {
   const audio = new RecordingAudio();
-  const world = new World(map, { ...CART_TYPES, seed: c.seed, audio });
+  const world = new World(classicGame(map), { ...CART_TYPES, seed: c.seed, audio });
   if (c.setup.kind === 'room') {
     const { level } = c.setup;
     world.maxDjump = maxDjumpFor(level);
-    world.loadRoom(level % 8, Math.floor(level / 8));
+    world.loadLevel(level);
   }
   const cart = cartTicks(map, c);
 
@@ -236,7 +238,7 @@ export function fullRunInputs(
   map: MapData,
   routes: RouteBook,
 ): { inputs: Uint8Array; reached: number } {
-  const world = new World(map, { ...CART_TYPES, seed: ROOM_SEED });
+  const world = new World(classicGame(map), { ...CART_TYPES, seed: ROOM_SEED });
   const input = new BitsInput();
   const out: number[] = [];
   const step = (bits: number): void => {

@@ -8,7 +8,7 @@ import {
 } from '../src/ghosts/snapshot.ts';
 import { CART_TYPES, Player } from '../src/game/objects/index.ts';
 import { World } from '../src/game/world.ts';
-import { flatRoomMap, loadCartMap, TestInput } from './helpers/cart.ts';
+import { flatRoomMap, loadCartGame, TestInput } from './helpers/cart.ts';
 
 function sample(over: Partial<Snapshot> = {}): Snapshot {
   return {
@@ -83,7 +83,7 @@ describe('encoding', () => {
 describe('capture', () => {
   it('reads the live player out of a world', () => {
     const w = new World(flatRoomMap(12));
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     const p = w.initObject(Player, 40, 88) as Player;
     p.djump = 2;
     p.flip.x = true;
@@ -105,10 +105,10 @@ describe('capture', () => {
   });
 
   it('reports dead when there is no player, as while respawning', () => {
-    const w = new World(loadCartMap(), { ...CART_TYPES, seed: 1 });
+    const w = new World(loadCartGame(), { ...CART_TYPES, seed: 1 });
     const input = new TestInput();
     // Level 0 spawns a player_spawn, not a player, so nothing is live yet.
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     w.update(input);
     const snap = captureSnapshot(w, 0);
     expect(snap.dead).toBe(true);
@@ -117,7 +117,7 @@ describe('capture', () => {
 
   it('round-trips a captured snapshot unchanged', () => {
     const w = new World(flatRoomMap(12));
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     w.initObject(Player, 33, 77);
     const snap = captureSnapshot(w, 5);
     expect(decodeSnapshot(encodeSnapshot(snap))).toEqual(snap);

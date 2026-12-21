@@ -5,7 +5,7 @@
 
 import type { Gfx } from '../../engine/gfx.ts';
 import { abs, fx, mod, mul } from '../../engine/p8math.ts';
-import { K_DASH, K_DOWN, K_JUMP, K_LEFT, K_RIGHT, K_UP, SUMMIT_LEVEL } from '../constants.ts';
+import { K_DASH, K_DOWN, K_JUMP, K_LEFT, K_RIGHT, K_UP } from '../constants.ts';
 import { appr, clamp, sign } from '../helpers.ts';
 import {
   createHair,
@@ -267,8 +267,8 @@ export class Player extends GameObject {
     }
 
     // next level
-    if (this.y < -4 && w.levelIndex() < SUMMIT_LEVEL) {
-      w.nextRoom();
+    if (this.y < -4 && w.levelIndex() < w.course.summitLevel) {
+      w.nextLevel();
     }
 
     // was on the ground

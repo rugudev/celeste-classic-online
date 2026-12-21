@@ -10,7 +10,8 @@
 import { Gfx, SCREEN_H, SCREEN_W, type GfxAssets } from '../engine/gfx.ts';
 import { PICO8_PALETTE_ABGR } from '../engine/palette.ts';
 import { CART_TYPES, FallFloor, Fruit } from '../game/objects/index.ts';
-import type { MapData } from '../game/types.ts';
+import { classicGame } from '../game/classic-course.ts';
+import type { GameData } from '../game/types.ts';
 import { World } from '../game/world.ts';
 import {
   createGhost,
@@ -58,9 +59,9 @@ function cropToAbgr(screen: Uint8Array, cx: number, cy: number): Uint32Array {
   return out;
 }
 
-function makeWorld(map: MapData, roomIndex: number, ticks: number): World {
-  const world = new World(map, CART_TYPES);
-  world.loadRoom(roomIndex % 8, Math.floor(roomIndex / 8));
+function makeWorld(game: GameData, roomIndex: number, ticks: number): World {
+  const world = new World(game, CART_TYPES);
+  world.loadLevel(roomIndex);
   for (let i = 0; i < ticks; i++) world.update(NO_INPUT);
   return world;
 }
@@ -122,10 +123,10 @@ function makeFriendGhosts(): Ghost[] {
   return [alex, sam];
 }
 
-function findHintRoom(map: MapData): number {
-  for (let r = 0; r < 30; r++) {
-    const w = new World(map, CART_TYPES);
-    w.loadRoom(r % 8, Math.floor(r / 8));
+function findHintRoom(game: GameData): number {
+  for (let r = 0; r < game.course.summitLevel; r++) {
+    const w = new World(game, CART_TYPES);
+    w.loadLevel(r);
     const hasFloor = w.objects.some((o) => o instanceof FallFloor);
     const hasFruit = w.objects.some((o) => o instanceof Fruit);
     if (hasFloor && hasFruit) return r;
@@ -139,7 +140,7 @@ function findHintRoom(map: MapData): number {
  */
 export class SettingsPreviewBank {
   private readonly assets: GfxAssets;
-  private readonly map: MapData;
+  private readonly game: GameData;
   private readonly cache = new Map<SettingPreviewKey, SettingPreviewSpec>();
   private room0: World | null = null;
 
@@ -147,12 +148,12 @@ export class SettingsPreviewBank {
     // Isolate a copy of tiles so preview worlds never perturb live map state.
     const tiles = new Uint8Array(assets.tiles);
     this.assets = { ...assets, tiles };
-    this.map = {
+    this.game = classicGame({
       tiles,
       flags: assets.flags,
       width: assets.mapWidth,
       height: assets.mapHeight,
-    };
+    });
   }
 
   get(key: SettingPreviewKey): SettingPreviewSpec {
@@ -164,7 +165,7 @@ export class SettingsPreviewBank {
   }
 
   private getRoom0(): World {
-    if (!this.room0) this.room0 = makeWorld(this.map, 0, 45);
+    if (!this.room0) this.room0 = makeWorld(this.game, 0, 45);
     return this.room0;
   }
 
@@ -284,8 +285,8 @@ export class SettingsPreviewBank {
   }
 
   private buildHints(): SettingPreviewSpec {
-    const hintRoom = findHintRoom(this.map);
-    const world = makeWorld(this.map, hintRoom, 75);
+    const hintRoom = findHintRoom(this.game);
+    const world = makeWorld(this.game, hintRoom, 75);
     const fallFloor = world.objects.find((o) => o instanceof FallFloor);
     const fruit = world.objects.find((o) => o instanceof Fruit);
     if (fallFloor) {

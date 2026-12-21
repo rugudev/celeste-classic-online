@@ -55,6 +55,11 @@ export const PORT_ONLY: readonly FieldRule[] = [
   },
   {
     type: 'message',
+    field: /^text$/,
+    why: 'The port reads the text from the level in init; the cart assigns it in message.draw, so it has none until its first draw. Once it has, both are compared.',
+  },
+  {
+    type: 'message',
     field: /^showing$/,
     why: 'Whether the player was next to the message in updateLate, for the same reason as big_chest.draw_state.',
   },
@@ -62,11 +67,6 @@ export const PORT_ONLY: readonly FieldRule[] = [
 
 /** Object fields only the cart has. */
 export const CART_ONLY: readonly FieldRule[] = [
-  {
-    type: 'message',
-    field: /^text$/,
-    why: 'message.draw assigns the same constant string every frame; the port keeps it as Message.TEXT.',
-  },
   {
     type: 'message',
     field: /^off\.[xy]$/,

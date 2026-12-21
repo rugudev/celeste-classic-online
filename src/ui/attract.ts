@@ -15,8 +15,9 @@
 
 import { TICK_HZ } from '../engine/loop.ts';
 import type { Gfx } from '../engine/gfx.ts';
-import { K_DASH, K_JUMP, K_LEFT, K_RIGHT, K_UP, SUMMIT_LEVEL } from '../game/constants.ts';
-import type { MapData } from '../game/types.ts';
+import { K_DASH, K_JUMP, K_LEFT, K_RIGHT, K_UP } from '../game/constants.ts';
+import { SUMMIT_LEVEL } from '../game/classic-course.ts';
+import type { GameData } from '../game/types.ts';
 import type { World } from '../game/world.ts';
 import {
   clearGhostDash,
@@ -100,7 +101,7 @@ export class Racer {
   /** Ticks before this racer comes into the room, so the pack is spread out. */
   private wait = 0;
   private readonly input = new BitsInput();
-  private readonly map: MapData;
+  private readonly game: GameData;
   private readonly book: RouteBook;
   private readonly random: () => number;
   private readonly slipChance: number;
@@ -108,14 +109,14 @@ export class Racer {
   readonly ghost: Ghost | null;
 
   constructor(
-    map: MapData,
+    game: GameData,
     book: RouteBook,
     random: () => number,
     slipChance: number,
     ghost: Ghost | null,
     level: number,
   ) {
-    this.map = map;
+    this.game = game;
     this.book = book;
     this.random = random;
     this.slipChance = slipChance;
@@ -127,7 +128,7 @@ export class Racer {
   /** Starts `level` afresh, with a route through it - fumbled, sometimes. */
   enter(level: number, maySlip = true, wait = 0): void {
     this.level = level;
-    this.world = roomWorld(this.map, level);
+    this.world = roomWorld(this.game, level);
     this.frame = 0;
     this.roomAge = 0;
     this.dying = 0;
@@ -140,7 +141,7 @@ export class Racer {
       this.route = new Uint8Array(0);
     } else {
       let route = routes[Math.floor(this.random() * routes.length)];
-      if (this.random() < VARY_CHANCE) route = varyRoute(this.map, level, route, this.random);
+      if (this.random() < VARY_CHANCE) route = varyRoute(this.game, level, route, this.random);
       this.route = maySlip && this.random() < this.slipChance ? this.slip(route) : route;
     }
     this.spawnIn();
@@ -256,7 +257,7 @@ export class Racer {
       const at = Math.floor(this.random() * Math.max(1, out.length - length));
       const bits = SLIP_INPUTS[Math.floor(this.random() * SLIP_INPUTS.length)];
       out.fill(bits, at, at + length);
-      if (routeEnd(this.map, this.level, out, STUCK_TICKS).kind !== 'stranded') return out;
+      if (routeEnd(this.game, this.level, out, STUCK_TICKS).kind !== 'stranded') return out;
     }
     return route;
   }
@@ -276,7 +277,7 @@ export class Attract {
   private readonly random: () => number;
 
   /** Needs at least one route; check `hasRoutes` first. */
-  constructor(map: MapData, book: RouteBook, random: () => number = Math.random) {
+  constructor(game: GameData, book: RouteBook, random: () => number = Math.random) {
     this.random = random;
     this.levels = [...book.keys()].filter((l) => l < SUMMIT_LEVEL).sort((a, b) => a - b);
     if (this.levels.length === 0) throw new Error('the attract mode needs at least one route');
@@ -285,15 +286,15 @@ export class Attract {
     const trimmed: RouteBook = new Map(
       [...book].map(([level, routes]) => [
         level,
-        routes.map((route) => trimPauses(map, level, route)),
+        routes.map((route) => trimPauses(game, level, route)),
       ]),
     );
     const first = this.levels[0];
-    this.player = new Racer(map, trimmed, random, PLAYER_SLIP_CHANCE, null, first);
+    this.player = new Racer(game, trimmed, random, PLAYER_SLIP_CHANCE, null, first);
     this.racers = RACER_COLOURS.map(
       (colour, i) =>
         new Racer(
-          map,
+          game,
           trimmed,
           random,
           RACER_SLIP_CHANCE,

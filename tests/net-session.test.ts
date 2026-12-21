@@ -11,9 +11,9 @@ import { PLATFORM_CYCLE } from '../src/game/objects/platform.ts';
 import { PROTOCOL_VERSION, type ProtocolMessage } from '../src/net/protocol.ts';
 import { PeerTimeline, Session, SILENT_AWAY_MS, type ChatEvent } from '../src/net/session.ts';
 import { ALL, makeRoomCode, type Transport } from '../src/net/transport.ts';
-import { loadCartMap, TestInput } from './helpers/cart.ts';
+import { loadCartGame, TestInput } from './helpers/cart.ts';
 
-const cartMap = loadCartMap();
+const cartMap = loadCartGame();
 
 function makeWorld(seed = 1): World {
   const world = new World(cartMap, { ...CART_TYPES, seed });
@@ -405,7 +405,7 @@ describe('Session', () => {
     /** Plays a few frames in level 10, then stops ticking, as a hidden tab does. */
     function playThenPause(session: Session, clock: { t: number }): void {
       const world = makeWorld();
-      world.loadRoom(PAUSED_LEVEL % 8, Math.floor(PAUSED_LEVEL / 8));
+      world.loadLevel(PAUSED_LEVEL);
       const input = new TestInput();
       for (let frame = 0; frame < 30; frame++) {
         world.update(input);
@@ -730,8 +730,8 @@ describe('Session', () => {
     expect(before.map((p) => p.level)).toEqual([null, null]);
 
     const joinWorld = makeWorld(3);
-    joinWorld.nextRoom();
-    joinWorld.nextRoom();
+    joinWorld.nextLevel();
+    joinWorld.nextLevel();
     const input = new TestInput();
     for (let frame = 0; frame < 10; frame++) {
       joinWorld.update(input);

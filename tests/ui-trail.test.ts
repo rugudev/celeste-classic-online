@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SUMMIT_LEVEL } from '../src/game/constants.ts';
+import { SUMMIT_LEVEL } from '../src/game/classic-course.ts';
 import { formatRank } from '../src/ui/climbers.ts';
 import { trailGroups } from '../src/ui/trail.ts';
 

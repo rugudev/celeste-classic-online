@@ -2,17 +2,17 @@ import { describe, it, expect } from 'vitest';
 import { CART_TYPES, Platform } from '../src/game/objects/index.ts';
 import { PLATFORM_CYCLE } from '../src/game/objects/platform.ts';
 import { World } from '../src/game/world.ts';
-import type { MapData } from '../src/game/types.ts';
-import { loadCartMap, TestInput } from './helpers/cart.ts';
+import type { GameData } from '../src/game/types.ts';
+import { loadCartGame, TestInput } from './helpers/cart.ts';
 
-const cartMap: MapData = loadCartMap();
+const cartMap: GameData = loadCartGame();
 
 /** Room 10 is the one with a single moving platform, which keeps this clear. */
-const PLATFORM_ROOM = { x: 2, y: 1 };
+const PLATFORM_LEVEL = 10;
 
 function roomWithPlatforms(): World {
   const w = new World(cartMap, { ...CART_TYPES, seed: 1 });
-  w.loadRoom(PLATFORM_ROOM.x, PLATFORM_ROOM.y);
+  w.loadLevel(PLATFORM_LEVEL);
   return w;
 }
 
@@ -123,7 +123,7 @@ describe('syncPlatforms', () => {
 
   it('leaves a room with no platforms alone', () => {
     const w = new World(cartMap, { ...CART_TYPES, seed: 1 });
-    w.loadRoom(0, 0);
+    w.loadLevel(0);
     expect(platformsOf(w)).toHaveLength(0);
     const before = w.objects.map((o) => `${o.x},${o.y}`);
 
@@ -137,7 +137,7 @@ describe('syncPlatforms', () => {
     w.syncPlatforms(300);
     expect(w.roomTicks).toBe(300);
 
-    w.loadRoom(PLATFORM_ROOM.x, PLATFORM_ROOM.y);
+    w.loadLevel(PLATFORM_LEVEL);
     expect(w.roomTicks).toBe(0);
     expect(xs(w)).toEqual(xs(roomWithPlatforms()));
   });
