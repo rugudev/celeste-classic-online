@@ -18,7 +18,7 @@ import type { World } from '../game/world.ts';
 export interface Snapshot {
   /** The sender's simulation tick. Orders snapshots and detects gaps. */
   frame: number;
-  /** Level index 0..31, so ghosts in other rooms can be skipped. */
+  /** Level index 0..255 (see MAX_LEVELS), so ghosts in other rooms can be skipped. */
   room: number;
   x: number;
   y: number;

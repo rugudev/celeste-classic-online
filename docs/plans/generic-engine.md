@@ -125,24 +125,26 @@ Moved to later phases, because each belongs with the work that needs it:
 - Progress display and saved runs reading the course instead of the classic
   constants: phase 2, together with saves per course.
 
-### Phase 2: More than one course in the app
-- Bundled courses as static files with an index (`public/courses/`).
-- **Picker:** choose a course on the title screen and when hosting.
-- **Saves:** run history and best per course, with old saves migrated to
-  `classic`. All `localStorage` access stays inside try/catch.
-- **Multiplayer:**
-  - The handshake carries the course id and a content hash, and refuses
-    mismatches with a clear message.
-  - The host sends a custom course's data to joiners.
-  - Snapshots carry a wider level id.
-  - Bump `PROTOCOL_VERSION`.
-- **Progress UI:** height bar, trail and run labels take length and order from
-  the course.
-- **Title race:** routes keyed by course. A course without routes shows the
-  plain title screen, as already happens when no routes load.
-- Prove it with a small hand-written test course of three rooms.
-- **Done when:** the test course is playable solo and in multiplayer, and
-  classic is unchanged.
+### Phase 2: More than one course in the app — done
+- Bundled courses as static files with an index (`public/courses/`), read and
+  validated by `src/game/course-file.ts` (hex tiles, a content hash). A course
+  that fails to load is skipped with a warning; classic always works.
+- **Picker:** a row on the title card, shown only with more than one course.
+  The choice is saved in settings and used for solo play and for hosting.
+- **Saves:** run history and best per course. Classic keeps its old keys, so
+  there is nothing to migrate. All `localStorage` access stays in try/catch.
+- **Multiplayer** (`PROTOCOL_VERSION` 7):
+  - `welcome` and `lobby` name the course by id and content hash. A joiner
+    without that exact course is refused with a clear message.
+  - A course not every build has (the dev course, later editor courses) goes
+    out with `welcome`, is validated as untrusted, and passes to the next host.
+  - Stepping down to a host on another course restarts on that course.
+  - Snapshots keep their one-byte level: courses are capped at 256 levels.
+- **Progress UI:** height bar, trail and run labels measure against the
+  course's summit.
+- **Title race:** stays on classic, the only course with routes.
+- The three-room test course (`tests/fixtures/courses/three-rooms.json`) is
+  offered in dev builds only.
 
 ### Phase 3: Tutorial
 - The first real course of our own, written by hand as JSON.

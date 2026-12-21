@@ -10,7 +10,7 @@ function climber(level: number, isSelf = false) {
 describe('trail groups', () => {
   it('keeps you in front and counts only climbers beyond the visible three', () => {
     const peers = Array.from({ length: 11 }, () => climber(13));
-    const groups = trailGroups([...peers, climber(14), climber(13, true)], 360, 2);
+    const groups = trailGroups([...peers, climber(14), climber(13, true)], 360, 2, SUMMIT_LEVEL);
     expect(groups).toMatchObject([
       { level: 13, hair: ['red', 'yellow', 'yellow'], extra: 9 },
       { level: 14, hair: ['yellow'], extra: 0 },
@@ -18,7 +18,7 @@ describe('trail groups', () => {
   });
 
   it('shows all three without an overflow badge', () => {
-    const [group] = trailGroups([climber(1, true), climber(1), climber(1)], 360, 2);
+    const [group] = trailGroups([climber(1, true), climber(1), climber(1)], 360, 2, SUMMIT_LEVEL);
     expect(group.hair).toHaveLength(3);
     expect(group.extra).toBe(0);
   });
@@ -31,6 +31,7 @@ describe('trail groups', () => {
         [climber(level, true), climber(level + 1), climber(level - 1)],
         360,
         scale,
+        SUMMIT_LEVEL,
       );
       for (const group of groups) {
         expect(group.x).toBe(Math.round(start + (span * group.level) / SUMMIT_LEVEL));
@@ -44,15 +45,15 @@ describe('trail groups', () => {
       [180, 2],
       [120, 1],
     ]) {
-      const alone = trailGroups([climber(1, true)], width, scale)[0].x;
-      const withFriend = trailGroups([climber(1, true), climber(0)], width, scale);
+      const alone = trailGroups([climber(1, true)], width, scale, SUMMIT_LEVEL)[0].x;
+      const withFriend = trailGroups([climber(1, true), climber(0)], width, scale, SUMMIT_LEVEL);
       expect(withFriend.find((g) => g.level === 1)?.x).toBe(alone);
     }
   });
 
   it('keeps room order when every room is occupied in a compact header', () => {
     const players = Array.from({ length: SUMMIT_LEVEL + 1 }, (_, i) => climber(i, i === 14));
-    const groups = trailGroups(players, 72, 1).sort((a, b) => a.level - b.level);
+    const groups = trailGroups(players, 72, 1, SUMMIT_LEVEL).sort((a, b) => a.level - b.level);
     expect(groups).toHaveLength(players.length);
     for (let i = 1; i < groups.length; i++) {
       expect(groups[i].x).toBeGreaterThanOrEqual(groups[i - 1].x);

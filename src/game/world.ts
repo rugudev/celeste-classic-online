@@ -243,7 +243,8 @@ export class World {
     this.startGame = false;
     this.startGameFlash = 0;
     this.audio.music(40, 0, 7);
-    this.loadLevel(this.course.titleLevel);
+    // A course without a title screen waits in its first level instead.
+    this.loadLevel(this.course.titleLevel ?? 0);
   }
 
   // port of: begin_game

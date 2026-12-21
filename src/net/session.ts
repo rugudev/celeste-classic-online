@@ -32,7 +32,9 @@ import {
   sanitiseChat,
   sanitiseName,
   versionMismatchReason,
+  type CourseRef,
   type Device,
+  type JsonValue,
   type LobbyMessage,
   type PlayerInfo,
   type ProtocolMessage,
@@ -154,7 +156,15 @@ export interface SessionOptions {
   device?: Device;
   /** Whether this peer created the room and so starts out as its host. */
   isHost: boolean;
+  /** The course a host's room plays. A joiner learns it from the host. */
+  course?: RoomCourse;
   now?: () => number;
+}
+
+/** The course a room plays, and its JSON when not every build has it. */
+export interface RoomCourse {
+  readonly ref: CourseRef;
+  readonly data?: JsonValue;
 }
 
 interface PeerState {
@@ -203,6 +213,12 @@ export class Session {
   private readonly rosterChanged = new Emitter<[]>();
   private readonly refused = new Emitter<[string]>();
   private readonly joined = new Emitter<[]>();
+  private readonly courseChanged = new Emitter<[]>();
+  /**
+   * The course this room plays. Every peer keeps it, the JSON included, so
+   * that whoever hosts next can hand it to newcomers.
+   */
+  private roomCourse: RoomCourse | null;
   private readonly chatReceived = new Emitter<[ChatEvent]>();
   private readonly sentChatAt: number[] = [];
 
@@ -230,6 +246,7 @@ export class Session {
   constructor(options: SessionOptions) {
     this.transport = options.transport;
     this.createdRoom = options.isHost;
+    this.roomCourse = options.course ?? null;
     this.now = options.now ?? (() => performance.now());
     this.self = {
       id: options.transport.selfId,
@@ -430,6 +447,19 @@ export class Session {
     return this.joined.on(cb);
   }
 
+  /** The course this room plays, once the host has said. */
+  get course(): RoomCourse | null {
+    return this.roomCourse;
+  }
+
+  /**
+   * The room started playing another course after we joined: we stepped down
+   * to a host whose room was playing something else.
+   */
+  onCourseChange(cb: () => void): Unsubscribe {
+    return this.courseChanged.on(cb);
+  }
+
   /** Fires for player chat lines (including our own) and notes on who joined, left or now hosts. */
   onChat(cb: (event: ChatEvent) => void): Unsubscribe {
     return this.chatReceived.on(cb);
@@ -525,7 +555,30 @@ export class Session {
       hostId: this.self.id,
       players: [...this.players.values()],
       epoch: this.epoch ?? this.now(),
+      ...this.courseRef(),
     });
+  }
+
+  private courseRef(): { course?: CourseRef } {
+    return this.roomCourse ? { course: this.roomCourse.ref } : {};
+  }
+
+  /**
+   * Takes the room's course from a roster. Only a welcome carries the JSON;
+   * a lobby naming a course we hold already keeps the JSON we have.
+   */
+  private takeCourse(msg: WelcomeMessage | LobbyMessage): boolean {
+    if (!msg.course) return false;
+    const before = this.roomCourse;
+    if (msg.t === 'welcome') {
+      this.roomCourse = {
+        ref: msg.course,
+        ...(msg.courseData === undefined ? {} : { data: msg.courseData }),
+      };
+    } else if (before?.ref.hash !== msg.course.hash || before.ref.id !== msg.course.id) {
+      this.roomCourse = { ref: msg.course };
+    }
+    return before?.ref.hash !== msg.course.hash || before.ref.id !== msg.course.id;
   }
 
   // -- host migration ------------------------------------------------------
@@ -626,6 +679,8 @@ export class Session {
     const isOtherRoom =
       steppingDown && Math.abs(this.roomAgeLead(from, msg.epoch) ?? 0) > SAME_ROOM_MS;
     const followers = steppingDown ? [...this.peers.keys()] : [];
+    const wasJoined = this.hasJoined;
+    const courseChanged = this.takeCourse(msg);
     this.hostId = msg.hostId;
     this.epoch = msg.epoch;
     this.epochClock = msg.hostId;
@@ -635,11 +690,20 @@ export class Session {
     this.applyRoster(msg.players, this.hasJoined && !steppingDown);
     this.confirmHost(isOtherRoom);
     for (const id of followers) {
-      if (id !== msg.hostId) this.transport.send(id, { ...msg, t: 'lobby' });
+      if (id === msg.hostId) continue;
+      const { hostId, players, epoch, course } = msg;
+      this.transport.send(id, {
+        t: 'lobby',
+        hostId,
+        players,
+        epoch,
+        ...(course ? { course } : {}),
+      });
     }
     if (!listed || from !== msg.hostId) this.sayHello(msg.hostId);
     this.rosterChanged.emit();
     this.markJoined();
+    if (wasJoined && courseChanged) this.courseChanged.emit();
   }
 
   /** Keeps the roster in admission order, whoever is hosting. */
@@ -709,6 +773,8 @@ export class Session {
           hostId: this.self.id,
           players: [...this.players.values()],
           epoch: this.epoch ?? this.now(),
+          ...this.courseRef(),
+          ...(this.roomCourse?.data === undefined ? {} : { courseData: this.roomCourse.data }),
         });
         // After the welcome, so the newcomer knows us when it arrives.
         if (added) this.sendLastSnapshot(from);

@@ -16,7 +16,6 @@
 import { TICK_HZ } from '../engine/loop.ts';
 import type { Gfx } from '../engine/gfx.ts';
 import { K_DASH, K_JUMP, K_LEFT, K_RIGHT, K_UP } from '../game/constants.ts';
-import { SUMMIT_LEVEL } from '../game/classic-course.ts';
 import type { GameData } from '../game/types.ts';
 import type { World } from '../game/world.ts';
 import {
@@ -273,13 +272,16 @@ export class Attract {
   /** Set by `showHints`: whether the room marks what it is hiding. */
   private hints = true;
   private readonly levels: number[];
+  /** The course's summit, where the race ends and starts over. */
+  private readonly summit: number;
   private summitTicks = 0;
   private readonly random: () => number;
 
   /** Needs at least one route; check `hasRoutes` first. */
   constructor(game: GameData, book: RouteBook, random: () => number = Math.random) {
     this.random = random;
-    this.levels = [...book.keys()].filter((l) => l < SUMMIT_LEVEL).sort((a, b) => a - b);
+    this.summit = game.course.summitLevel;
+    this.levels = [...book.keys()].filter((l) => l < this.summit).sort((a, b) => a - b);
     if (this.levels.length === 0) throw new Error('the attract mode needs at least one route');
     // Done once here rather than per room entry: the trim is the same every
     // time, and checking it costs a replay.
@@ -306,9 +308,9 @@ export class Attract {
     this.start();
   }
 
-  /** Whether a route book has anything in it to race through. */
-  static hasRoutes(book: RouteBook): boolean {
-    return [...book.keys()].some((l) => l < SUMMIT_LEVEL);
+  /** Whether a route book has anything in it to race through, below `game`'s summit. */
+  static hasRoutes(book: RouteBook, game: GameData): boolean {
+    return [...book.keys()].some((l) => l < game.course.summitLevel);
   }
 
   /** The world on screen. */
@@ -366,7 +368,7 @@ export class Attract {
   tick(): void {
     if (this.still) return;
 
-    if (this.player.level === SUMMIT_LEVEL) {
+    if (this.player.level === this.summit) {
       this.player.tick();
       if (++this.summitTicks >= SUMMIT_TICKS) this.start();
       return;
@@ -423,7 +425,7 @@ export class Attract {
     racer.progress++;
     const next = this.levels.find((l) => l >= reached);
     // The one you are watching goes straight in; the others take a moment.
-    racer.enter(next ?? SUMMIT_LEVEL, true, racer === this.player ? 0 : this.stagger(12));
+    racer.enter(next ?? this.summit, true, racer === this.player ? 0 : this.stagger(12));
   }
 
   /** A random delay before a racer comes in, in ticks. */

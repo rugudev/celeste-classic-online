@@ -38,6 +38,8 @@ export interface Settings {
    * that draws what your own climb has already dealt with, so it can go.
    */
   roomHints: boolean;
+  /** The course last chosen for solo play and hosting, by id. */
+  course: string;
 }
 
 /** The preferences a player can change in the settings menu. */
@@ -85,6 +87,7 @@ export function loadSettings(): Settings {
     showNames: bool(s.showNames, d.showNames),
     dashEffects: bool(s.dashEffects, d.dashEffects),
     roomHints: bool(s.roomHints, d.roomHints),
+    course: typeof s.course === 'string' ? s.course : 'classic',
   };
 }
 

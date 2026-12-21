@@ -15,7 +15,6 @@
  */
 
 import { cssColour } from '../engine/palette.ts';
-import { SUMMIT_LEVEL, TITLE_LEVEL } from '../game/classic-course.ts';
 import { ghostColour } from '../ghosts/render.ts';
 import { el } from './dom.ts';
 import { CLIMBER, climberIcon, flagIcon } from './icons.ts';
@@ -70,15 +69,22 @@ function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
-function clampLevel(level: number): number {
+/** What the gauge needs to know about a course. A `Course` is one. */
+export interface Climb {
+  readonly summitLevel: number;
+  /** Not part of the climb: the cart's title screen reads as the foot. */
+  readonly titleLevel?: number;
+}
+
+function clampLevel(level: number, summit: number): number {
   if (!Number.isFinite(level)) return 0;
-  return Math.min(SUMMIT_LEVEL, Math.max(0, Math.floor(level)));
+  return Math.min(summit, Math.max(0, Math.floor(level)));
 }
 
 /** How far up the climb a level is, 0 at the foot and 1 at the summit. */
-export function climbFraction(level: number): number {
-  if (level === TITLE_LEVEL) return 0;
-  return clampLevel(level) / SUMMIT_LEVEL;
+export function climbFraction(level: number, climb: Climb): number {
+  if (level === climb.titleLevel || climb.summitLevel <= 0) return 0;
+  return clampLevel(level, climb.summitLevel) / climb.summitLevel;
 }
 
 // -- choosing a gauge --------------------------------------------------------
@@ -237,6 +243,7 @@ export interface ClimberMark extends Climber {
  */
 export function layoutClimbers(
   climbers: readonly Climber[],
+  climb: Climb,
   trackPx: number,
   xAt: (t: number) => number,
   labelsOnRight = true,
@@ -247,10 +254,10 @@ export function layoutClimbers(
   const labelled: number[] = [];
   const self = groups.find((g) => g.visible[0].isSelf);
   return groups.flatMap(({ level, visible, extra }) => {
-    const t = climbFraction(level);
+    const t = climbFraction(level, climb);
     const y = t * trackPx;
     const nearRank =
-      self && !visible[0].isSelf && Math.abs(y - climbFraction(self.level) * trackPx) < 24;
+      self && !visible[0].isSelf && Math.abs(y - climbFraction(self.level, climb) * trackPx) < 24;
     const showName =
       !!visible[0].label && !nearRank && labelled.every((at) => Math.abs(at - y) >= NAME_GAP);
     if (showName) labelled.push(y);
@@ -300,6 +307,7 @@ export class HeightBar {
   private shown = '';
   private visible = false;
   private height = 0;
+  private climb: Climb = { summitLevel: 1 };
 
   constructor(
     private readonly host: HTMLElement,
@@ -363,11 +371,12 @@ export class HeightBar {
   }
 
   /**
-   * `level` is the room you are in, `best` the highest you have ever reached,
-   * and `peers` everyone else in the room. The cart's title screen is level 31,
-   * which is not part of the climb, so it reads as the foot of the mountain.
+   * `climb` is the course being played, `level` the room you are in, `best`
+   * the highest you have ever reached on it, and `peers` everyone else in the
+   * room. A title screen is not part of the climb, so it reads as the foot of
+   * the mountain.
    */
-  set(level: number, best: number, peers: readonly PeerClimber[] = []): void {
+  set(climb: Climb, level: number, best: number, peers: readonly PeerClimber[] = []): void {
     const spec = this.spec;
 
     if (spec.kind === 'trail') {
@@ -377,21 +386,22 @@ export class HeightBar {
         this.shown = '';
       }
     }
-    const climbed = climbFraction(level);
-    const highest = climbFraction(best);
-    const key = `${climbed}|${highest}|${peers.map(peerKey).join(',')}`;
+    const climbed = climbFraction(level, climb);
+    const highest = climbFraction(best, climb);
+    const key = `${climb.summitLevel}|${climbed}|${highest}|${peers.map(peerKey).join(',')}`;
     if (key === this.shown) return;
     this.shown = key;
+    this.climb = climb;
 
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
-    const selfLevel = level === TITLE_LEVEL ? 0 : level;
+    const selfLevel = level === climb.titleLevel ? 0 : level;
     const list = this.climberList(selfLevel, peers);
     const rank = playerRank(list);
-    this.caption.textContent = formatAltitude(selfLevel);
+    this.caption.textContent = formatAltitude(selfLevel, climb.summitLevel);
     if (rank) this.caption.append(el('span', 'hb-rank', rank));
     if (spec.kind === 'trail') {
-      drawTrail(ctx, this.sprites, list, selfLevel, best);
+      drawTrail(ctx, this.sprites, list, selfLevel, best, climb.summitLevel);
       return;
     }
     drawPeak(ctx, this.canvas.width, this.canvas.height, climbed);
@@ -415,7 +425,7 @@ export class HeightBar {
     const list: Climber[] = [
       {
         id: 'you',
-        label: formatAltitude(selfLevel),
+        label: formatAltitude(selfLevel, this.climb.summitLevel),
         hair: SELF_HAIR,
         level: selfLevel,
         isSelf: true,
@@ -423,7 +433,7 @@ export class HeightBar {
     ];
     for (const peer of peers) {
       // A peer we have heard nothing from yet has no altitude to draw.
-      if (peer.level === null || peer.level === TITLE_LEVEL) continue;
+      if (peer.level === null || peer.level === this.climb.titleLevel) continue;
       list.push({
         id: peer.id,
         label: peer.name,
@@ -445,7 +455,7 @@ export class HeightBar {
     const xAt = (t: number) =>
       Math.min(spec.width - inset, Math.max(inset, peakTrailX(spec.width / SCALE, t) * SCALE));
     // Paint the back of each group first, and your own group last.
-    const marks = layoutClimbers(list, this.height, xAt, anchored);
+    const marks = layoutClimbers(list, this.climb, this.height, xAt, anchored);
     const highest = Math.max(...marks.map((m) => m.y + m.rise + CLIMBER.height * m.scale));
     this.cap.style.transform = `translate(3px, -${Math.max(0, Math.ceil(highest - this.height))}px)`;
     const nodes = [...marks].reverse().map((mark) => {

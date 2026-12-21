@@ -25,8 +25,10 @@ import type { PeerId } from './transport.ts';
  * Version 6: no new messages, but the simulation now uses PICO-8's 16.16
  *   fixed-point maths, so an older peer would race on slightly different
  *   physics and place the moving platforms differently.
+ * Version 7: rooms play a course. `welcome` and `lobby` say which, and
+ *   `welcome` carries the course itself when it is not one every build has.
  */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** The longest name we will accept from a peer, in characters. */
 export const MAX_NAME_LENGTH = 10;
@@ -79,12 +81,31 @@ export interface HelloMessage {
  */
 export type Epoch = number;
 
+/** Anything that survives a trip through JSON. */
+export type JsonValue =
+  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+
+/**
+ * Which course a room plays: its id, and a fingerprint of its content, so
+ * that two builds whose courses share a name but not their rooms can tell.
+ */
+export interface CourseRef {
+  id: string;
+  hash: string;
+}
+
 /** The host accepting a joiner, with the current roster. */
 export interface WelcomeMessage {
   t: 'welcome';
   hostId: PeerId;
   players: PlayerInfo[];
   epoch: Epoch;
+  course?: CourseRef;
+  /**
+   * The course as JSON (see src/game/course-file.ts), when it is not one that
+   * ships with the game. Untrusted: the joiner validates it before playing.
+   */
+  courseData?: JsonValue;
 }
 
 /** The host telling everyone the roster changed. */
@@ -93,6 +114,7 @@ export interface LobbyMessage {
   hostId: PeerId;
   players: PlayerInfo[];
   epoch: Epoch;
+  course?: CourseRef;
 }
 
 /** The host turning a joiner away, with a reason fit to show a human. */
@@ -174,6 +196,17 @@ function isPlayerList(v: unknown): v is PlayerInfo[] {
   return Array.isArray(v) && v.every(isPlayerInfo);
 }
 
+/** Bounded, so a peer cannot make us keep or show an absurd string. */
+function isCourseRef(v: unknown): v is CourseRef {
+  return (
+    isObject(v) &&
+    typeof v.id === 'string' &&
+    v.id.length <= 64 &&
+    typeof v.hash === 'string' &&
+    v.hash.length <= 32
+  );
+}
+
 /**
  * Trims and bounds a name from a peer so it cannot break the lobby layout.
  * Control characters would corrupt both the DOM list and the 3x5 font.
@@ -212,7 +245,11 @@ export function isProtocolMessage(v: unknown): v is ProtocolMessage {
       );
     case 'welcome':
     case 'lobby':
-      return typeof v.hostId === 'string' && isPlayerList(v.players);
+      return (
+        typeof v.hostId === 'string' &&
+        isPlayerList(v.players) &&
+        (v.course === undefined || isCourseRef(v.course))
+      );
     case 'refused':
       return typeof v.reason === 'string' && isFiniteNumber(v.version);
     case 'ping':

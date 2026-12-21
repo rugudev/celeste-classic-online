@@ -1,6 +1,8 @@
 import { playerRank, type Climber } from '../src/ui/climbers.ts';
 import { describe, expect, it } from 'vitest';
 import { SUMMIT_LEVEL, TITLE_LEVEL } from '../src/game/classic-course.ts';
+
+const CLASSIC = { summitLevel: SUMMIT_LEVEL, titleLevel: TITLE_LEVEL };
 import {
   chooseGauge,
   climbFraction,
@@ -15,19 +17,19 @@ function climber(id: string, level: number, isSelf = false): Climber {
 
 describe('climbFraction', () => {
   it('runs from the foot of the mountain to the summit', () => {
-    expect(climbFraction(0)).toBe(0);
-    expect(climbFraction(SUMMIT_LEVEL)).toBe(1);
-    expect(climbFraction(SUMMIT_LEVEL / 2)).toBeCloseTo(0.5);
+    expect(climbFraction(0, CLASSIC)).toBe(0);
+    expect(climbFraction(SUMMIT_LEVEL, CLASSIC)).toBe(1);
+    expect(climbFraction(SUMMIT_LEVEL / 2, CLASSIC)).toBeCloseTo(0.5);
   });
 
   it("treats the cart's title screen as the foot, not as the summit", () => {
-    expect(climbFraction(TITLE_LEVEL)).toBe(0);
+    expect(climbFraction(TITLE_LEVEL, CLASSIC)).toBe(0);
   });
 
   it('clamps anything impossible', () => {
-    expect(climbFraction(-5)).toBe(0);
-    expect(climbFraction(999)).toBe(1);
-    expect(climbFraction(Number.NaN)).toBe(0);
+    expect(climbFraction(-5, CLASSIC)).toBe(0);
+    expect(climbFraction(999, CLASSIC)).toBe(1);
+    expect(climbFraction(Number.NaN, CLASSIC)).toBe(0);
   });
 });
 
@@ -62,7 +64,9 @@ describe('the mountain', () => {
   });
 
   it('doubles back on itself, and converges on the peak', () => {
-    const xs = Array.from({ length: 31 }, (_, level) => peakTrailX(80, climbFraction(level)));
+    const xs = Array.from({ length: 31 }, (_, level) =>
+      peakTrailX(80, climbFraction(level, CLASSIC)),
+    );
     const turns = xs.filter(
       (x, i) => i > 0 && i < xs.length - 1 && (x - xs[i - 1]) * (xs[i + 1] - x) < 0,
     );
@@ -104,16 +108,18 @@ describe('layoutClimbers', () => {
   it('places you first, then everyone else highest-first', () => {
     const marks = layoutClimbers(
       [climber('low', 2), climber('you', 5, true), climber('high', 20)],
+      CLASSIC,
       TALL,
       straight,
     );
     expect(marks.map((m) => m.id)).toEqual(['you', 'high', 'low']);
-    expect(marks[0].t).toBeCloseTo(climbFraction(5));
+    expect(marks[0].t).toBeCloseTo(climbFraction(5, CLASSIC));
   });
 
   it('recedes diagonally behind the lead climber and mirrors with the label', () => {
     const marks = layoutClimbers(
       [climber('a', 7), climber('b', 7), climber('c', 7)],
+      CLASSIC,
       TALL,
       straight,
     );
@@ -121,29 +127,39 @@ describe('layoutClimbers', () => {
     expect(marks.map((m) => m.scale)).toEqual([2.4, 1.8, 1.35]);
     expect(marks[0].x).toBeGreaterThan(marks[1].x);
     expect(marks[1].x).toBeGreaterThan(marks[2].x);
-    const mirrored = layoutClimbers(marks, TALL, straight, false);
+    const mirrored = layoutClimbers(marks, CLASSIC, TALL, straight, false);
     expect(mirrored.map((m) => m.x)).toEqual(marks.map((m) => 2 * straight() - m.x));
   });
 
   it('writes a name only where there is room for one', () => {
     // Adjacent levels are ~13px apart on a 400px track, which is too close.
-    const marks = layoutClimbers([climber('you', 10, true), climber('crowd', 11)], TALL, straight);
+    const marks = layoutClimbers(
+      [climber('you', 10, true), climber('crowd', 11)],
+      CLASSIC,
+      TALL,
+      straight,
+    );
     expect(marks[0].showName).toBe(true);
     expect(marks[1].showName).toBe(false);
 
-    const roomy = layoutClimbers([climber('you', 10, true), climber('far', 20)], TALL, straight);
+    const roomy = layoutClimbers(
+      [climber('you', 10, true), climber('far', 20)],
+      CLASSIC,
+      TALL,
+      straight,
+    );
     expect(roomy.every((m) => m.showName)).toBe(true);
   });
 
   it('never drops your own label', () => {
     const crowd = [climber('you', 10, true), ...[1, 2, 3].map((n) => climber(`p${n}`, 10))];
-    const marks = layoutClimbers(crowd, TALL, straight);
+    const marks = layoutClimbers(crowd, CLASSIC, TALL, straight);
     expect(marks[0].id).toBe('you');
     expect(marks[0].showName).toBe(true);
   });
 
   it('has nothing to write when a climber is nameless', () => {
-    const marks = layoutClimbers([{ ...climber('x', 4), label: '' }], TALL, straight);
+    const marks = layoutClimbers([{ ...climber('x', 4), label: '' }], CLASSIC, TALL, straight);
     expect(marks[0].showName).toBe(false);
   });
 });
@@ -155,18 +171,24 @@ describe('crowded mountains', () => {
       ...Array.from({ length: 6 }, (_, i) => climber('q' + i, 30)),
       climber('you', 15, true),
     ];
-    const marks = layoutClimbers(list, 360, () => 56);
+    const marks = layoutClimbers(list, CLASSIC, 360, () => 56);
     expect(marks).toHaveLength(6);
     expect(marks[0].isSelf).toBe(true);
     expect(marks.filter((m) => m.extra).map((m) => m.extra)).toEqual([9, 3]);
     expect(playerRank(list)).toBe('7th / 18 players');
   });
   it('keeps every group at its true altitude, including adjacent rooms near the foot', () => {
-    const nearFoot = layoutClimbers([climber('you', 1, true), climber('behind', 0)], 360, () => 56);
+    const nearFoot = layoutClimbers(
+      [climber('you', 1, true), climber('behind', 0)],
+      CLASSIC,
+      360,
+      () => 56,
+    );
     expect(nearFoot.map((m) => m.y)).toEqual([12, 0]);
 
     const mid = layoutClimbers(
       [climber('you', 15, true), climber('ahead', 16), climber('behind', 14)],
+      CLASSIC,
       360,
       () => 56,
     );
@@ -178,9 +200,18 @@ describe('crowded mountains', () => {
     expect(playerRank([you])).toBe('');
     const list = [you, climber('near', 11), climber('far', 15)];
     expect(
-      layoutClimbers(list, 480, () => 56)
+      layoutClimbers(list, CLASSIC, 480, () => 56)
         .filter((m) => m.showName)
         .map((m) => m.id),
     ).toEqual(['you', 'far']);
+  });
+});
+
+describe('climbFraction on a course without a title screen', () => {
+  it('runs from the first level to its own summit', () => {
+    const tiny = { summitLevel: 2 };
+    expect(climbFraction(0, tiny)).toBe(0);
+    expect(climbFraction(1, tiny)).toBe(0.5);
+    expect(climbFraction(2, tiny)).toBe(1);
   });
 });

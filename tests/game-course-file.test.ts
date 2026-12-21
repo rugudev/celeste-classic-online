@@ -1,0 +1,71 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { classicCourse } from '../src/game/classic-course.ts';
+import {
+  courseHash,
+  CourseError,
+  parseCourse,
+  serializeCourse,
+  type CourseJson,
+} from '../src/game/course-file.ts';
+import { CART_TYPES, Message, PlayerSpawn } from '../src/game/objects/index.ts';
+import { World } from '../src/game/world.ts';
+import { loadCartMap } from './helpers/cart.ts';
+
+const map = loadCartMap();
+const fixture = (): CourseJson =>
+  JSON.parse(
+    readFileSync(resolve(import.meta.dirname, 'fixtures/courses/three-rooms.json'), 'utf8'),
+  ) as CourseJson;
+
+describe('course files', () => {
+  it('read back exactly what was written', () => {
+    const classic = classicCourse(map);
+    const again = parseCourse(JSON.parse(JSON.stringify(serializeCourse(classic))));
+    expect(serializeCourse(again)).toEqual(serializeCourse(classic));
+    expect(again.levels[11].tiles).toEqual(classic.levels[11].tiles);
+  });
+
+  it('fingerprint the content, not just the name', () => {
+    const classic = classicCourse(map);
+    expect(courseHash(classic)).toBe(courseHash(classicCourse(map)));
+    const json = serializeCourse(classic);
+    json.levels[0] = { ...json.levels[0], title: 'changed' };
+    expect(courseHash(parseCourse(json))).not.toBe(courseHash(classic));
+  });
+
+  it('play: the test course loads its levels, props and summit', () => {
+    const course = parseCourse(fixture());
+    const w = new World({ course, flags: map.flags }, CART_TYPES);
+    w.beginGame();
+    expect(w.levelIndex()).toBe(0);
+    expect(w.objects.some((o) => o instanceof PlayerSpawn)).toBe(true);
+    w.nextLevel();
+    expect(w.levelTitle()).toBe('spikes');
+    const message = w.objects.find((o) => o instanceof Message) as Message | undefined;
+    expect(message?.text).toBe('read this');
+    w.nextLevel();
+    expect(w.isSummit()).toBe(true);
+    expect(w.isTitle()).toBe(false);
+  });
+
+  it.each<[string, (c: CourseJson) => unknown]>([
+    ['not an object', () => 'course'],
+    ['a newer format', (c) => ({ ...c, formatVersion: 99 })],
+    ['a bad id', (c) => ({ ...c, id: 'Has Spaces' })],
+    ['no levels', (c) => ({ ...c, levels: [] })],
+    ['a level of the wrong size', (c) => ({ ...c, levels: [{ ...c.levels[0], width: 8 }] })],
+    ['tiles that are not hex', (c) => ({ ...c, levels: [{ ...c.levels[0], tiles: 'zz' }] })],
+    ['a summit past the end', (c) => ({ ...c, summitLevel: 3 })],
+    ['a title screen before the summit', (c) => ({ ...c, titleLevel: 0 })],
+    ['a control character in a title', (c) => ({ ...c, title: 'a\nb' })],
+    ['a song out of range', (c) => ({ ...c, levels: [{ ...c.levels[0], music: 64 }] })],
+    [
+      'a prop off the level',
+      (c) => ({ ...c, levels: [{ ...c.levels[0], props: [{ x: 16, y: 0, text: 'x' }] }] }),
+    ],
+  ])('refuse %s, with a reason', (_what, make) => {
+    expect(() => parseCourse(make(fixture()))).toThrow(CourseError);
+  });
+});

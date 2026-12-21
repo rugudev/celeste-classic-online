@@ -199,9 +199,9 @@ export class GameConsole {
     this.consoleSettings.setSoloHint(solo);
   }
 
-  /** Updates the solo panel's best-altitude readout. */
-  setBestAltitude(level: number): void {
-    this.soloBestValue.textContent = formatAltitude(level).toUpperCase();
+  /** Updates the solo panel's best-altitude readout, on a course whose summit is `summit`. */
+  setBestAltitude(level: number, summit: number): void {
+    this.soloBestValue.textContent = formatAltitude(level, summit).toUpperCase();
   }
 
   /** Flips between Room and Settings tabs inside the desktop multiplayer console. */

@@ -71,8 +71,8 @@ describe('Attract', () => {
   });
 
   it('needs routes', () => {
-    expect(Attract.hasRoutes(new Map())).toBe(false);
-    expect(Attract.hasRoutes(book)).toBe(true);
+    expect(Attract.hasRoutes(new Map(), map)).toBe(false);
+    expect(Attract.hasRoutes(book, map)).toBe(true);
   });
 
   it('climbs: the screen follows you up through the rooms', () => {

@@ -1,6 +1,5 @@
 import { SHEET_W } from '../engine/gfx.ts';
 import { cssColour } from '../engine/palette.ts';
-import { SUMMIT_LEVEL } from '../game/classic-course.ts';
 import { groupClimbers, type Climber } from './climbers.ts';
 import { CLIMBER, IDLE_CLIMBER_SPRITE } from './icons.ts';
 
@@ -11,18 +10,23 @@ const POSES = [
   { dx: -6, dy: 8, size: 0.69, opacity: 0.79 },
 ];
 
-/** Where `room` starts on a trail `width` pixels wide. */
-function roomX(width: number, scale: number, room: number): number {
-  return Math.round(10 * scale + ((width - 26 * scale) * room) / SUMMIT_LEVEL);
+/** Where `room` starts on a trail `width` pixels wide, for a course whose summit is `summit`. */
+function roomX(width: number, scale: number, room: number, summit: number): number {
+  return Math.round(10 * scale + ((width - 26 * scale) * room) / Math.max(1, summit));
 }
 
 /** Every group stands at its true room, the same as on the mountain. Groups in
  * neighbouring rooms overlap rather than push each other, so you never look
  * further up the climb than you are. */
-export function trailGroups(climbers: readonly Climber[], width: number, scale: number) {
+export function trailGroups(
+  climbers: readonly Climber[],
+  width: number,
+  scale: number,
+  summit: number,
+) {
   return groupClimbers(climbers).map(({ level, visible, extra }) => ({
     level,
-    x: roomX(width, scale, level),
+    x: roomX(width, scale, level, summit),
     hair: visible.map((c) => c.hair),
     extra,
   }));
@@ -62,25 +66,25 @@ export function drawTrail(
   climbers: readonly Climber[],
   level: number,
   best: number,
+  summit: number,
 ) {
   const { width, height } = ctx.canvas;
   const compact = height === 30;
   const scale = compact && width < 180 ? 1 : 2;
-  const groups = trailGroups(climbers, width, scale);
+  const groups = trailGroups(climbers, width, scale, summit);
   const start = 10 * scale;
   const span = width - 26 * scale;
-  const x = (room: number) => roomX(width, scale, room);
+  const x = (room: number) => roomX(width, scale, room, summit);
   const y = (at: number) =>
     height - 4 - Math.round(Math.max(0, Math.min(1, (at - start) / span)) * (compact ? 2 : 11));
   const pole = width - 6 * scale;
   const reached = x(level);
   ctx.clearRect(0, 0, width, height);
-  for (let room = 0; room <= SUMMIT_LEVEL; room++) {
+  for (let room = 0; room <= summit; room++) {
     const from = room === 0 ? 0 : x(room);
-    const to = room === SUMMIT_LEVEL ? pole : x(room + 1);
+    const to = room === summit ? pole : x(room + 1);
     const top = y(x(room));
-    const lit =
-      room === SUMMIT_LEVEL && level === SUMMIT_LEVEL ? to : Math.min(to, Math.max(from, reached));
+    const lit = room === summit && level === summit ? to : Math.min(to, Math.max(from, reached));
     ctx.fillStyle = '#262b40';
     ctx.fillRect(from, top, to - from, height - top);
     ctx.fillStyle = '#9097b5';

@@ -56,6 +56,12 @@ export class Landing {
     error: this.errorView,
   };
 
+  /** Which course solo play and hosting use. Hidden while there is only one. */
+  private readonly coursePicker = el('div', 'course-picker hidden');
+  private readonly courseName = el('span', 'course-name');
+  private courses: readonly { id: string; title: string }[] = [];
+  private courseIndex = 0;
+
   private readonly nameInput = el('input', 'field');
   private readonly codeInput = el('input', 'field code');
   private readonly joinHint = el('p', 'hint');
@@ -154,7 +160,8 @@ export class Landing {
     original.rel = 'noopener noreferrer';
     const credit = el('p', 'game-credit');
     credit.append('A fan-made port of ', original, '.');
-    this.titleChoose.append(sub, soloChoice, togetherChoice, credit);
+    this.buildCoursePicker();
+    this.titleChoose.append(sub, this.coursePicker, soloChoice, togetherChoice, credit);
 
     this.buildIdentity();
 
@@ -221,6 +228,36 @@ export class Landing {
     this.titleTogether.classList.toggle('hidden', !together);
     this.backButton.classList.toggle('hidden', !together);
     if (!together) this.joinHint.textContent = '';
+  }
+
+  private buildCoursePicker(): void {
+    const step = (by: number) => () => {
+      if (this.courses.length < 2) return;
+      this.courseIndex = (this.courseIndex + by + this.courses.length) % this.courses.length;
+      this.showCourse();
+      this.callbacks.onCourseChange?.(this.courses[this.courseIndex].id);
+    };
+    const prev = button('course-step', '<', step(-1));
+    prev.setAttribute('aria-label', 'Previous course');
+    const next = button('course-step', '>', step(1));
+    next.setAttribute('aria-label', 'Next course');
+    this.courseName.setAttribute('aria-live', 'polite');
+    this.coursePicker.append(el('span', 'label', 'course'), prev, this.courseName, next);
+  }
+
+  private showCourse(): void {
+    this.courseName.textContent = this.courses[this.courseIndex]?.title.toUpperCase() ?? '';
+  }
+
+  /** The courses to choose between, and which is chosen. */
+  setCourses(courses: readonly { id: string; title: string }[], selected: string): void {
+    this.courses = courses;
+    this.courseIndex = Math.max(
+      0,
+      courses.findIndex((c) => c.id === selected),
+    );
+    this.coursePicker.classList.toggle('hidden', courses.length < 2);
+    this.showCourse();
   }
 
   private buildLandingSettings(): void {

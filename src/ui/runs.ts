@@ -14,11 +14,24 @@
 
 import type { World } from '../game/world.ts';
 import { readStored, writeStored } from './storage.ts';
-import { LEVEL_COUNT, SUMMIT_LEVEL } from '../game/classic-course.ts';
 
-const KEY = 'celeste-classic-online.runs';
+/** What the run history needs to know about a course. A `Course` is one. */
+export interface RunCourse {
+  readonly id: string;
+  readonly summitLevel: number;
+}
 
-const BEST_KEY = KEY + '.best';
+/**
+ * Each course keeps its own history. Classic's keys are the ones from before
+ * there were other courses, so nobody's history moves.
+ */
+function keys(course: RunCourse): { runs: string; best: string } {
+  const runs =
+    course.id === 'classic'
+      ? 'celeste-classic-online.runs'
+      : `celeste-classic-online.course.${course.id}.runs`;
+  return { runs, best: runs + '.best' };
+}
 
 /** Keep the history short: it is a progress log, not an archive. */
 export const MAX_RUNS = 20;
@@ -32,9 +45,9 @@ export interface RunRecord {
    */
   seconds: number;
   deaths: number;
-  /** Strawberries collected, 0 to `LEVEL_COUNT`. */
+  /** Strawberries collected: at most one per level below the summit. */
   berries: number;
-  /** The highest level reached, 0 to `SUMMIT_LEVEL`. */
+  /** The highest level reached, 0 to the summit. */
   level: number;
   completed: boolean;
 }
@@ -48,7 +61,7 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 /** Rejects anything that is not a plausible run, rather than trusting the store. */
-function parseRun(value: unknown): RunRecord | null {
+function parseRun(value: unknown, summit: number): RunRecord | null {
   if (typeof value !== 'object' || value === null) return null;
   const { startedAt, seconds, deaths, berries, level, completed } = value as Partial<RunRecord>;
   if (
@@ -64,40 +77,44 @@ function parseRun(value: unknown): RunRecord | null {
     startedAt,
     seconds: Math.max(0, Math.floor(seconds)),
     deaths: Math.max(0, Math.floor(deaths)),
-    berries: clamp(berries, 0, LEVEL_COUNT),
-    level: clamp(level, 0, SUMMIT_LEVEL),
+    berries: clamp(berries, 0, summit),
+    level: clamp(level, 0, summit),
     completed: completed === true,
   };
 }
 
 /** Most recent first. */
-export function loadRuns(): RunRecord[] {
-  const parsed = readStored(KEY);
+export function loadRuns(course: RunCourse): RunRecord[] {
+  const parsed = readStored(keys(course).runs);
   if (!Array.isArray(parsed)) return [];
 
-  const runs = parsed.map(parseRun).filter((run): run is RunRecord => run !== null);
+  const runs = parsed
+    .map((run) => parseRun(run, course.summitLevel))
+    .filter((run): run is RunRecord => run !== null);
   runs.sort((a, b) => b.startedAt - a.startedAt);
   return runs.slice(0, MAX_RUNS);
 }
 
 // Include older saves before the rolling history can evict their best run.
-export function loadBestLevel(runs = loadRuns()): number {
-  const stored = readStored(BEST_KEY);
-  return Math.max(bestLevel(runs), isFiniteNumber(stored) ? clamp(stored, 0, SUMMIT_LEVEL) : 0);
+export function loadBestLevel(course: RunCourse, runs = loadRuns(course)): number {
+  const stored = readStored(keys(course).best);
+  const summit = course.summitLevel;
+  return Math.max(bestLevel(runs, summit), isFiniteNumber(stored) ? clamp(stored, 0, summit) : 0);
 }
 
-export function saveRun(run: RunRecord): RunRecord[] {
-  const history = [run, ...loadRuns()];
-  writeStored(BEST_KEY, loadBestLevel(history));
+export function saveRun(course: RunCourse, run: RunRecord): RunRecord[] {
+  const history = [run, ...loadRuns(course)];
+  const { runs: runsKey, best } = keys(course);
+  writeStored(best, loadBestLevel(course, history));
   const runs = history.slice(0, MAX_RUNS);
-  writeStored(KEY, runs);
+  writeStored(runsKey, runs);
   return runs;
 }
 
 /** The highest level ever reached, for the height bar's best-ever marker. */
-export function bestLevel(runs: readonly RunRecord[]): number {
+export function bestLevel(runs: readonly RunRecord[], summit: number): number {
   let best = 0;
-  for (const run of runs) best = Math.max(best, run.completed ? SUMMIT_LEVEL : run.level);
+  for (const run of runs) best = Math.max(best, run.completed ? summit : run.level);
   return best;
 }
 
@@ -105,17 +122,19 @@ export function bestLevel(runs: readonly RunRecord[]): number {
  * How high a level is, using the cart's own reckoning: level 0 is 100 m and
  * each room is another 100 m, with the last one named rather than numbered.
  */
-export function formatAltitude(level: number, completed = false): string {
-  if (completed || level >= SUMMIT_LEVEL) return 'summit';
-  return `${(clamp(level, 0, SUMMIT_LEVEL) + 1) * 100} m`;
+export function formatAltitude(level: number, summit: number, completed = false): string {
+  if (completed || level >= summit) return 'summit';
+  return `${(clamp(level, 0, summit) + 1) * 100} m`;
 }
 
 export class SoloRun {
   private readonly startedAt = Date.now();
   level = 0;
 
+  constructor(private readonly course: RunCourse) {}
+
   advance(level: number): boolean {
-    if (level <= this.level || level > SUMMIT_LEVEL) return false;
+    if (level <= this.level || level > this.course.summitLevel) return false;
     this.level = level;
     return true;
   }
@@ -123,13 +142,13 @@ export class SoloRun {
   finish(world: World): void {
     const seconds = world.minutes * 60 + world.seconds;
     if (!this.level && !world.deaths && !seconds) return;
-    saveRun({
+    saveRun(this.course, {
       startedAt: this.startedAt,
       seconds,
       deaths: world.deaths,
       berries: world.fruitCount(),
       level: this.level,
-      completed: this.level === SUMMIT_LEVEL,
+      completed: this.level === this.course.summitLevel,
     });
   }
 }

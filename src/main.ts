@@ -13,11 +13,18 @@ import { cssColour } from './engine/palette.ts';
 import { createLayout } from './ui/layout.ts';
 import { Input, isEditableTarget } from './engine/input.ts';
 import { startLoop } from './engine/loop.ts';
-import { SUMMIT_LEVEL } from './game/classic-course.ts';
 import { hairColour } from './game/hair.ts';
 import type { Player } from './game/objects/player.ts';
 import { CART_TYPES } from './game/objects/index.ts';
 import { classicGame } from './game/classic-course.ts';
+import {
+  courseEntry,
+  loadBundledCourses,
+  loadDevCourses,
+  resolveRoomCourse,
+  roomCourse,
+  type CourseEntry,
+} from './courses.ts';
 import { NO_INPUT, type GameData } from './game/types.ts';
 import { World } from './game/world.ts';
 import { GHOST_COLOURS, drawGhosts, ghostTerrain } from './ghosts/render.ts';
@@ -144,12 +151,24 @@ async function boot(): Promise<void> {
     width: assets.mapWidth,
     height: assets.mapHeight,
   });
+  const classicEntry = courseEntry(classic.course, classic.flags);
+  const [bundled, devCourses] = await Promise.all([
+    loadBundledCourses(`${import.meta.env.BASE_URL}courses/`, assets.flags),
+    loadDevCourses(assets.flags),
+  ]);
+  /** Every course this build can play, classic first. */
+  const courses: readonly CourseEntry[] = [classicEntry, ...bundled, ...devCourses];
+  /** The course picked for solo play and hosting. */
+  const selectedCourse = (): CourseEntry =>
+    courses.find((c) => c.game.course.id === settings.course) ?? classicEntry;
+  /** The course of the climb on screen: the one picked, or the room's. */
+  let playing = selectedCourse();
   let world = makeWorld(classic, audio);
   /**
    * The race that plays itself behind the title screens. Without routes the
    * cart's own title screen shows there instead, as it always did.
    */
-  const attract = Attract.hasRoutes(routes) ? new Attract(classic, routes) : null;
+  const attract = Attract.hasRoutes(routes, classic) ? new Attract(classic, routes) : null;
 
   /**
    * Development only: `?record=21` plays rooms to record routes for the
@@ -171,7 +190,12 @@ async function boot(): Promise<void> {
   /** The solo run in progress, if any. Null in multiplayer and on the title. */
   let soloRun: SoloRun | null = null;
 
-  let bestEverLevel = loadBestLevel();
+  let bestEverLevel = loadBestLevel(playing.game.course);
+
+  /** Shows the best altitude on the course being played. */
+  function showBestAltitude(level: number): void {
+    overlay.side.setBestAltitude(level, playing.game.course.summitLevel);
+  }
 
   function tearDownSession(): void {
     connection?.close();
@@ -184,8 +208,13 @@ async function boot(): Promise<void> {
     input.reset();
   }
 
-  function beginClimb(): void {
-    world = makeWorld(classic, audio);
+  function beginClimb(entry: CourseEntry): void {
+    if (entry !== playing) {
+      playing = entry;
+      bestEverLevel = loadBestLevel(entry.game.course);
+      showBestAltitude(bestEverLevel);
+    }
+    world = makeWorld(entry.game, audio);
     world.beginGame();
     tickCount = 0;
     resetControls();
@@ -199,9 +228,9 @@ async function boot(): Promise<void> {
   function finishSoloRun(): void {
     if (!soloRun) return;
     soloRun.finish(world);
-    bestEverLevel = Math.max(bestEverLevel, soloRun.level, loadBestLevel());
+    bestEverLevel = Math.max(bestEverLevel, soloRun.level, loadBestLevel(playing.game.course));
     soloRun = null;
-    overlay.side.setBestAltitude(bestEverLevel);
+    showBestAltitude(bestEverLevel);
   }
 
   function exitPlay(): void {
@@ -231,8 +260,8 @@ async function boot(): Promise<void> {
     tearDownSession();
     updateUrlHash(null);
 
-    beginClimb();
-    soloRun = new SoloRun();
+    beginClimb(selectedCourse());
+    soloRun = new SoloRun(playing.game.course);
 
     overlay.show('solo');
   }
@@ -251,14 +280,31 @@ async function boot(): Promise<void> {
       name,
       device: deviceNow(),
       isHost,
+      // A host's room plays the course picked; a joiner plays the host's.
+      ...(isHost ? { course: roomCourse(selectedCourse()) } : {}),
     });
+    /** The room's course, or null after leaving with the reason shown. */
+    const roomEntry = (room: Session): CourseEntry | null => {
+      const found = resolveRoomCourse(courses, room.course, assets.flags);
+      if (typeof found !== 'string') return found;
+      exitPlay();
+      overlay.showError({ title: "can't join", message: found, retryCode: code });
+      return null;
+    };
     void connection.start(code, {
       joined(room) {
+        const entry = roomEntry(room);
+        if (!entry) return;
         session = room;
+        // Stepping down to a host whose room plays something else starts over there.
+        room.onCourseChange(() => {
+          const next = roomEntry(room);
+          if (next) beginClimb(next);
+        });
         // Touch controls may have come on while we were still connecting.
         room.setDevice(deviceNow());
         room.setAway(document.hidden);
-        beginClimb();
+        beginClimb(entry);
         updateUrlHash(code);
         overlay.show('playing');
         overlay.side.setRoom(code);
@@ -313,6 +359,10 @@ async function boot(): Promise<void> {
     hud,
     {
       onSolo: () => startSolo(),
+      onCourseChange: (id) => {
+        settings.course = id;
+        saveSettings(settings);
+      },
       onHost: (name) => {
         // Reuse the last room: a host who reloads would otherwise come back
         // under a new code, silently killing every link they had already sent.
@@ -369,7 +419,11 @@ async function boot(): Promise<void> {
   };
   showSoundState();
   overlay.syncPreferences(settings);
-  overlay.side.setBestAltitude(bestEverLevel);
+  showBestAltitude(bestEverLevel);
+  overlay.cards.setCourses(
+    courses.map(({ game: { course } }) => ({ id: course.id, title: course.title })),
+    selectedCourse().game.course.id,
+  );
 
   /** Saves whatever has been recorded, and stops recording. */
   function finishRecording(): void {
@@ -498,8 +552,8 @@ async function boot(): Promise<void> {
         tickCount++;
 
         if (soloRun?.advance(world.levelIndex())) {
-          overlay.side.setBestAltitude(Math.max(bestEverLevel, soloRun.level));
-          if (soloRun.level === SUMMIT_LEVEL) finishSoloRun();
+          showBestAltitude(Math.max(bestEverLevel, soloRun.level));
+          if (soloRun.level === world.course.summitLevel) finishSoloRun();
         }
       } else {
         world.update(NO_INPUT);
@@ -523,11 +577,21 @@ async function boot(): Promise<void> {
         // there is no player, and it keeps the last colour.
         const player = world.objects.find((o) => o.isPlayer) as Player | undefined;
         if (player) touch.setHairColour(cssColour(hairColour(player.djump, world.frames)));
-        heightBar.set(world.levelIndex(), bestEverLevel, session ? climbers(session) : []);
+        heightBar.set(
+          world.course,
+          world.levelIndex(),
+          bestEverLevel,
+          session ? climbers(session) : [],
+        );
       } else if (landingWide && attract) {
         // No best-ever line: the landing page is an invitation, not a record of
         // climbs already made, and the dashes read as part of the mountain.
-        heightBar.set(attract.world.levelIndex(), 0, attractClimbers(attract));
+        heightBar.set(
+          attract.world.course,
+          attract.world.levelIndex(),
+          0,
+          attractClimbers(attract),
+        );
       }
       overlay.controls.setHeldButtons(overlay.inGame ? input.btnBits() : 0);
 

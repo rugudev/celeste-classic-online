@@ -5,8 +5,6 @@
  * The shape follows the level model of Evercore, the community's base for
  * Celeste Classic mods (a level table with position, size and title, map
  * strings, music switches), so that mods stay possible to add later.
- *
- * Our own code (MIT).
  */
 
 /** The current course format. Bump it, and convert old files, when the shape changes. */
@@ -44,8 +42,11 @@ export interface Course {
    * after the summit are not part of it (the cart's title screen is one).
    */
   readonly levels: readonly Level[];
-  /** The level shown behind the title screen. */
-  readonly titleLevel: number;
+  /**
+   * The level shown behind the cart's title screen, after the summit. Our own
+   * courses have none: they start from the app's menus, not a title screen.
+   */
+  readonly titleLevel?: number;
   /** Where the clock stops and the exit at the top no longer leads anywhere. */
   readonly summitLevel: number;
 }
