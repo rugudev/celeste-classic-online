@@ -16,9 +16,17 @@ can still pick it up yourself.
 
 ## Faithful to the original
 
-Differential tests run the port next to the original cartridge, on PICO-8's
-fixed-point maths, and check that both are in the same state after every
-frame. Five full-game TAS runs from the community play through on both. See
+The port follows PICO-8's own rules, not just the cartridge's code: 16.16
+fixed-point numbers, PICO-8's sine table and its random generator.
+Differential tests run it next to the original cartridge on
+[ZEPTO-8](https://github.com/samhocevar/zepto8)'s implementation of PICO-8,
+and check that both are in the same state after every frame.
+
+Five full-game TAS runs from the
+[community's TAS database](https://github.com/CelesteClassic/tasdatabase)
+(any%, 100%, minimum dashes, no diagonals, minimum jumps) play through on
+both, frame for frame. So a TAS made for PICO-8 plays the same here, and a
+route found in this port should play the same on PICO-8. See
 [tests/diff/README.md](tests/diff/README.md).
 
 ## Run locally
