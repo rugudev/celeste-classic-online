@@ -20,6 +20,8 @@ npm run diff -- --room 4 --route          # the room's recorded route
 npm run diff -- --boot --input '[[0,120],[16,4]]'        # your own input
 npm run diff -- --dump-lua                # write out the translated cart
 npm run fetch-tas                         # download the any% TAS into reference/tas/
+npm run build-oracle                      # build the fixed-point oracle (see below)
+DIFF_ORACLE=z8 npx vitest run tests/differential.test.ts  # use it
 ```
 
 Inputs are written as runs of `[buttons, frames]`, the same format the
@@ -255,11 +257,36 @@ The first run found two porting bugs, both fixed in `4073173`:
 The community's any% TAS confirms the first fix independently: on the code
 before it, the TAS dies in the first room.
 
+## The fixed-point oracle: `z8/`
+
+PICO-8 uses 16.16 fixed-point numbers, and the default oracle uses floating
+point like the port. Some TAS runs depend on the fixed-point rounding: the
+100% and minimum-dashes runs clear every room on fixed point and die on
+floats (#27). A second oracle runs the cart the way PICO-8 does:
+
+- **z8lua**, the Lua fork inside the [zepto8](https://github.com/samhocevar/zepto8)
+  PICO-8 emulator, runs the cart exactly as written: PICO-8 syntax, 16.16
+  numbers and PICO-8's maths library, so no translation and no maths shim.
+- **zepto8's `bios.p8`** supplies the PICO-8 functions it writes in Lua
+  (`all`, `foreach`, `add`, `del`, `count`, `rnd`), taken as written.
+- **`z8/host.cpp`** is a small program that runs z8lua and adds PICO-8's
+  random generator (`__rnd`, `srand`), after zepto8's C++.
+- **`z8/harness.lua`** handles input, the map, sound and the camera, and writes
+  the state after every tick, with numbers as their exact 16.16 values.
+- **`z8/oracle.ts`** plays a whole case in one `z8host` process; the runner
+  then compares the port with it tick by tick.
+
+`npm run build-oracle` builds it into the gitignored `reference/zepto8/` from
+pinned commits (it needs git and a C++ compiler). Choose it with
+`DIFF_ORACLE=z8`. For now it is opt-in: the port still uses floats and its own
+random generator, so every case differs from the first tick. Once the port
+uses fixed point, it will replace the floating-point oracle.
+
 ## What it doesn't check
 
-- **Fixed-point maths:** PICO-8 uses 16.16 fixed-point numbers. Both sides here
-  use ordinary floating point, on purpose, so the tests show that the port's
-  logic matches the cart, not that its rounding matches real PICO-8.
+- **Fixed-point maths, by default:** the default oracle uses floating point
+  like the port, so it shows that the port's logic matches the cart, not that
+  its rounding matches real PICO-8. The z8lua oracle above checks that.
 - **Pixels:** only game state and sound are compared. For visual problems,
   use `npm run capture`.
 - **The shim itself:** the shim is our own reading of PICO-8's behaviour. An

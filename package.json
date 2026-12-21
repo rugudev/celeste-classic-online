@@ -17,7 +17,8 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "diff": "node tools/diff-cart.ts",
-    "fetch-tas": "node tools/fetch-tas.ts"
+    "fetch-tas": "node tools/fetch-tas.ts",
+    "build-oracle": "node tools/build-oracle.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

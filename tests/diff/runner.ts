@@ -10,6 +10,7 @@ import type { AudioSink, MapData } from '../../src/game/types.ts';
 import { World } from '../../src/game/world.ts';
 import { BitsInput, maxDjumpFor, ROOM_SEED, type RouteBook } from '../../src/ui/routes.ts';
 import { CartOracle } from './oracle.ts';
+import { runZ8 } from './z8/oracle.ts';
 import {
   compareStates,
   parseCartDump,
@@ -84,70 +85,118 @@ function sameAudio(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((s, i) => s === b[i]);
 }
 
-export async function runDiff(map: MapData, c: DiffCase): Promise<DiffResult> {
-  const audio = new RecordingAudio();
-  const world = new World(map, { ...CART_TYPES, seed: c.seed, audio });
+/** Which cart runs as the reference: `z8` (z8lua, fixed point) or `wasmoon` (Lua 5.4, floats). */
+export type OracleKind = 'z8' | 'wasmoon';
+
+export function defaultOracle(): OracleKind {
+  return process.env.DIFF_ORACLE === 'z8' ? 'z8' : 'wasmoon';
+}
+
+/** The cart's state after setup (index 0) and after every tick. */
+interface CartTick {
+  readonly dump: string;
+  readonly audio: readonly string[];
+}
+
+/** Runs the whole case on the cart first; the port is then stepped and compared. */
+async function cartTicks(map: MapData, c: DiffCase, oracle: OracleKind): Promise<CartTick[]> {
+  const level = c.setup.kind === 'room' ? c.setup.level : undefined;
+  if (oracle === 'z8') {
+    const fields = new Map(
+      [...(c.fields ?? [])].map(([t, fs]) => [
+        t,
+        fs.map((f) => [f.object, f.field, f.value] as const),
+      ]),
+    );
+    return runZ8(map, {
+      ...(level === undefined ? {} : { level, maxDjump: maxDjumpFor(level) }),
+      seed: c.seed,
+      inputs: c.inputs,
+      fields,
+    });
+  }
+
   const cart = await CartOracle.create(map, c.seed);
   try {
     cart.run('_init()');
-    if (c.setup.kind === 'room') {
-      const { level } = c.setup;
-      const djump = maxDjumpFor(level);
-      world.maxDjump = djump;
-      world.loadRoom(level % 8, Math.floor(level / 8));
+    if (level !== undefined) {
       // The port starts seconds and minutes at 0; the cart only sets them in
       // begin_game, and draw_time would fault on nil.
       cart.run(
-        `seconds=0 minutes=0 max_djump=${djump} load_room(${level % 8},${Math.floor(level / 8)})`,
+        `seconds=0 minutes=0 max_djump=${maxDjumpFor(level)} load_room(${level % 8},${Math.floor(level / 8)})`,
       );
     }
-
-    const input = new BitsInput();
     const setFields = (tick: number): void => {
-      for (const f of c.fields?.get(tick) ?? []) {
-        const obj = world.objects[f.object - 1] as unknown as Record<string, unknown> | undefined;
-        const name = f.field.replace(/_([a-z])/g, (_m, ch: string) => ch.toUpperCase());
-        if (!obj || typeof obj[name] !== 'number') {
-          throw new Error(`tick ${tick}: objects[${f.object}] has no number field ${f.field}`);
-        }
-        obj[name] = f.value;
+      for (const f of c.fields?.get(tick) ?? [])
         cart.run(`objects[${f.object}].${f.field}=${f.value}`);
-      }
     };
-    const check = (tick: number): Divergence | null => {
-      setFields(tick);
-      const cartAudio = cart.takeAudio();
-      const portAudio = audio.take();
-      const cs = parseCartDump(cart.dump());
-      const ps = portState(world);
-      const diffs = compareStates(cs, ps);
-      if (diffs.length === 0 && sameAudio(cartAudio, portAudio)) return null;
-      const from = Math.max(0, tick - 30);
-      return {
-        tick,
-        diffs,
-        cartAudio,
-        portAudio,
-        cart: cs,
-        port: ps,
-        recentInputs: Array.from(c.inputs).slice(from, tick),
-      };
-    };
-
-    let divergence = check(0);
-    let tick = 0;
-    while (!divergence && tick < c.inputs.length) {
-      const bits = c.inputs[tick];
-      input.bits = bits;
-      world.update(input);
-      cart.tick(bits);
-      tick++;
-      divergence = check(tick);
+    setFields(0);
+    const out: CartTick[] = [{ dump: cart.dump(), audio: cart.takeAudio() }];
+    for (let t = 0; t < c.inputs.length; t++) {
+      cart.tick(c.inputs[t]);
+      setFields(t + 1);
+      out.push({ dump: cart.dump(), audio: cart.takeAudio() });
     }
-    return { ticks: tick, divergence, world };
+    return out;
   } finally {
     cart.close();
   }
+}
+
+export async function runDiff(
+  map: MapData,
+  c: DiffCase,
+  oracle: OracleKind = defaultOracle(),
+): Promise<DiffResult> {
+  const audio = new RecordingAudio();
+  const world = new World(map, { ...CART_TYPES, seed: c.seed, audio });
+  if (c.setup.kind === 'room') {
+    const { level } = c.setup;
+    world.maxDjump = maxDjumpFor(level);
+    world.loadRoom(level % 8, Math.floor(level / 8));
+  }
+  const cart = await cartTicks(map, c, oracle);
+
+  const input = new BitsInput();
+  const setFields = (tick: number): void => {
+    for (const f of c.fields?.get(tick) ?? []) {
+      const obj = world.objects[f.object - 1] as unknown as Record<string, unknown> | undefined;
+      const name = f.field.replace(/_([a-z])/g, (_m, ch: string) => ch.toUpperCase());
+      if (!obj || typeof obj[name] !== 'number') {
+        throw new Error(`tick ${tick}: objects[${f.object}] has no number field ${f.field}`);
+      }
+      obj[name] = f.value;
+    }
+  };
+  const check = (tick: number): Divergence | null => {
+    setFields(tick);
+    const cartAudio = cart[tick].audio;
+    const portAudio = audio.take();
+    const cs = parseCartDump(cart[tick].dump);
+    const ps = portState(world);
+    const diffs = compareStates(cs, ps);
+    if (diffs.length === 0 && sameAudio(cartAudio, portAudio)) return null;
+    const from = Math.max(0, tick - 30);
+    return {
+      tick,
+      diffs,
+      cartAudio,
+      portAudio,
+      cart: cs,
+      port: ps,
+      recentInputs: Array.from(c.inputs).slice(from, tick),
+    };
+  };
+
+  let divergence = check(0);
+  let tick = 0;
+  while (!divergence && tick < c.inputs.length) {
+    input.bits = c.inputs[tick];
+    world.update(input);
+    tick++;
+    divergence = check(tick);
+  }
+  return { ticks: tick, divergence, world };
 }
 
 function show(v: Value | undefined): string {

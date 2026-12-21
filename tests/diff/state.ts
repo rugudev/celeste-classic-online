@@ -46,7 +46,17 @@ export type Value = number | boolean | string | null | Ref;
 
 export type State = Map<string, Value>;
 
-/** Parses `__dump` output from pico8-shim.lua. */
+/**
+ * A 16.16 number as PICO-8's `tostr(v, true)` writes it, `0xfffe.8000`, as
+ * the exact double it stands for: -1.5.
+ */
+export function fromFixedHex(hex: string): number {
+  const m = /^0x([0-9a-f]{4})\.([0-9a-f]{4})$/i.exec(hex);
+  if (!m) throw new Error(`not a 16.16 hex number: ${hex}`);
+  return (parseInt(m[1] + m[2], 16) | 0) / 0x10000;
+}
+
+/** Parses a state dump from either oracle: pico8-shim.lua or z8/harness.lua. */
 export function parseCartDump(dump: string): State {
   const state: State = new Map();
   for (const line of dump.split('\n')) {
@@ -54,6 +64,7 @@ export function parseCartDump(dump: string): State {
     const [path, kind, raw = ''] = line.split('\t');
     let v: Value;
     if (kind === 'n') v = Number(raw);
+    else if (kind === 'x') v = fromFixedHex(raw);
     else if (kind === 'b') v = raw === '1';
     else if (kind === 's') v = raw;
     else if (kind === 'z') v = null;
