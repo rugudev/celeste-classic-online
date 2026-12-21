@@ -146,10 +146,16 @@ Moved to later phases, because each belongs with the work that needs it:
 - The three-room test course (`tests/fixtures/courses/three-rooms.json`) is
   offered in dev builds only.
 
-### Phase 3: Tutorial
-- The first real course of our own, written by hand as JSON.
-- Uses message `props` for per-room text, and drives any fixes to the format
-  before the editor depends on it.
+### Phase 3: Tutorial — done
+- Ported from the `tutorial` branch: its ten lessons became
+  `public/courses/tutorial.json`, plus an eleventh room, the summit, whose flag
+  shows the time and deaths. The ASCII drawings and their edge-tile picking
+  were a one-off conversion; picking edges comes back with the editor.
+- Format additions it needed: a level `hint` (text on screen while the level
+  is open, over the terrain and under the objects) and a course `levelLabel`
+  (the "lesson 3 of 10" banner).
+- `npm run check-course` plays any course's rooms to check them, and saves the
+  routes `tests/game-tutorial.test.ts` replays.
 
 ### Phase 4: Editor
 - **Editing:**

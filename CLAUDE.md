@@ -31,6 +31,7 @@ Celeste Classic Online is a browser port with solo play and peer-to-peer multipl
 - `npm run routes`: search for routes into `public/assets/routes-searched.json` (slow; frame-perfect, used only for unrecorded rooms, or with `?race=searched`)
 - `npm run diff -- --room <level> --seed <n>`: run the port against the original cart (`tests/differential.test.ts`), report the first tick where they differ and shrink the failing input. Add `--route` for the room's recorded route, or `--input '<runs>'` for your own. Deliberate differences go in `tests/diff/known-divergences.ts`, each with a reason.
 - `npm run build-oracle`: build the differential tests' oracle, the cart on zepto8's z8lua, into `reference/zepto8/`. Needs git and a C++ compiler.
+- `npm run check-course -- public/courses/<id>.json [level...]`: play a course's rooms to check each can be finished, with clumsy inputs, and needs a dash only if `tests/courses/<id>-routes.json` lists it in `needsDash`. Saves the routes its test replays; rerun after changing a room.
 - `npm run fetch-tas`: download the community's full-game TAS runs into `reference/tas/`, which the differential tests then replay.
 - `npm run capture` checks the title race for visual glitches. Add `-- --gifs` to save examples in `capture/`.
 
@@ -40,5 +41,5 @@ Celeste Classic Online is a browser port with solo play and peer-to-peer multipl
 - It is separate from `PROTOCOL_VERSION`, which changes only when builds can no longer play together.
 
 ## Licensing
-- Our own code (engine, net, race, ghosts, ui, tools): MIT.
+- Our own code (engine, net, race, ghosts, ui, tools) and our courses' room designs (`public/courses/`): MIT.
 - `src/game/` and `public/assets/`: CC BY-NC-SA 4.0 (derived from Celeste Classic by Maddy Thorson & Noel Berry). Keep the credit in the README.

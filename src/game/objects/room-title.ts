@@ -5,6 +5,7 @@
 
 import type { Gfx } from '../../engine/gfx.ts';
 import { GameObject } from '../object.ts';
+import { printCentred } from '../text.ts';
 
 // port of: room_title
 export class RoomTitle extends GameObject {
@@ -29,8 +30,16 @@ export class RoomTitle extends GameObject {
     // The cart places each of its three kinds of title by hand: "old site"
     // at 48, "summit" at 52, and the altitude at 52, or 54 below 1000 m.
     // All of them are the title centred on the screen's middle, 4px a letter.
-    const title = w.levelTitle();
-    g.print(title, 64 - title.length * 2, 62, 7);
+    const label = w.levelLabel();
+    if (label === null) {
+      const title = w.levelTitle();
+      g.print(title, 64 - title.length * 2, 62, 7);
+    } else {
+      // Not from the cart: a numbered level's banner, two lines on a taller band.
+      g.rectfill(16, 54, 112, 74, 0);
+      printCentred(g, label, 58, 6);
+      printCentred(g, w.levelTitle(), 66, 7);
+    }
     w.drawTime(g, 4, 4);
   }
 }

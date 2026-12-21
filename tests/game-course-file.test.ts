@@ -65,7 +65,30 @@ describe('course files', () => {
       'a prop off the level',
       (c) => ({ ...c, levels: [{ ...c.levels[0], props: [{ x: 16, y: 0, text: 'x' }] }] }),
     ],
+    [
+      'a hint off the bottom of the screen',
+      (c) => ({ ...c, levels: [{ ...c.levels[0], hint: { lines: ['a', 'b'], y: 120 } }] }),
+    ],
+    [
+      'a hint line too wide for the screen',
+      (c) => ({ ...c, levels: [{ ...c.levels[0], hint: { lines: ['x'.repeat(31)], y: 0 } }] }),
+    ],
+    ['a hint without lines', (c) => ({ ...c, levels: [{ ...c.levels[0], hint: { y: 0 } }] })],
+    ['a level label that is not text', (c) => ({ ...c, levelLabel: 3 })],
   ])('refuse %s, with a reason', (_what, make) => {
     expect(() => parseCourse(make(fixture()))).toThrow(CourseError);
+  });
+
+  it('keep hints and level labels, and fingerprint them', () => {
+    const json: CourseJson = {
+      ...fixture(),
+      levelLabel: 'room',
+    };
+    json.levels[0] = { ...json.levels[0], hint: { lines: ['go up'], y: 12 } };
+    const course = parseCourse(json);
+    expect(course.levelLabel).toBe('room');
+    expect(course.levels[0].hint).toEqual({ lines: ['go up'], y: 12 });
+    expect(serializeCourse(course)).toEqual(json);
+    expect(courseHash(course)).not.toBe(courseHash(parseCourse(fixture())));
   });
 });

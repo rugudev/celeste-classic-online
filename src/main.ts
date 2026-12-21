@@ -20,7 +20,6 @@ import { classicGame } from './game/classic-course.ts';
 import {
   courseEntry,
   loadBundledCourses,
-  loadDevCourses,
   resolveRoomCourse,
   roomCourse,
   type CourseEntry,
@@ -152,12 +151,9 @@ async function boot(): Promise<void> {
     height: assets.mapHeight,
   });
   const classicEntry = courseEntry(classic.course, classic.flags);
-  const [bundled, devCourses] = await Promise.all([
-    loadBundledCourses(`${import.meta.env.BASE_URL}courses/`, assets.flags),
-    loadDevCourses(assets.flags),
-  ]);
+  const bundled = await loadBundledCourses(`${import.meta.env.BASE_URL}courses/`, assets.flags);
   /** Every course this build can play, classic first. */
-  const courses: readonly CourseEntry[] = [classicEntry, ...bundled, ...devCourses];
+  const courses: readonly CourseEntry[] = [classicEntry, ...bundled];
   /** The course picked for solo play and hosting. */
   const selectedCourse = (): CourseEntry =>
     courses.find((c) => c.game.course.id === settings.course) ?? classicEntry;

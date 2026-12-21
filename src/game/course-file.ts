@@ -10,7 +10,13 @@
  * encoding Evercore uses for its `mapdata` strings.
  */
 
-import { COURSE_FORMAT, type Course, type Level, type LevelProp } from './course.ts';
+import {
+  COURSE_FORMAT,
+  type Course,
+  type Level,
+  type LevelHint,
+  type LevelProp,
+} from './course.ts';
 
 /** Room size the game supports so far. Larger rooms come with the camera. */
 export const LEVEL_TILES = 16;
@@ -18,6 +24,12 @@ export const MAX_LEVELS = 256;
 export const MAX_COURSE_TITLE = 40;
 export const MAX_LEVEL_TITLE = 24;
 export const MAX_PROP_TEXT = 200;
+export const MAX_LEVEL_LABEL = 12;
+/** Hint lines that fit across the screen, at 4px a character with a margin. */
+export const MAX_HINT_LINES = 4;
+export const MAX_HINT_LINE = 30;
+/** A line of the PICO-8 font, with its black band. */
+const HINT_LINE_HEIGHT = 8;
 /** PICO-8 has 64 music patterns; -1 stops the music. */
 const MUSIC_RANGE = [-1, 63] as const;
 
@@ -31,6 +43,7 @@ export interface LevelJson {
   title?: string;
   music?: number;
   props?: LevelProp[];
+  hint?: LevelHint;
 }
 
 export interface CourseJson {
@@ -40,6 +53,7 @@ export interface CourseJson {
   levels: LevelJson[];
   titleLevel?: number;
   summitLevel: number;
+  levelLabel?: string;
 }
 
 /** Why a course file could not be read. */
@@ -74,9 +88,13 @@ export function serializeCourse(course: Course): CourseJson {
               ...(p.text === undefined ? {} : { text: p.text }),
             })),
           }),
+      ...(level.hint === undefined
+        ? {}
+        : { hint: { lines: [...level.hint.lines], y: level.hint.y } }),
     })),
     ...(course.titleLevel === undefined ? {} : { titleLevel: course.titleLevel }),
     summitLevel: course.summitLevel,
+    ...(course.levelLabel === undefined ? {} : { levelLabel: course.levelLabel }),
   };
 }
 
@@ -143,6 +161,19 @@ function parseProps(v: unknown, width: number, height: number, what: string): Le
   });
 }
 
+function parseHint(v: unknown, what: string): LevelHint {
+  const at = `${what}'s hint`;
+  if (!isObject(v) || !Array.isArray(v.lines)) throw new CourseError(`${at} should have lines`);
+  if (v.lines.length === 0 || v.lines.length > MAX_HINT_LINES) {
+    throw new CourseError(`${at} should have 1 to ${MAX_HINT_LINES} lines`);
+  }
+  const lines = v.lines.map((line, i) => cleanText(line, MAX_HINT_LINE, `${at}, line ${i + 1},`));
+  if (!isInt(v.y, 0, 128 - lines.length * HINT_LINE_HEIGHT)) {
+    throw new CourseError(`${at} should fit on the screen`);
+  }
+  return { lines, y: v.y };
+}
+
 function parseLevel(v: unknown, index: number): Level {
   const what = `level ${index + 1}`;
   if (!isObject(v)) throw new CourseError(`${what} should be an object`);
@@ -162,6 +193,7 @@ function parseLevel(v: unknown, index: number): Level {
       : { title: cleanText(v.title, MAX_LEVEL_TITLE, `${what}'s title`) }),
     ...(v.music === undefined ? {} : { music: v.music }),
     ...(v.props === undefined ? {} : { props: parseProps(v.props, width, height, what) }),
+    ...(v.hint === undefined ? {} : { hint: parseHint(v.hint, what) }),
   };
 }
 
@@ -202,5 +234,8 @@ export function parseCourse(json: unknown): Course {
     levels,
     ...(json.titleLevel === undefined ? {} : { titleLevel: json.titleLevel }),
     summitLevel: json.summitLevel,
+    ...(json.levelLabel === undefined
+      ? {}
+      : { levelLabel: cleanText(json.levelLabel, MAX_LEVEL_LABEL, 'the level label') }),
   };
 }

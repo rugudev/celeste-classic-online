@@ -19,7 +19,7 @@ export interface CourseEntry {
   readonly hash: string;
   /**
    * Whether every build of this version has it, so a room only needs to name
-   * it. Courses that are not (the dev test course, made in the editor) are
+   * it. Courses that are not (made in the editor, say) are
    * sent to whoever joins.
    */
   readonly shared: boolean;
@@ -102,11 +102,4 @@ export async function loadBundledCourses(base: string, flags: Uint8Array): Promi
     }),
   );
   return loaded.filter((entry): entry is CourseEntry => entry !== null);
-}
-
-/** Development only: the test course from the test fixtures. Never in a build. */
-export async function loadDevCourses(flags: Uint8Array): Promise<CourseEntry[]> {
-  if (!import.meta.env.DEV) return [];
-  const { default: json } = await import('../tests/fixtures/courses/three-rooms.json');
-  return [courseEntry(parseCourse(json), flags, false)];
 }

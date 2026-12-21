@@ -26,6 +26,7 @@ import {
   TILE_SPIKE_RIGHT_WALL,
 } from './constants.ts';
 import { levelTile, type Course, type Level, type LevelProp } from './course.ts';
+import { drawHint } from './text.ts';
 import type { GameObject, ObjectCtor } from './object.ts';
 import {
   NO_INPUT,
@@ -230,6 +231,17 @@ export class World {
    */
   levelTitle(): string {
     return this.currentLevel.title ?? `${(1 + this.levelIndex()) * 100} m`;
+  }
+
+  /**
+   * Not from the cart: the line over the title in a course that numbers its
+   * levels, as "lesson 3 of 10". Null in the cart's course, and at the summit.
+   */
+  levelLabel(): string | null {
+    const { levelLabel, summitLevel } = this.course;
+    const i = this.levelIndex();
+    if (levelLabel === undefined || i >= summitLevel) return null;
+    return `${levelLabel} ${i + 1} of ${summitLevel}`;
   }
 
   // port of: title_screen
@@ -798,6 +810,9 @@ export class World {
 
     const off = this.isTitle() ? -4 : 0;
     g.mapFrom(level, 0, 0, off, 0, width, height, LAYER_MAIN);
+
+    // Not from the cart, which has no hints: our courses' text for the level.
+    if (level.hint) drawHint(g, level.hint);
 
     underObjects?.(g);
 

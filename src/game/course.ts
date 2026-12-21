@@ -19,6 +19,17 @@ export interface LevelProp {
   readonly text?: string;
 }
 
+/**
+ * Text that stays on screen for as long as the level is open, centred, one
+ * line under another. Drawn over the terrain and under every object, so it
+ * never hides the climber or what the level is about.
+ */
+export interface LevelHint {
+  readonly lines: readonly string[];
+  /** Where the first line sits, in screen pixels from the top. */
+  readonly y: number;
+}
+
 /** One room. */
 export interface Level {
   /** Tile numbers, row-major, `width` x `height`. */
@@ -31,6 +42,7 @@ export interface Level {
   /** A song to start on arriving here from the level before, as `music(n, 500, 7)`. */
   readonly music?: number;
   readonly props?: readonly LevelProp[];
+  readonly hint?: LevelHint;
 }
 
 export interface Course {
@@ -49,6 +61,11 @@ export interface Course {
   readonly titleLevel?: number;
   /** Where the clock stops and the exit at the top no longer leads anywhere. */
   readonly summitLevel: number;
+  /**
+   * What to call a level in its banner, as in "lesson 3 of 10" over its
+   * title. Without one, a level's banner is its title or altitude alone.
+   */
+  readonly levelLabel?: string;
 }
 
 /** A tile in `level`, or 0 outside it, as `mget` gives outside the map. */

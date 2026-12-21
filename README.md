@@ -8,6 +8,14 @@ Other players appear as ghosts and can't affect your climb.
 
 Watch the full showcase [on YouTube](https://www.youtube.com/watch?v=DhQXXZ76mkA).
 
+## Courses
+
+Besides the original mountain, the title card offers a **tutorial**: ten
+rooms that teach one skill at a time (jumping, spikes, wall jumps, the dash
+sideways, up and diagonally, springs, balloons and crumbling blocks), then
+one that puts them together. Courses are JSON files in `public/courses/`,
+played by the same engine as the mountain.
+
 ## How multiplayer works
 
 Trystero connects players over WebRTC. Each browser runs its own game and
@@ -47,7 +55,8 @@ Run `npm test`, `npm run typecheck` and `npm run lint` to check changes.
 
 This unofficial, non-commercial project is independent of the original creators.
 
-- The project's own engine, networking, UI and tools use the MIT licence.
+- The project's own engine, networking, UI and tools use the MIT licence,
+  as do its own courses' room designs (`public/courses/`).
 - The project labels the ported code and assets CC BY-NC-SA 4.0. The
   [original cartridge](https://www.lexaloffle.com/bbs/?tid=2145) lists no licence.
 - The sound synthesizer, PICO-8's fixed-point maths and random generator, and
