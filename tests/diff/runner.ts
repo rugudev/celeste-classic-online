@@ -26,11 +26,25 @@ export type Setup =
   /** A fresh world dropped straight into `level`, like `roomWorld` in src/ui/routes.ts. */
   | { readonly kind: 'room'; readonly level: number };
 
+/** One field of one object, set on both sides at once. */
+export interface ObjectField {
+  /** 1-based place in `objects`, as in the cart. */
+  readonly object: number;
+  /** The cart's name for it; the port's is its camelCase form. */
+  readonly field: string;
+  readonly value: number;
+}
+
 export interface DiffCase {
   readonly setup: Setup;
   /** One button mask per tick; bit n is the cart's button n. */
   readonly inputs: ArrayLike<number>;
   readonly seed: number;
+  /**
+   * Fields to set on both sides after a given number of ticks (0 is right
+   * after setup), before comparing. This is how a TAS's balloon seeds go in.
+   */
+  readonly fields?: ReadonlyMap<number, readonly ObjectField[]>;
 }
 
 export interface Divergence {
@@ -89,7 +103,19 @@ export async function runDiff(map: MapData, c: DiffCase): Promise<DiffResult> {
     }
 
     const input = new BitsInput();
+    const setFields = (tick: number): void => {
+      for (const f of c.fields?.get(tick) ?? []) {
+        const obj = world.objects[f.object - 1] as unknown as Record<string, unknown> | undefined;
+        const name = f.field.replace(/_([a-z])/g, (_m, ch: string) => ch.toUpperCase());
+        if (!obj || typeof obj[name] !== 'number') {
+          throw new Error(`tick ${tick}: objects[${f.object}] has no number field ${f.field}`);
+        }
+        obj[name] = f.value;
+        cart.run(`objects[${f.object}].${f.field}=${f.value}`);
+      }
+    };
     const check = (tick: number): Divergence | null => {
+      setFields(tick);
       const cartAudio = cart.takeAudio();
       const portAudio = audio.take();
       const cs = parseCartDump(cart.dump());

@@ -19,6 +19,7 @@ npm run diff -- --room 4 --seed 7         # one random-input case; shrinks a fai
 npm run diff -- --room 4 --route          # the room's recorded route
 npm run diff -- --boot --input '[[0,120],[16,4]]'        # your own input
 npm run diff -- --dump-lua                # write out the translated cart
+npm run fetch-tas                         # download the any% TAS into reference/tas/
 ```
 
 Inputs are written as runs of `[buttons, frames]`, the same format the
@@ -174,10 +175,48 @@ title screen to the summit.
 - **Recorded routes:** every level's recorded route.
 - **Whole run:** from the title screen to the summit, through `next_room`.
   This covers timers, fruit and the flag.
+- **The any% TAS:** the community's tool-assisted run, from 100m to the
+  summit. See "TAS runs" below. Skips until `npm run fetch-tas` has been run.
 - **Random input:** 600 ticks in every room. `DIFF_FUZZ=n` runs n seeds per
   room instead of one.
 
-### 8. Investigating a failure: `tools/diff-cart.ts`
+### 8. TAS runs: `tas.ts`
+
+The [Celeste Classic TAS database](https://github.com/CelesteClassic/tasdatabase)
+keeps the community's tool-assisted runs, one input file per room. A TAS is
+frame-perfect and leans on every quirk of the cart, which makes it the
+hardest test there is. Each room has to clear in exactly the frame count the
+database lists, and the cart and the port must match on every tick.
+
+The files are made with
+[UniversalClassicTas](https://github.com/CelesteClassic/UniversalClassicTas)
+(Zlib), and `tas.ts` plays them back by its rules:
+
+- A file is `[seed,seed,...]` followed by one button mask per frame.
+- Input starts when the room's `player_spawn` has finished its descent
+  (`state` 2, `delay` 0).
+- Seeds replace randomness the cart would otherwise roll, one per balloon
+  or chest, in `objects` order. A balloon's seed is its starting `offset`.
+  A chest's seed only decides where its berry pops out, which any% never
+  collects, so it is skipped.
+- The rooms are played as one run, as the tool's full-game replay does: the
+  run starts with `load_room(0,0)`, and each room's seeds are set right
+  after the tick that enters it. This matters. Objects in a room entered
+  from the previous one get one update in that same frame, and the 1100m TAS
+  only clears with that update.
+
+Only any% is tested. The 100% TAS clears 100m to 600m, then dies at 700m. Its
+700m file was updated in 2026, probably with the newer tool
+[Celia](https://github.com/gonengazit/celia), which emulates PICO-8's
+fixed-point maths and lets TAS authors adjust the order in which a new room's
+objects get that first update.
+
+The database has no licence, so its files are not committed.
+`npm run fetch-tas` downloads them into the gitignored `reference/tas/`,
+pinned to one commit of the database (`TAS_COMMIT` in `tas.ts`), so a faster
+TAS submitted later can't change what the tests replay.
+
+### 9. Investigating a failure: `tools/diff-cart.ts`
 
 `npm run diff` replays one case and then cuts the failing input down to the
 shortest one that still fails. It repeatedly drops a run of button presses,
@@ -212,6 +251,9 @@ The first run found two porting bugs, both fixed in `4073173`:
 - **`%` on negative numbers.** JavaScript gives `-2 % 8 == -2`, where PICO-8
   gives 6. So `spikes_at` killed a player past the left or top edge where the
   cart doesn't. It now uses `mod` from `p8math.ts`.
+
+The community's any% TAS confirms the first fix independently: on the code
+before it, the TAS dies in the first room.
 
 ## What it doesn't check
 

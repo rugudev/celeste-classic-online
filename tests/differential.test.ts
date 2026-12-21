@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { K_JUMP, SUMMIT_LEVEL } from '../src/game/constants.ts';
 import { ROOM_SEED } from '../src/ui/routes.ts';
 import { hasCart } from './diff/cart-lua.ts';
+import { hasAnyPercentTas, loadAnyPercentTas, tasRun, TAS_LEVELS } from './diff/tas.ts';
 import {
   formatDivergence,
   fullRunInputs,
@@ -72,6 +73,30 @@ describe.skipIf(!hasCart())('the port against the original cart', () => {
       if (r.divergence) expect.fail(formatDivergence(r.divergence, 'full run'));
       // How far it gets depends on the routes, not on the port: see fullRunInputs.
       expect(r.world.levelIndex()).toBe(reached);
+    },
+    TIMEOUT,
+  );
+
+  // The any% TAS from the community's TAS database: frame-perfect play that
+  // leans on every quirk of the cart. `npm run fetch-tas` downloads it.
+  it.skipIf(!hasAnyPercentTas())(
+    'the any% TAS, from 100m to the summit',
+    async () => {
+      const tas = loadAnyPercentTas();
+      const run = tasRun(map, tas);
+      // Every room must clear in the frame count the database lists for it
+      // (ours counts the frame that leaves the room, so one more).
+      expect(run.cleared).toEqual(tas.frames.map((n) => n + 1));
+      expect(run.reached).toBe(TAS_LEVELS);
+
+      const r = await runDiff(map, {
+        setup: { kind: 'room', level: 0 },
+        inputs: run.inputs,
+        seed: 1,
+        fields: run.fields,
+      });
+      if (r.divergence) expect.fail(formatDivergence(r.divergence, 'any% TAS'));
+      expect(r.world.levelIndex()).toBe(TAS_LEVELS);
     },
     TIMEOUT,
   );
