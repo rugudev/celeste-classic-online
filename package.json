@@ -28,8 +28,7 @@
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.1",
     "vite": "^6.0.5",
-    "vitest": "^2.1.8",
-    "wasmoon": "1.16.0"
+    "vitest": "^2.1.8"
   },
   "dependencies": {
     "trystero": "0.27.0"

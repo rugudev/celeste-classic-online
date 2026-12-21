@@ -22,8 +22,11 @@ import type { PeerId } from './transport.ts';
  *   at random by each player - so `hello` no longer carries one.
  * Version 5: `device`, so the roster can show who is playing on a phone, and
  *   `away`, so a player whose tab is hidden is not mistaken for a stuck one.
+ * Version 6: no new messages, but the simulation now uses PICO-8's 16.16
+ *   fixed-point maths, so an older peer would race on slightly different
+ *   physics and place the moving platforms differently.
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /** The longest name we will accept from a peer, in characters. */
 export const MAX_NAME_LENGTH = 10;

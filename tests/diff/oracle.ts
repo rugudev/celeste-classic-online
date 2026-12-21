@@ -1,106 +1,150 @@
 /**
- * The original cart, running on Lua 5.4 (wasmoon) with the PICO-8 shim, as
- * the reference the port is compared against. Our own code (MIT).
+ * The original cart, running as on PICO-8. Our own code (MIT).
  *
- * The cart's own code is loaded unchanged apart from the syntax rewrite in
- * `cart-lua.ts`. Its state is read straight from its Lua globals with
- * `__dump` (pico8-shim.lua), so the cart needs no instrumentation.
+ * The cart runs on z8lua (github.com/samhocevar/z8lua), the Lua fork inside
+ * the zepto8 PICO-8 emulator: PICO-8 syntax and 16.16 fixed-point maths,
+ * with zepto8's own PICO-8 functions. One run is one z8host process. It
+ * plays the whole input and writes the cart's state after setup and after
+ * every tick; the runner then compares that with the port, tick by tick.
+ * `npm run build-oracle` builds z8host.
  */
 
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LuaFactory, type LuaEngine } from 'wasmoon';
-import { Rng } from '../../src/engine/p8math.ts';
 import type { MapData } from '../../src/game/types.ts';
-import { readCartLua, translateCart } from './cart-lua.ts';
+import { parseSections } from '../../tools/extract-cart.ts';
+import { readCartLua } from './cart.ts';
+
+/** github.com/samhocevar/z8lua, branch zepto8. */
+export const Z8LUA_COMMIT = '4a7089ea55556aef95a82a618d7bf19c1be1b568';
+/** github.com/samhocevar/zepto8, for src/pico8/bios.p8. */
+export const ZEPTO8_COMMIT = 'b2929a4fe31e5765ef66d7794edd11086b9638b4';
+
+/** Where `npm run build-oracle` puts it, relative to the repo root; gitignored, like the cart. */
+export const ZEPTO8_DIR = 'reference/zepto8';
+export const BIOS_PATH = `${ZEPTO8_DIR}/bios.p8`;
+export const HOST_PATH = `${ZEPTO8_DIR}/z8host`;
 
 const here = dirname(fileURLToPath(import.meta.url));
-const SHIM = readFileSync(resolve(here, 'pico8-shim.lua'), 'utf8');
+const root = resolve(here, '../..');
 
-let factory: LuaFactory | null = null;
-let cartSource: string | null = null;
-
-/** The translated cart, read once per process. */
-function cartLua(): string {
-  cartSource ??= translateCart(readCartLua());
-  return cartSource;
+function oracleFile(path: string): string {
+  return resolve(root, path);
 }
 
-export class CartOracle {
-  private readonly lua: LuaEngine;
-  private readonly tickFn: (buttons: number) => void;
-  private readonly dumpFn: () => string;
-  private readonly audioFn: () => string;
+export function hasOracle(): boolean {
+  return existsSync(oracleFile(HOST_PATH)) && existsSync(oracleFile(BIOS_PATH));
+}
 
-  private constructor(lua: LuaEngine) {
-    this.lua = lua;
-    this.tickFn = lua.global.get('__tick') as (buttons: number) => void;
-    this.dumpFn = lua.global.get('__dump') as () => string;
-    this.audioFn = lua.global.get('__take_audio') as () => string;
+let harness: string | null = null;
+
+/** The functions the cart needs from zepto8's bios.p8, taken as written. */
+const BIOS_FUNCTIONS = ['count', 'add', 'del', 'all', 'foreach', 'rnd_one_arg', 'rnd'];
+
+/** Pulls `function name(...) ... end` blocks (both at column 0) out of bios.p8. */
+export function biosFunctions(bios: string, names: readonly string[]): string {
+  const lines = parseSections(bios).get('lua') ?? [];
+  const out: string[] = [];
+  for (const name of names) {
+    const start = lines.findIndex((l) => l.startsWith(`function ${name}(`));
+    if (start < 0) throw new Error(`bios.p8 has no function ${name}`);
+    const end = lines.findIndex((l, i) => i > start && l === 'end');
+    out.push(...lines.slice(start, end + 1));
   }
+  // bios.p8 makes `sub` an alias at its top level; the message room uses it.
+  out.push('sub = string.sub');
+  return out.join('\n');
+}
 
-  /**
-   * Loads the cart: its top level runs (clouds and particles, drawing from
-   * `seed`), but `_init` does not, so the caller decides how the run starts.
-   */
-  static async create(map: MapData, seed: number): Promise<CartOracle> {
-    factory ??= new LuaFactory();
-    const lua = await factory.createEngine();
-    const rng = new Rng(seed);
+let prelude: string | null = null;
+function preludeLua(): string {
+  prelude ??= biosFunctions(readFileSync(oracleFile(BIOS_PATH), 'utf8'), BIOS_FUNCTIONS);
+  return prelude;
+}
 
-    lua.global.set('__rnd', (x: number) => rng.rnd(x));
-    lua.global.set('__srand', (x: number) => rng.srand(x));
-    // Both sides use the host's libm, so sin/cos cannot differ in the last bit.
-    lua.global.set('__host_sin', (r: number) => Math.sin(r));
-    lua.global.set('__host_cos', (r: number) => Math.cos(r));
-    lua.doStringSync(SHIM);
+export interface Z8Case {
+  /** Straight into this level with this many dashes; omitted, the title screen. */
+  readonly level?: number;
+  readonly maxDjump?: number;
+  readonly seed: number;
+  readonly inputs: ArrayLike<number>;
+  /** After so many ticks: [object index, field, value]. */
+  readonly fields?: ReadonlyMap<number, readonly (readonly [number, string, number])[]>;
+}
 
-    // mget/fget read the extracted map, the same data the port uses. The
-    // cart never calls mset, so a Lua copy taken once is enough.
-    lua.global.set('__map_tiles', Array.from(map.tiles));
-    lua.global.set('__map_flags', Array.from(map.flags));
-    lua.doStringSync(`
-      local tiles, flags, w, h = __map_tiles, __map_flags, ${map.width}, ${map.height}
-      function mget(x, y)
-        x, y = math.floor(x), math.floor(y)
-        if x < 0 or y < 0 or x >= w or y >= h then return 0 end
-        return tiles[y * w + x + 1]
-      end
-      function fget(n, f)
-        local bits = flags[n + 1] or 0
-        if f == nil then return bits end
-        return (bits >> f) & 1 == 1
-      end
-    `);
+export interface Z8Tick {
+  /** `path\tkind\tvalue` lines, as parseCartDump reads them. */
+  readonly dump: string;
+  readonly audio: readonly string[];
+}
 
-    lua.doStringSync(cartLua());
-
-    return new CartOracle(lua);
+function luaCase(map: MapData, c: Z8Case): string {
+  const fields: string[] = [];
+  for (const [tick, list] of c.fields ?? []) {
+    const items = list.map(([o, f, v]) => `{${o},"${f}",${v}}`).join(',');
+    fields.push(`[${tick}]={${items}}`);
   }
+  return [
+    `__map_w,__map_h=${map.width},${map.height}`,
+    `__map_tiles={${Array.from(map.tiles).join(',')}}`,
+    `__map_flags={${Array.from(map.flags).join(',')}}`,
+    '__case={',
+    c.level === undefined ? '' : ` level=${c.level},max_djump=${c.maxDjump ?? 1},`,
+    ` inputs={${Array.from(c.inputs).join(',')}},`,
+    ` fields={${fields.join(',')}},`,
+    '}',
+  ].join('\n');
+}
 
-  /** Runs Lua in the cart's environment, e.g. `_init()` or `load_room(3,0)`. */
-  run(code: string): void {
-    this.lua.doStringSync(code);
-  }
+/** Runs one case and returns the cart's state after setup and after every tick. */
+export function runZ8(map: MapData, c: Z8Case): Z8Tick[] {
+  const program = [
+    preludeLua(),
+    // Seeded before the cart's top level, which rolls the clouds and snow.
+    `srand(${c.seed})`,
+    luaCase(map, c),
+    (harness ??= readFileSync(resolve(here, 'harness.lua'), 'utf8')),
+    readCartLua(),
+    '__run()',
+  ].join('\n');
 
-  /** One frame: `_update()` then `_draw()`, with `buttons` held. */
-  tick(buttons: number): void {
-    this.tickFn(buttons);
+  const dir = mkdtempSync(join(tmpdir(), 'celeste-z8-'));
+  try {
+    const file = join(dir, 'run.lua');
+    writeFileSync(file, program);
+    const out = execFileSync(oracleFile(HOST_PATH), [file], {
+      encoding: 'utf8',
+      maxBuffer: 1 << 30,
+    });
+    return splitTicks(out);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
+}
 
-  /** Every value of the cart's state, as `path\tkind\tvalue` lines. */
-  dump(): string {
-    return this.dumpFn();
+function splitTicks(out: string): Z8Tick[] {
+  const ticks: Z8Tick[] = [];
+  let lines: string[] = [];
+  let audio: string[] = [];
+  const flush = (): void => {
+    ticks.push({ dump: lines.join('\n'), audio });
+  };
+  let started = false;
+  for (const line of out.split('\n')) {
+    if (line.startsWith('@tick\t')) {
+      if (started) flush();
+      started = true;
+      lines = [];
+      audio = [];
+    } else if (line.startsWith('@audio\t')) {
+      audio.push(line.slice('@audio\t'.length));
+    } else if (line !== '') {
+      lines.push(line);
+    }
   }
-
-  /** The sfx and music calls since the last call, one per line. */
-  takeAudio(): string[] {
-    const s = this.audioFn();
-    return s === '' ? [] : s.split('\n');
-  }
-
-  close(): void {
-    this.lua.global.close();
-  }
+  if (started) flush();
+  return ticks;
 }

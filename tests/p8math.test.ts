@@ -7,9 +7,13 @@ import {
   mid,
   mod,
   sgn,
+  bits,
+  fromBits,
+  fx,
+  mul,
+  div,
   sin,
   cos,
-  atan2,
   Rng,
   rnd,
   srand,
@@ -24,12 +28,41 @@ describe('flr', () => {
   });
 });
 
+// Expected values are what zepto8's z8lua gives, written as 16.16 bits.
+const hex = (x: number): string => '0x' + (bits(x) >>> 0).toString(16).padStart(8, '0');
+
+describe('16.16 fixed point', () => {
+  it('reads constants towards zero, like the PICO-8 parser', () => {
+    expect(hex(fx(0.6))).toBe('0x00009999');
+    expect(hex(fx(-0.1))).toBe('0xffffe667');
+    expect(fx(0.5)).toBe(0.5);
+    expect(fromBits(bits(fx(0.65)))).toBe(fx(0.65));
+  });
+
+  it('multiplies with the product floored to 16 fraction bits', () => {
+    expect(hex(mul(fx(0.6), fx(0.21)))).toBe('0x00002041');
+    expect(mul(3, -1.5)).toBe(-4.5);
+  });
+
+  it('divides towards zero, saturating instead of reaching infinity', () => {
+    expect(hex(div(1, 3))).toBe('0x00005555');
+    expect(hex(div(-1, 3))).toBe('0xffffaaab');
+    expect(div(-7, 2)).toBe(-3.5);
+    expect(hex(div(5, 0))).toBe('0x7fffffff');
+    expect(hex(div(-5, 0))).toBe('0x80000001');
+  });
+});
+
 describe('mod', () => {
   it("is floored like PICO-8's %, so it never goes negative for a positive divisor", () => {
     expect(mod(-2, 8)).toBe(6);
     expect(mod(-8, 8)).toBe(0);
     expect(mod(-0.5, 8)).toBe(7.5);
     expect(mod(13, 8)).toBe(5);
+  });
+
+  it('gives 0 for a zero divisor', () => {
+    expect(mod(3, 0)).toBe(0);
   });
 });
 
@@ -59,6 +92,11 @@ describe('mid', () => {
 });
 
 describe('sin and cos', () => {
+  it("match PICO-8's table to the bit", () => {
+    expect(hex(sin(0.125))).toBe('0xffff4afb');
+    expect(hex(cos(fx(0.1)))).toBe('0x0000cf22');
+  });
+
   it('take turns, not radians', () => {
     expect(cos(0)).toBeCloseTo(1, 10);
     expect(cos(0.25)).toBeCloseTo(0, 10);
@@ -75,17 +113,8 @@ describe('sin and cos', () => {
 
   it('keeps the unit circle identity', () => {
     for (const a of [0, 0.1, 0.3, 0.6, 0.95]) {
-      expect(sin(a) ** 2 + cos(a) ** 2).toBeCloseTo(1, 10);
+      expect(sin(a) ** 2 + cos(a) ** 2).toBeCloseTo(1, 3);
     }
-  });
-});
-
-describe('atan2', () => {
-  it('returns turns in [0, 1) with a downward y axis', () => {
-    expect(atan2(1, 0)).toBeCloseTo(0, 10);
-    expect(atan2(0, -1)).toBeCloseTo(0.25, 10); // up
-    expect(atan2(-1, 0)).toBeCloseTo(0.5, 10);
-    expect(atan2(0, 1)).toBeCloseTo(0.75, 10); // down
   });
 });
 
@@ -99,6 +128,15 @@ describe('abs, min, max', () => {
 });
 
 describe('Rng', () => {
+  it("is PICO-8's generator", () => {
+    const r = new Rng(1);
+    expect([r.rnd(), r.rnd(), r.rnd(128)].map(hex)).toEqual([
+      '0x000014b7',
+      '0x0000fd18',
+      '0x003497e2',
+    ]);
+  });
+
   it('replays identically from the same seed', () => {
     const a = new Rng(12345);
     const b = new Rng(12345);

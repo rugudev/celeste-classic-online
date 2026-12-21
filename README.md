@@ -16,8 +16,9 @@ can still pick it up yourself.
 
 ## Faithful to the original
 
-Differential tests run the port next to the original cartridge and check that
-both are in the same state after every frame. See
+Differential tests run the port next to the original cartridge, on PICO-8's
+fixed-point maths, and check that both are in the same state after every
+frame. Five full-game TAS runs from the community play through on both. See
 [tests/diff/README.md](tests/diff/README.md).
 
 ## Run locally
@@ -41,6 +42,6 @@ This unofficial, non-commercial project is independent of the original creators.
 - The project's own engine, networking, UI and tools use the MIT licence.
 - The project labels the ported code and assets CC BY-NC-SA 4.0. The
   [original cartridge](https://www.lexaloffle.com/bbs/?tid=2145) lists no licence.
-- The sound synthesizer, and the PICO-8 table functions in the differential
-  tests, draw on Sam Hocevar's work in
+- The sound synthesizer, PICO-8's fixed-point maths and random generator, and
+  the differential tests' oracle draw on Sam Hocevar's work in
   [ZEPTO-8](https://github.com/samhocevar/zepto8) (WTFPL).

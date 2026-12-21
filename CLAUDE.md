@@ -11,6 +11,7 @@ Celeste Classic Online is a browser port with solo play and peer-to-peer multipl
 - Stay faithful to `reference/celeste.p8`: keep the original names, constants and order of operations. Don't "improve" the physics.
 - Above every ported function, add a comment naming the Lua function it came from, e.g. `// port of: player.update`.
 - Use the PICO-8 maths helpers in `src/engine/p8math.ts` (`sin`/`cos` take turns and `sin` is inverted; use `flr`, `sgn`, `mid`), never raw `Math.sin` etc. in game code.
+- Numbers are PICO-8's 16.16 fixed point: write fractional constants as `fx(0.6)`, multiply with `mul`, divide with `div` and take remainders with `mod`. `+` and `-` are fine as they are.
 - Game state lives in a `World` instance, not in module-level globals.
 - The simulation runs at a fixed 30 Hz. Rendering never changes simulation state.
 
@@ -28,9 +29,9 @@ Celeste Classic Online is a browser port with solo play and peer-to-peer multipl
 - `npm run extract`: regenerate assets from `reference/celeste.p8`. To prepare the cart, download the [PICO-8 PNG](https://www.lexaloffle.com/bbs/?tid=2145) and run [shrinko8](https://github.com/thisismypassport/shrinko8) with `shrinko8 celeste.p8.png reference/celeste.p8`.
 - `npm run routes -- --import <file>`: add recorded title-race routes to `public/assets/routes.json` (record with `?record=0-29` in dev)
 - `npm run routes`: search for routes into `public/assets/routes-searched.json` (slow; frame-perfect, used only for unrecorded rooms, or with `?race=searched`)
-- `npm run diff -- --room <level> --seed <n>`: run the port against the original cart (`tests/differential.test.ts`), report the first tick where they differ and shrink the failing input. Add `--route` for the room's recorded route, `--input '<runs>'` for your own, or `--dump-lua` to write out the translated cart. Deliberate differences go in `tests/diff/known-divergences.ts`, each with a reason.
-- `npm run fetch-tas`: download the community's any% TAS into `reference/tas/`, which the differential tests then replay.
-- `npm run build-oracle`: build the fixed-point oracle (zepto8's z8lua) into `reference/zepto8/`; use it with `DIFF_ORACLE=z8`. Needs git and a C++ compiler.
+- `npm run diff -- --room <level> --seed <n>`: run the port against the original cart (`tests/differential.test.ts`), report the first tick where they differ and shrink the failing input. Add `--route` for the room's recorded route, or `--input '<runs>'` for your own. Deliberate differences go in `tests/diff/known-divergences.ts`, each with a reason.
+- `npm run build-oracle`: build the differential tests' oracle, the cart on zepto8's z8lua, into `reference/zepto8/`. Needs git and a C++ compiler.
+- `npm run fetch-tas`: download the community's full-game TAS runs into `reference/tas/`, which the differential tests then replay.
 - `npm run capture` checks the title race for visual glitches. Add `-- --gifs` to save examples in `capture/`.
 
 ## Licensing

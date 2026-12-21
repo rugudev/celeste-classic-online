@@ -7,7 +7,7 @@
  */
 
 import type { Gfx } from '../engine/gfx.ts';
-import { abs, cos, flr, max, min, mod, Rng, sin } from '../engine/p8math.ts';
+import { abs, cos, div, flr, fx, max, min, mod, mul, Rng, sin } from '../engine/p8math.ts';
 import { foreachLive } from './helpers.ts';
 import { typeRegistry } from './type-registry.ts';
 import {
@@ -189,7 +189,7 @@ export class World {
       this.particles.push({
         x: this.rng.rnd(128),
         y: this.rng.rnd(128),
-        s: 0 + flr(this.rng.rnd(5) / 4),
+        s: 0 + flr(div(this.rng.rnd(5), 4)),
         spd: 0.25 + this.rng.rnd(5),
         off: this.rng.rnd(1),
         c: 6 + flr(0.5 + this.rng.rnd(1)),
@@ -475,12 +475,12 @@ export class World {
     this.destroyObject(obj);
     this.deadParticles = [];
     for (let dir = 0; dir <= 7; dir++) {
-      const angle = dir / 8;
+      const angle = div(dir, 8);
       this.deadParticles.push({
         x: obj.x + 4,
         y: obj.y + 4,
         t: 10,
-        spd: { x: sin(angle) * 3, y: cos(angle) * 3 },
+        spd: { x: mul(sin(angle), 3), y: mul(cos(angle), 3) },
       });
       // The cart really does call this inside the loop. Idempotent.
       this.restartRoom();
@@ -516,8 +516,8 @@ export class World {
    * behaves the same way here.
    */
   tileFlagAt(x: number, y: number, w: number, h: number, flag: number): boolean {
-    for (let i = max(0, flr(x / 8)); i <= min(15, (x + w - 1) / 8); i++) {
-      for (let j = max(0, flr(y / 8)); j <= min(15, (y + h - 1) / 8); j++) {
+    for (let i = max(0, flr(div(x, 8))); i <= min(15, div(x + w - 1, 8)); i++) {
+      for (let j = max(0, flr(div(y, 8))); j <= min(15, div(y + h - 1, 8)); j++) {
         if (this.fget(this.tileAt(i, j), flag)) return true;
       }
     }
@@ -536,8 +536,8 @@ export class World {
 
   /** port of: spikes_at - each spike tile only kills from its own side. */
   spikesAt(x: number, y: number, w: number, h: number, xspd: number, yspd: number): boolean {
-    for (let i = max(0, flr(x / 8)); i <= min(15, (x + w - 1) / 8); i++) {
-      for (let j = max(0, flr(y / 8)); j <= min(15, (y + h - 1) / 8); j++) {
+    for (let i = max(0, flr(div(x, 8))); i <= min(15, div(x + w - 1, 8)); i++) {
+      for (let j = max(0, flr(div(y, 8))); j <= min(15, div(y + h - 1, 8)); j++) {
         const tile = this.tileAt(i, j);
         if (
           tile === TILE_SPIKE_FLOOR &&
@@ -566,9 +566,9 @@ export class World {
   update(input: InputSource): void {
     this.input = input;
 
-    this.frames = (this.frames + 1) % 30;
+    this.frames = mod(this.frames + 1, 30);
     if (this.frames === 0 && this.levelIndex() < SUMMIT_LEVEL) {
-      this.seconds = (this.seconds + 1) % 60;
+      this.seconds = mod(this.seconds + 1, 60);
       if (this.seconds === 0) this.minutes += 1;
     }
 
@@ -674,7 +674,7 @@ export class World {
     for (const p of this.particles) {
       p.x += p.spd;
       p.y += sin(p.off);
-      p.off += min(0.05, p.spd / 32);
+      p.off += min(fx(0.05), div(p.spd, 32));
       if (p.x > 128 + 4) {
         p.x = -4;
         p.y = this.rng.rnd(128);

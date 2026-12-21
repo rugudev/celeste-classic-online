@@ -4,7 +4,7 @@
  */
 
 import type { Gfx } from '../../engine/gfx.ts';
-import { sin } from '../../engine/p8math.ts';
+import { fx, mul, sin } from '../../engine/p8math.ts';
 import { GameObject } from '../object.ts';
 import { Player } from './player.ts';
 import { Smoke } from './smoke.ts';
@@ -34,8 +34,8 @@ export class Balloon extends GameObject {
   override update(): void {
     const w = this.world;
     if (this.spr === 22) {
-      this.offset += 0.01;
-      this.y = this.start + sin(this.offset) * 2;
+      this.offset += fx(0.01);
+      this.y = this.start + mul(sin(this.offset), 2);
       const hit = this.collide(Player, 0, 0);
       if (hit !== null && hit.djump < w.maxDjump) {
         w.psfx(6);

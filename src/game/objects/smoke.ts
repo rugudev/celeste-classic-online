@@ -3,6 +3,7 @@
  * See LICENSE-ASSETS (CC BY-NC-SA 4.0).
  */
 
+import { fx } from '../../engine/p8math.ts';
 import { maybe } from '../helpers.ts';
 import { GameObject } from '../object.ts';
 
@@ -12,8 +13,8 @@ export class Smoke extends GameObject {
   override init(): void {
     const { rng } = this.world;
     this.spr = 29;
-    this.spd.y = -0.1;
-    this.spd.x = 0.3 + rng.rnd(0.2);
+    this.spd.y = fx(-0.1);
+    this.spd.x = fx(0.3) + rng.rnd(fx(0.2));
     this.x += -1 + rng.rnd(2);
     this.y += -1 + rng.rnd(2);
     this.flip.x = maybe(rng);
@@ -23,7 +24,7 @@ export class Smoke extends GameObject {
 
   // port of: smoke.update
   override update(): void {
-    this.spr += 0.2;
+    this.spr += fx(0.2);
     if (this.spr >= 32) this.world.destroyObject(this);
   }
 }

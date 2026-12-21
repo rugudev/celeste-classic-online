@@ -3,6 +3,7 @@
  * See LICENSE-ASSETS (CC BY-NC-SA 4.0).
  */
 
+import { fx, mul } from '../../engine/p8math.ts';
 import { GameObject } from '../object.ts';
 import { FallFloor } from './fall-floor.ts';
 import { Player } from './player.ts';
@@ -42,7 +43,7 @@ export class Spring extends GameObject {
       if (hit !== null && hit.spd.y >= 0) {
         this.spr = 19;
         hit.y = this.y - 4;
-        hit.spd.x *= 0.2;
+        hit.spd.x = mul(hit.spd.x, fx(0.2));
         hit.spd.y = -3;
         hit.djump = w.maxDjump;
         this.delay = 10;

@@ -10,7 +10,7 @@
  */
 
 import type { Gfx } from '../engine/gfx.ts';
-import { flr, max, min } from '../engine/p8math.ts';
+import { div, flr, max, min, mod } from '../engine/p8math.ts';
 
 export interface HairNode {
   x: number;
@@ -43,7 +43,7 @@ export function setHairColor(g: Gfx, djump: number, frames: number): void {
  * dash button can wear the same colour as the hair.
  */
 export function hairColour(djump: number, frames: number): number {
-  return djump === 1 ? 8 : djump === 2 ? 7 + flr((frames / 3) % 2) * 4 : 12;
+  return djump === 1 ? 8 : djump === 2 ? 7 + flr(mod(div(frames, 3), 2)) * 4 : 12;
 }
 
 /** port of: the mutating half of draw_hair */
@@ -56,8 +56,8 @@ export function updateHair(
   let lastX = obj.x + 4 - facing * 2;
   let lastY = obj.y + (downHeld ? 4 : 3);
   for (const h of hair) {
-    h.x += (lastX - h.x) / 1.5;
-    h.y += (lastY + 0.5 - h.y) / 1.5;
+    h.x += div(lastX - h.x, 1.5);
+    h.y += div(lastY + 0.5 - h.y, 1.5);
     lastX = h.x;
     lastY = h.y;
   }

@@ -4,6 +4,7 @@
  */
 
 import type { Gfx } from '../../engine/gfx.ts';
+import { div, mod } from '../../engine/p8math.ts';
 import { GameObject } from '../object.ts';
 import { Player } from './player.ts';
 
@@ -26,7 +27,7 @@ export class Flag extends GameObject {
   // port of: the mutating half of flag.draw
   override updateLate(): void {
     const w = this.world;
-    this.spr = 118 + ((w.frames / 5) % 3);
+    this.spr = 118 + mod(div(w.frames, 5), 3);
     this.drawPanel = this.show;
     if (!this.show && this.check(Player, 0, 0)) {
       w.audio.sfx(55);

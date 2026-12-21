@@ -4,7 +4,7 @@
  */
 
 import type { Gfx } from '../../engine/gfx.ts';
-import { sin } from '../../engine/p8math.ts';
+import { div, mul, sin } from '../../engine/p8math.ts';
 import { GameObject } from '../object.ts';
 import type { World } from '../world.ts';
 import { LifeUp } from './lifeup.ts';
@@ -29,7 +29,7 @@ export class Fruit extends GameObject {
    * see, and the same movement, which everybody can.
    */
   static override drawHidden(g: Gfx, w: World, x: number, y: number): void {
-    g.spr(Fruit.tile, x, y + sin(w.roomTicks / 40) * 2.5);
+    g.spr(Fruit.tile, x, y + mul(sin(div(w.roomTicks, 40)), 2.5));
   }
 
   // port of: fruit.init
@@ -52,6 +52,6 @@ export class Fruit extends GameObject {
     }
     // The cart keeps bobbing after destroying itself. Harmless, and kept.
     this.off += 1;
-    this.y = this.start + sin(this.off / 40) * 2.5;
+    this.y = this.start + mul(sin(div(this.off, 40)), 2.5);
   }
 }

@@ -1,16 +1,18 @@
 # Differential testing against the original cart
 
 The port in `src/game` is meant to behave exactly like the original
-`celeste.p8`. These tests check that directly. They run the original cart and
-the port side by side on the same button presses, and after every tick they
-compare the whole game state and every sound call. They fail at the first
-tick where the two differ, and show what differs.
+`celeste.p8` on PICO-8. These tests check that directly. They run the
+original cart, on PICO-8's own fixed-point maths, and the port side by side
+on the same button presses, and after every tick they compare the whole game
+state and every sound call. They fail at the first tick where the two differ,
+and show what differs.
 
 ## Running it
 
-You need the cart at `reference/celeste.p8`. To prepare it, see
-"Development tools" in `CLAUDE.md`. `reference/` is gitignored, so the suite
-skips wherever the cart is missing, CI included.
+You need the cart at `reference/celeste.p8` (to prepare it, see
+"Development tools" in `CLAUDE.md`) and the oracle, built with
+`npm run build-oracle`. `reference/` is gitignored, so the suite skips
+wherever either is missing, CI included.
 
 ```sh
 npm test                                  # includes tests/differential.test.ts
@@ -18,10 +20,8 @@ DIFF_FUZZ=12 npx vitest run tests/differential.test.ts   # more random input
 npm run diff -- --room 4 --seed 7         # one random-input case; shrinks a failure
 npm run diff -- --room 4 --route          # the room's recorded route
 npm run diff -- --boot --input '[[0,120],[16,4]]'        # your own input
-npm run diff -- --dump-lua                # write out the translated cart
-npm run fetch-tas                         # download the any% TAS into reference/tas/
-npm run build-oracle                      # build the fixed-point oracle (see below)
-DIFF_ORACLE=z8 npx vitest run tests/differential.test.ts  # use it
+npm run build-oracle                      # build the oracle into reference/zepto8/
+npm run fetch-tas                         # download the TAS runs into reference/tas/
 ```
 
 Inputs are written as runs of `[buttons, frames]`, the same format the
@@ -31,17 +31,18 @@ title-race routes use. Bit _n_ of `buttons` is the cart's button _n_: 0 left,
 ## How it works
 
 ```
- reference/celeste.p8 (only read)
-        │  cart-lua.ts: respell 3 PICO-8 shortcuts, in memory
+ reference/celeste.p8 (only read, run as written)
+        │
         ▼
  ┌─────────────────────────┐            ┌─────────────────────────┐
- │ Lua 5.4 VM (wasmoon)    │            │ World (src/game)        │
- │ + pico8-shim.lua        │            │                         │
+ │ z8lua (zepto8's Lua)    │            │ World (src/game)        │
+ │ + zepto8's bios.p8      │            │                         │
+ │ + host.cpp, harness.lua │            │                         │
  │ = the original cart     │            │ = the port              │
  └───────────┬─────────────┘            └────────────┬────────────┘
              │ same seed, same buttons, every tick   │
              ▼                                       ▼
-        __dump() text                         portState(world)
+        state dump text                       portState(world)
              └──────────► state.ts: same flat shape ◄┘
                                  │
                    compareStates + known-divergences.ts
@@ -51,49 +52,43 @@ title-race routes use. Bit _n_ of `buttons` is the cart's button _n_: 0 left,
        ../differential.test.ts (the suite) / tools/diff-cart.ts (one case)
 ```
 
-### 1. The cart, unedited: `cart-lua.ts`
+### 1. The cart, as PICO-8 runs it: z8lua
 
-PICO-8's Lua has three shortcuts that standard Lua 5.4 can't read. They are
-rewritten in memory into the standard spelling of the same thing:
+PICO-8 numbers are 16.16 fixed point, not floating point: 16 bits of integer
+and 16 of fraction. `0.6` is really 0x0000.9999, a product is rounded down
+to 16 fraction bits, and a quotient is cut towards zero. Frame-perfect play
+depends on that rounding: the 100% and minimum-dashes TAS runs only play
+through with it.
 
-| PICO-8           | Lua 5.4                   |
-| ---------------- | ------------------------- |
-| `a+=b` (and `-=`, `*=`, `/=`, `%=`) | `a=a+(b)` |
-| `a!=b`           | `a~=b`                    |
-| `if (cond) stmt` | `if cond then stmt end`   |
+So the cart runs on [z8lua](https://github.com/samhocevar/z8lua), the Lua
+fork inside the [zepto8](https://github.com/samhocevar/zepto8) PICO-8
+emulator. It reads PICO-8's syntax (`+=`, `!=`, `if (cond) stmt`) and does
+its arithmetic in 16.16, with PICO-8's own `flr`, `sin`, `cos` and the rest.
+The cart's Lua is taken from `reference/celeste.p8` by `cart.ts` and run
+exactly as written; the file is never written to.
 
-Nothing is added, removed or reordered, and every line keeps its line
-number, so a Lua error points at the same line as in the original. The file
-itself is never written to. `../diff-translate.test.ts` undoes each rule with
-separately written code and checks that all 81 changed lines match the
-original, so the rewrite can only ever change syntax.
+`npm run build-oracle` (`tools/build-oracle.ts`) builds it into the
+gitignored `reference/zepto8/`, from pinned commits (`Z8LUA_COMMIT` and
+`ZEPTO8_COMMIT` in `oracle.ts`). It needs git and a C++ compiler.
 
-### 2. The PICO-8 functions: `pico8-shim.lua`
+### 2. The rest of PICO-8: `bios.p8`, `host.cpp`, `harness.lua`
 
-The cart calls PICO-8's built-in functions, so the shim provides the ones it
-uses:
-
-- **Maths:** `flr`, `abs`, `min`, `max`, `mid`, `sgn` (where `sgn(0)` is 1),
-  and `sin`/`cos`, which take turns rather than radians, with `sin` inverted.
-  These are written from the PICO-8 manual rather than copied from
-  `src/engine/p8math.ts`, so `p8math.ts` gets tested too. The underlying
-  `Math.sin`/`Math.cos` come from the host, so both sides share one maths
-  library and can't differ in the last bit.
-- **Random numbers:** `rnd` and `srand` call the same seeded `Rng` that the
-  port's `World` uses. If either side draws a random number at a different
-  moment, everything after it differs, so the order of `rnd` calls is tested
-  too.
-- **Tables:** `add`, `del`, `count`, `all` and `foreach` follow PICO-8's real
-  behaviour, after zepto8's copy of PICO-8's built-ins
-  ([`bios.p8`](https://github.com/samhocevar/zepto8/blob/master/src/pico8/bios.p8)).
-  `all` re-reads the length on every step, so items added during a loop are
-  visited. When the current item is deleted, it doesn't skip the next one.
-- **Input:** `btn(i)` reads a bitmask that the host sets before each tick.
-- **Sound:** `sfx` and `music` are written to a log, which is compared with a
-  recording `AudioSink` on the port's side.
-- **Camera:** `camera()` is recorded, because the port keeps the screen-shake
-  offset as state.
-- **Drawing:** `spr`, `map`, `rectfill`, `print` and the rest do nothing.
+- **zepto8's `bios.p8`** supplies the PICO-8 functions zepto8 writes in Lua,
+  taken as written: `add`, `del`, `count`, `all`, `foreach` and `rnd`. `all`
+  re-reads the length on every step, so items added during a loop are
+  visited, and deleting the current item doesn't skip the next.
+- **`host.cpp`** is a small program that runs z8lua and adds the two
+  functions zepto8 writes in C++: PICO-8's random generator (`__rnd`, behind
+  `rnd`, and `srand`). Both sides seed it the same way, so they roll the same
+  clouds and particles, and if either side draws a random number at a
+  different moment, everything after it differs.
+- **`harness.lua`** stands in for the rest of the emulator: `btn` reads the
+  buttons for the tick, `mget`/`fget` read the map from `public/assets`,
+  `sfx` and `music` are logged and compared with a recording `AudioSink` on
+  the port's side, `camera` is recorded (the port keeps the screen-shake
+  offset as state), and drawing does nothing. After setup and after every
+  tick it writes out the cart's globals and objects, with numbers as their
+  exact 16.16 bits, so the cart needs nothing added to it.
 
 One tick is `_update()` followed by `_draw()`, because the cart changes
 state inside `_draw` (hair, clouds, particles, the message text). The port's
@@ -101,16 +96,10 @@ state inside `_draw` (hair, clouds, particles, the message text). The port's
 
 ### 3. The original side: `oracle.ts`
 
-`CartOracle` loads the shim, the map and flags from `public/assets`, and the
-translated cart into a fresh Lua VM. It can:
-
-- run setup code, such as `_init()` or `load_room(3,0)`;
-- advance one tick with a given set of buttons held;
-- dump the cart's state;
-- return the sound calls since it last asked.
-
-The state is read straight from the cart's globals by `__dump` in the shim,
-so the cart needs nothing added to it.
+`runZ8` puts zepto8's functions, the case (map, setup, inputs), the harness
+and the cart into one program and runs it in one `z8host` process. It
+returns the cart's state after setup and after every tick, which the runner
+then compares with the port.
 
 ### 4. One shared format: `state.ts`
 
@@ -130,8 +119,8 @@ names become snake_case, and JS arrays are shifted to Lua's 1-based numbering,
 so nobody has to keep a list of fields up to date. A reference to another
 object is recorded by its place in `objects`.
 
-Values must match exactly (`===`). Both sides use ordinary floating-point
-numbers, so any difference at all is a real one.
+Values must match exactly (`===`). The port does its arithmetic in 16.16
+too (see `src/engine/p8math.ts`), so any difference at all is a real one.
 
 ### 5. Differences on purpose: `known-divergences.ts`
 
@@ -177,8 +166,9 @@ title screen to the summit.
 - **Recorded routes:** every level's recorded route.
 - **Whole run:** from the title screen to the summit, through `next_room`.
   This covers timers, fruit and the flag.
-- **The any% TAS:** the community's tool-assisted run, from 100m to the
-  summit. See "TAS runs" below. Skips until `npm run fetch-tas` has been run.
+- **TAS runs:** five of the community's tool-assisted runs, from 100m to the
+  summit. See "TAS runs" below. They skip until `npm run fetch-tas` has been
+  run.
 - **Random input:** 600 ticks in every room. `DIFF_FUZZ=n` runs n seeds per
   room instead of one.
 
@@ -198,20 +188,23 @@ The files are made with
 - Input starts when the room's `player_spawn` has finished its descent
   (`state` 2, `delay` 0).
 - Seeds replace randomness the cart would otherwise roll, one per balloon
-  or chest, in `objects` order. A balloon's seed is its starting `offset`.
-  A chest's seed only decides where its berry pops out, which any% never
-  collects, so it is skipped.
+  or chest, in `objects` order. They are written as decimals, which PICO-8
+  reads as 16.16 numbers. A balloon's seed is its starting `offset`. A
+  chest's seed decides where its berry pops out: on the chest's last frame,
+  `rnd` returns the seed plus 1 and 1/65536, as in Celia's
+  `vanilla_seeds.lua`.
 - The rooms are played as one run, as the tool's full-game replay does: the
   run starts with `load_room(0,0)`, and each room's seeds are set right
   after the tick that enters it. This matters. Objects in a room entered
   from the previous one get one update in that same frame, and the 1100m TAS
   only clears with that update.
 
-Only any% is tested. The 100% TAS clears 100m to 600m, then dies at 700m. Its
-700m file was updated in 2026, probably with the newer tool
-[Celia](https://github.com/gonengazit/celia), which emulates PICO-8's
-fixed-point maths and lets TAS authors adjust the order in which a new room's
-objects get that first update.
+The five full-game categories are tested: any%, 100%, minimum dashes, no
+diagonal dashes and minimum jumps. A category lists only the rooms where its
+route differs from any%; the other rooms play the any% file. The 100% and
+minimum-dashes runs die on floating-point maths and need PICO-8's 16.16
+rounding to play through, so they check the port's arithmetic as well as its
+logic.
 
 The database has no licence, so its files are not committed.
 `npm run fetch-tas` downloads them into the gitignored `reference/tas/`,
@@ -230,8 +223,7 @@ can paste, and as a route you can put in a regression test.
 
 1. Run the `npm run diff` command from the failure message to get a short
    input.
-2. Read the cart's code for the fields that differ, in `reference/celeste.p8`
-   or the output of `--dump-lua`.
+2. Read the cart's code for the fields that differ, in `reference/celeste.p8`.
 3. If the port is wrong, fix `src/game`. The cart is the reference: see
    "Porting the game" in `CLAUDE.md`.
 4. If the difference is deliberate and changes nothing the cart can observe,
@@ -257,38 +249,20 @@ The first run found two porting bugs, both fixed in `4073173`:
 The community's any% TAS confirms the first fix independently: on the code
 before it, the TAS dies in the first room.
 
-## The fixed-point oracle: `z8/`
-
-PICO-8 uses 16.16 fixed-point numbers, and the default oracle uses floating
-point like the port. Some TAS runs depend on the fixed-point rounding: the
-100% and minimum-dashes runs clear every room on fixed point and die on
-floats (#27). A second oracle runs the cart the way PICO-8 does:
-
-- **z8lua**, the Lua fork inside the [zepto8](https://github.com/samhocevar/zepto8)
-  PICO-8 emulator, runs the cart exactly as written: PICO-8 syntax, 16.16
-  numbers and PICO-8's maths library, so no translation and no maths shim.
-- **zepto8's `bios.p8`** supplies the PICO-8 functions it writes in Lua
-  (`all`, `foreach`, `add`, `del`, `count`, `rnd`), taken as written.
-- **`z8/host.cpp`** is a small program that runs z8lua and adds PICO-8's
-  random generator (`__rnd`, `srand`), after zepto8's C++.
-- **`z8/harness.lua`** handles input, the map, sound and the camera, and writes
-  the state after every tick, with numbers as their exact 16.16 values.
-- **`z8/oracle.ts`** plays a whole case in one `z8host` process; the runner
-  then compares the port with it tick by tick.
-
-`npm run build-oracle` builds it into the gitignored `reference/zepto8/` from
-pinned commits (it needs git and a C++ compiler). Choose it with
-`DIFF_ORACLE=z8`. For now it is opt-in: the port still uses floats and its own
-random generator, so every case differs from the first tick. Once the port
-uses fixed point, it will replace the floating-point oracle.
+Moving the oracle to fixed point found the rest: the port did its arithmetic
+in floating point and used its own random generator. It now does 16.16
+arithmetic (`fx`, `mul`, `div`, `mod`), takes `sin`/`cos` from PICO-8's
+table and rolls PICO-8's random numbers, all checked bit for bit against
+z8lua.
 
 ## What it doesn't check
 
-- **Fixed-point maths, by default:** the default oracle uses floating point
-  like the port, so it shows that the port's logic matches the cart, not that
-  its rounding matches real PICO-8. The z8lua oracle above checks that.
+- **Overflow:** PICO-8 numbers wrap at ±32768. The port's `+` and `-` don't,
+  and nothing in the cart's physics comes close.
 - **Pixels:** only game state and sound are compared. For visual problems,
   use `npm run capture`.
-- **The shim itself:** the shim is our own reading of PICO-8's behaviour. An
-  edge case it gets wrong would be wrong on both sides. Checking it against
-  output from real PICO-8 would need a PICO-8 licence.
+- **zepto8 itself:** zepto8 is a careful reimplementation of PICO-8, not
+  PICO-8. An edge case it gets wrong would be wrong on both sides. That the
+  TAS runs, made for PICO-8, play through on it is good evidence that it
+  matches where it matters. Checking against real PICO-8 would need a PICO-8
+  licence.

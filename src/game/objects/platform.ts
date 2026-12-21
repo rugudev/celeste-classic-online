@@ -4,6 +4,7 @@
  */
 
 import type { Gfx } from '../../engine/gfx.ts';
+import { fx, mul } from '../../engine/p8math.ts';
 import { GameObject } from '../object.ts';
 import { Player } from './player.ts';
 
@@ -49,7 +50,7 @@ export class Platform extends GameObject {
 
   // port of: platform.update
   override update(): void {
-    this.spd.x = this.dir * 0.65;
+    this.spd.x = mul(this.dir, fx(0.65));
     if (this.x < -16) this.x = 128;
     else if (this.x > 128) this.x = -16;
 
@@ -96,7 +97,7 @@ export class Platform extends GameObject {
     // still for one tick, because `init` leaves `spd.x` at zero - and a
     // catch-up that starts moving straight away ends up a pixel ahead.
     this.move(this.spd.x, 0);
-    this.spd.x = this.dir * 0.65;
+    this.spd.x = mul(this.dir, fx(0.65));
     if (this.x < -16) this.x = 128;
     else if (this.x > 128) this.x = -16;
     this.last = this.x;

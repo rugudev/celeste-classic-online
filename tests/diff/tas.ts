@@ -13,9 +13,12 @@
  *     its descent (state 2, delay 0). Before that, nothing is held.
  *   - The seeds replace randomness the cart would otherwise roll: one per
  *     balloon or chest, in the order they appear in `objects`. A balloon's
- *     seed is its starting `offset` (its bob). A chest's seed only decides
- *     where its berry pops out, which an any% run never collects, so it is
- *     skipped here.
+ *     seed is its starting `offset` (its bob). A chest's seed (-1, 0 or 1)
+ *     decides where its berry pops out: on the chest's last frame, `rnd`
+ *     returns seed+1 plus 1/65536, as in Celia's vanilla_seeds.lua
+ *     (github.com/CelesteClassic/Celia, Zlib), since a real `rnd` is almost
+ *     never a whole number and a fractional x gives the berry a wider
+ *     hitbox.
  *   - A full-game replay (the tool's "N" key) starts with load_room(0,0) and
  *     1 dash, and plays each room's file as the run enters that room, seeds
  *     applied straight after the tick that entered it.
@@ -26,6 +29,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fromBits, fx } from '../../src/engine/p8math.ts';
 import { Balloon, Chest, PlayerSpawn } from '../../src/game/objects/index.ts';
 import { CART_TYPES } from '../../src/game/objects/index.ts';
 import type { MapData } from '../../src/game/types.ts';
@@ -67,23 +71,38 @@ export interface TasCategory {
   readonly frames: readonly number[];
 }
 
-export function hasAnyPercentTas(): boolean {
+/**
+ * The database's full-game categories, which have a file for every room.
+ * Several only play through on PICO-8's 16.16 fixed-point maths, so they
+ * check the port's rounding as well as its logic.
+ */
+export const TAS_CATEGORIES = ['any', '100', 'mindashes', 'nodiag', 'minjumps'] as const;
+export type TasCategoryName = (typeof TAS_CATEGORIES)[number];
+
+export function hasTas(category: TasCategoryName): boolean {
   return (
     existsSync(resolve(dir, 'database.json')) &&
-    existsSync(resolve(dir, `classic/any/TAS${TAS_LEVELS}.tas`))
+    existsSync(resolve(dir, `classic/any/TAS${TAS_LEVELS}.tas`)) &&
+    existsSync(resolve(dir, `classic/${category}`))
   );
 }
 
-export function loadAnyPercentTas(): TasCategory {
-  const db = JSON.parse(readFileSync(resolve(dir, 'database.json'), 'utf8')) as {
-    classic: { any: { file: string; frames?: number | string }[] };
-  };
+type Database = { classic: Record<string, { file?: string; frames?: number | string }[]> };
+
+/**
+ * A category's run. The database lists only the rooms where a category's
+ * route differs from any%; every other room plays the any% file, as the
+ * database's full-run totals assume.
+ */
+export function loadTas(category: TasCategoryName): TasCategory {
+  const db = JSON.parse(readFileSync(resolve(dir, 'database.json'), 'utf8')) as Database;
   const files: TasFile[] = [];
   const frames: number[] = [];
   for (let level = 0; level < TAS_LEVELS; level++) {
     const name = `TAS${level + 1}.tas`;
-    files.push(parseTas(readFileSync(resolve(dir, 'classic/any', name), 'utf8')));
-    frames.push(Number(db.classic.any.find((e) => e.file === name)?.frames));
+    const from = db.classic[category].some((e) => e.file === name) ? category : 'any';
+    files.push(parseTas(readFileSync(resolve(dir, `classic/${from}`, name), 'utf8')));
+    frames.push(Number(db.classic[from].find((e) => e.file === name)?.frames));
   }
   return { files, frames };
 }
@@ -94,8 +113,10 @@ function seedFields(world: World, file: TasFile): ObjectField[] {
   let next = 0;
   world.objects.forEach((o, i) => {
     if (!(o instanceof Balloon || o instanceof Chest)) return;
-    const seed = file.seeds[next++] ?? 0;
-    if (o instanceof Balloon) fields.push({ object: i + 1, field: 'offset', value: seed });
+    // A seed is written as a decimal, which PICO-8 reads as a 16.16 number.
+    const seed = fx(file.seeds[next++] ?? 0);
+    const field = o instanceof Balloon ? 'offset' : CHEST_SEED;
+    fields.push({ object: i + 1, field, value: seed });
   });
   return fields;
 }
@@ -105,8 +126,30 @@ function applySeeds(world: World, fields: readonly ObjectField[]): readonly Obje
   for (const f of fields) {
     const o = world.objects[f.object - 1];
     if (o instanceof Balloon) o.offset = f.value;
+    if (o instanceof Chest) seedChest(world, o, f.value);
   }
   return fields;
+}
+
+/**
+ * The field that carries a chest's seed. harness.lua treats it the same
+ * way, and leaves fields starting with `__` out of the state it compares.
+ */
+export const CHEST_SEED = '__tas_seed';
+
+/** Makes this chest's last frame use its TAS seed instead of `rnd`. */
+export function seedChest(world: World, chest: Chest, seed: number): void {
+  const update = chest.update.bind(chest);
+  chest.update = (): void => {
+    if (chest.timer > 1) return update();
+    const rnd = world.rng.rnd;
+    world.rng.rnd = (): number => seed + 1 + fromBits(1);
+    try {
+      update();
+    } finally {
+      world.rng.rnd = rnd;
+    }
+  };
 }
 
 function spawnDone(world: World): boolean {

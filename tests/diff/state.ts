@@ -56,15 +56,14 @@ export function fromFixedHex(hex: string): number {
   return (parseInt(m[1] + m[2], 16) | 0) / 0x10000;
 }
 
-/** Parses a state dump from either oracle: pico8-shim.lua or z8/harness.lua. */
+/** Parses the state dump harness.lua writes. */
 export function parseCartDump(dump: string): State {
   const state: State = new Map();
   for (const line of dump.split('\n')) {
     if (line === '') continue;
     const [path, kind, raw = ''] = line.split('\t');
     let v: Value;
-    if (kind === 'n') v = Number(raw);
-    else if (kind === 'x') v = fromFixedHex(raw);
+    if (kind === 'x') v = fromFixedHex(raw);
     else if (kind === 'b') v = raw === '1';
     else if (kind === 's') v = raw;
     else if (kind === 'z') v = null;

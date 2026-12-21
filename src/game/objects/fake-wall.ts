@@ -4,6 +4,7 @@
  */
 
 import type { Gfx } from '../../engine/gfx.ts';
+import { mul } from '../../engine/p8math.ts';
 import { sign } from '../helpers.ts';
 import { GameObject } from '../object.ts';
 import { Fruit } from './fruit.ts';
@@ -28,7 +29,7 @@ export class FakeWall extends GameObject {
     this.hitbox = { x: -1, y: -1, w: 18, h: 18 };
     const hit = this.collide(Player, 0, 0);
     if (hit !== null && hit.dashEffectTime > 0) {
-      hit.spd.x = -sign(hit.spd.x) * 1.5;
+      hit.spd.x = mul(-sign(hit.spd.x), 1.5);
       hit.spd.y = -1.5;
       hit.dashTime = -1;
       w.sfxTimer = 20;

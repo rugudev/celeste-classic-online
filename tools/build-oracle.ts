@@ -11,7 +11,7 @@
  *   1. clones z8lua at a pinned commit and builds its library;
  *   2. downloads zepto8's bios.p8 at a pinned commit, for the PICO-8
  *      functions zepto8 writes in Lua (all, foreach, add, del, rnd...);
- *   3. compiles tests/diff/z8/host.cpp against them, which adds the ones
+ *   3. compiles tests/diff/host.cpp against them, which adds the ones
  *      zepto8 writes in C++ (__rnd, srand).
  *
  * Needs git and a C++17 compiler. Like the cart, the result lives in the
@@ -28,7 +28,7 @@ import {
   Z8LUA_COMMIT,
   ZEPTO8_COMMIT,
   ZEPTO8_DIR,
-} from '../tests/diff/z8/paths.ts';
+} from '../tests/diff/oracle.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = resolve(root, ZEPTO8_DIR);
@@ -65,7 +65,7 @@ run(cxx, [
   '-std=c++17',
   '-O2',
   `-I${src}`,
-  resolve(root, 'tests/diff/z8/host.cpp'),
+  resolve(root, 'tests/diff/host.cpp'),
   resolve(src, 'liblua.a'),
   '-o',
   resolve(root, HOST_PATH),

@@ -4,7 +4,7 @@
  */
 
 import type { Gfx } from '../../engine/gfx.ts';
-import { flr, sin } from '../../engine/p8math.ts';
+import { div, flr, mul, sin } from '../../engine/p8math.ts';
 import { GameObject } from '../object.ts';
 import type { World } from '../world.ts';
 import { Player } from './player.ts';
@@ -23,14 +23,14 @@ export class Key extends GameObject {
    * nothing left to count the turns with. One facing it is.
    */
   static override drawHidden(g: Gfx, w: World, x: number, y: number): void {
-    g.spr(9 + (sin(w.frames / 30) + 0.5) * 1, x, y);
+    g.spr(9 + mul(sin(div(w.frames, 30)) + 0.5, 1), x, y);
   }
 
   // port of: key.update
   override update(): void {
     const w = this.world;
     const was = flr(this.spr);
-    this.spr = 9 + (sin(w.frames / 30) + 0.5) * 1;
+    this.spr = 9 + mul(sin(div(w.frames, 30)) + 0.5, 1);
     const is = flr(this.spr);
     if (is === 10 && is !== was) this.flip.x = !this.flip.x;
 

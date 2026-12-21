@@ -5,12 +5,12 @@
 
 import { Rng } from '../../src/engine/p8math.ts';
 import { K_JUMP, SUMMIT_LEVEL } from '../../src/game/constants.ts';
-import { CART_TYPES } from '../../src/game/objects/index.ts';
+import { CART_TYPES, Chest } from '../../src/game/objects/index.ts';
 import type { AudioSink, MapData } from '../../src/game/types.ts';
 import { World } from '../../src/game/world.ts';
 import { BitsInput, maxDjumpFor, ROOM_SEED, type RouteBook } from '../../src/ui/routes.ts';
-import { CartOracle } from './oracle.ts';
-import { runZ8 } from './z8/oracle.ts';
+import { runZ8, type Z8Tick } from './oracle.ts';
+import { CHEST_SEED, seedChest } from './tas.ts';
 import {
   compareStates,
   parseCartDump,
@@ -85,69 +85,25 @@ function sameAudio(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((s, i) => s === b[i]);
 }
 
-/** Which cart runs as the reference: `z8` (z8lua, fixed point) or `wasmoon` (Lua 5.4, floats). */
-export type OracleKind = 'z8' | 'wasmoon';
-
-export function defaultOracle(): OracleKind {
-  return process.env.DIFF_ORACLE === 'z8' ? 'z8' : 'wasmoon';
-}
-
-/** The cart's state after setup (index 0) and after every tick. */
-interface CartTick {
-  readonly dump: string;
-  readonly audio: readonly string[];
-}
-
-/** Runs the whole case on the cart first; the port is then stepped and compared. */
-async function cartTicks(map: MapData, c: DiffCase, oracle: OracleKind): Promise<CartTick[]> {
+/** Plays the whole case on the cart: its state after setup (index 0) and after every tick. */
+function cartTicks(map: MapData, c: DiffCase): Z8Tick[] {
   const level = c.setup.kind === 'room' ? c.setup.level : undefined;
-  if (oracle === 'z8') {
-    const fields = new Map(
-      [...(c.fields ?? [])].map(([t, fs]) => [
-        t,
-        fs.map((f) => [f.object, f.field, f.value] as const),
-      ]),
-    );
-    return runZ8(map, {
-      ...(level === undefined ? {} : { level, maxDjump: maxDjumpFor(level) }),
-      seed: c.seed,
-      inputs: c.inputs,
-      fields,
-    });
-  }
-
-  const cart = await CartOracle.create(map, c.seed);
-  try {
-    cart.run('_init()');
-    if (level !== undefined) {
-      // The port starts seconds and minutes at 0; the cart only sets them in
-      // begin_game, and draw_time would fault on nil.
-      cart.run(
-        `seconds=0 minutes=0 max_djump=${maxDjumpFor(level)} load_room(${level % 8},${Math.floor(level / 8)})`,
-      );
-    }
-    const setFields = (tick: number): void => {
-      for (const f of c.fields?.get(tick) ?? [])
-        cart.run(`objects[${f.object}].${f.field}=${f.value}`);
-    };
-    setFields(0);
-    const out: CartTick[] = [{ dump: cart.dump(), audio: cart.takeAudio() }];
-    for (let t = 0; t < c.inputs.length; t++) {
-      cart.tick(c.inputs[t]);
-      setFields(t + 1);
-      out.push({ dump: cart.dump(), audio: cart.takeAudio() });
-    }
-    return out;
-  } finally {
-    cart.close();
-  }
+  const fields = new Map(
+    [...(c.fields ?? [])].map(([t, fs]) => [
+      t,
+      fs.map((f) => [f.object, f.field, f.value] as const),
+    ]),
+  );
+  return runZ8(map, {
+    ...(level === undefined ? {} : { level, maxDjump: maxDjumpFor(level) }),
+    seed: c.seed,
+    inputs: c.inputs,
+    fields,
+  });
 }
 
-export async function runDiff(
-  map: MapData,
-  c: DiffCase,
-  oracle: OracleKind = defaultOracle(),
-): Promise<DiffResult> {
+/** Runs the case on the cart, then steps the port and compares it with the cart after every tick. */
+export function runDiff(map: MapData, c: DiffCase): DiffResult {
   const audio = new RecordingAudio();
   const world = new World(map, { ...CART_TYPES, seed: c.seed, audio });
   if (c.setup.kind === 'room') {
@@ -155,12 +111,17 @@ export async function runDiff(
     world.maxDjump = maxDjumpFor(level);
     world.loadRoom(level % 8, Math.floor(level / 8));
   }
-  const cart = await cartTicks(map, c, oracle);
+  const cart = cartTicks(map, c);
 
   const input = new BitsInput();
   const setFields = (tick: number): void => {
     for (const f of c.fields?.get(tick) ?? []) {
-      const obj = world.objects[f.object - 1] as unknown as Record<string, unknown> | undefined;
+      const target = world.objects[f.object - 1];
+      if (f.field === CHEST_SEED && target instanceof Chest) {
+        seedChest(world, target, f.value);
+        continue;
+      }
+      const obj = target as unknown as Record<string, unknown> | undefined;
       const name = f.field.replace(/_([a-z])/g, (_m, ch: string) => ch.toUpperCase());
       if (!obj || typeof obj[name] !== 'number') {
         throw new Error(`tick ${tick}: objects[${f.object}] has no number field ${f.field}`);

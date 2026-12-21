@@ -4,7 +4,7 @@
  */
 
 import type { Gfx } from '../../engine/gfx.ts';
-import { abs } from '../../engine/p8math.ts';
+import { abs, fx, mod, mul } from '../../engine/p8math.ts';
 import { K_DASH, K_DOWN, K_JUMP, K_LEFT, K_RIGHT, K_UP, SUMMIT_LEVEL } from '../constants.ts';
 import { appr, clamp, sign } from '../helpers.ts';
 import {
@@ -121,27 +121,27 @@ export class Player extends GameObject {
     } else {
       // move
       const maxrun = 1;
-      let accel = 0.6;
-      const deccel = 0.15;
+      let accel = fx(0.6);
+      const deccel = fx(0.15);
 
       if (!onGround) {
-        accel = 0.4;
+        accel = fx(0.4);
       } else if (onIce) {
-        accel = 0.05;
+        accel = fx(0.05);
         // The cart assigns 0.05 again here; in other Celeste Classic variants
         // this line sets deccel. Kept as written - on ice, grounded accel is
         // a flat 0.05 and deccel is untouched.
         if (input === (this.flip.x ? -1 : 1)) {
-          accel = 0.05;
+          accel = fx(0.05);
         }
       }
 
       // deccel only ever applies above maxrun: this bleeds off excess speed
       // from a dash or a spring. Normal stopping uses accel toward 0.
       if (abs(this.spd.x) > maxrun) {
-        this.spd.x = appr(this.spd.x, sign(this.spd.x) * maxrun, deccel);
+        this.spd.x = appr(this.spd.x, mul(sign(this.spd.x), maxrun), deccel);
       } else {
-        this.spd.x = appr(this.spd.x, input * maxrun, accel);
+        this.spd.x = appr(this.spd.x, mul(input, maxrun), accel);
       }
 
       // facing
@@ -151,16 +151,16 @@ export class Player extends GameObject {
 
       // gravity
       let maxfall = 2;
-      let gravity = 0.21;
+      let gravity = fx(0.21);
 
       // Float a little at the apex.
-      if (abs(this.spd.y) <= 0.15) {
-        gravity *= 0.5;
+      if (abs(this.spd.y) <= fx(0.15)) {
+        gravity = mul(gravity, 0.5);
       }
 
       // wall slide
       if (input !== 0 && this.isSolid(input, 0) && !this.isIce(input, 0)) {
-        maxfall = 0.4;
+        maxfall = fx(0.4);
         if (w.rng.rnd(10) < 2) {
           w.initObject(Smoke, this.x + input * 6, this.y);
         }
@@ -197,7 +197,7 @@ export class Player extends GameObject {
 
       // dash
       const dFull = 5;
-      const dHalf = dFull * 0.70710678118;
+      const dHalf = mul(dFull, fx(0.70710678118));
 
       if (this.djump > 0 && dash) {
         w.initObject(Smoke, this.x, this.y);
@@ -208,15 +208,15 @@ export class Player extends GameObject {
         const vInput = w.btn(K_UP) ? -1 : w.btn(K_DOWN) ? 1 : 0;
         if (input !== 0) {
           if (vInput !== 0) {
-            this.spd.x = input * dHalf;
-            this.spd.y = vInput * dHalf;
+            this.spd.x = mul(input, dHalf);
+            this.spd.y = mul(vInput, dHalf);
           } else {
-            this.spd.x = input * dFull;
+            this.spd.x = mul(input, dFull);
             this.spd.y = 0;
           }
         } else if (vInput !== 0) {
           this.spd.x = 0;
-          this.spd.y = vInput * dFull;
+          this.spd.y = mul(vInput, dFull);
         } else {
           // A neutral dash is only magnitude 1, so it accelerates up to the
           // target of 2 rather than decaying down to it.
@@ -227,19 +227,19 @@ export class Player extends GameObject {
         w.psfx(3);
         w.freeze = 2;
         w.shake = 6;
-        this.dashTarget.x = 2 * sign(this.spd.x);
-        this.dashTarget.y = 2 * sign(this.spd.y);
+        this.dashTarget.x = mul(2, sign(this.spd.x));
+        this.dashTarget.y = mul(2, sign(this.spd.y));
         this.dashAccel.x = 1.5;
         this.dashAccel.y = 1.5;
 
         if (this.spd.y < 0) {
-          this.dashTarget.y *= 0.75;
+          this.dashTarget.y = mul(this.dashTarget.y, 0.75);
         }
         if (this.spd.y !== 0) {
-          this.dashAccel.x *= 0.70710678118;
+          this.dashAccel.x = mul(this.dashAccel.x, fx(0.70710678118));
         }
         if (this.spd.x !== 0) {
-          this.dashAccel.y *= 0.70710678118;
+          this.dashAccel.y = mul(this.dashAccel.y, fx(0.70710678118));
         }
       } else if (dash && this.djump <= 0) {
         w.psfx(9);
@@ -263,7 +263,7 @@ export class Player extends GameObject {
       this.spr = 1;
     } else {
       // Fractional: gfx.spr floors it into the 1..4 run cycle.
-      this.spr = 1 + (this.sprOff % 4);
+      this.spr = 1 + mod(this.sprOff, 4);
     }
 
     // next level

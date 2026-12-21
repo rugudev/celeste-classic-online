@@ -4,7 +4,7 @@
  */
 
 import type { Gfx } from '../../engine/gfx.ts';
-import { flr, max, sin } from '../../engine/p8math.ts';
+import { flr, fx, max, mod, mul, sin } from '../../engine/p8math.ts';
 import { appr, sign } from '../helpers.ts';
 import { GameObject } from '../object.ts';
 import type { World } from '../world.ts';
@@ -49,8 +49,8 @@ export class FlyFruit extends GameObject {
       rem -= amount;
       drop += amount;
       // port of: fly_fruit.update's waiting half
-      step += 0.05;
-      spd = sin(step) * 0.5;
+      step += fx(0.05);
+      spd = mul(sin(step), 0.5);
     }
 
     // port of: fly_fruit.draw's wing frame, which the drop feeds
@@ -88,8 +88,8 @@ export class FlyFruit extends GameObject {
     } else {
       // wait
       if (w.hasDashed) this.fly = true;
-      this.step += 0.05;
-      this.spd.y = sin(this.step) * 0.5;
+      this.step += fx(0.05);
+      this.spd.y = mul(sin(this.step), 0.5);
     }
 
     // collect
@@ -113,7 +113,7 @@ export class FlyFruit extends GameObject {
     } else {
       // The cart recomputes off from the local 0 here, so it is always 0.25
       // and the wings never actually animate while flying. Kept as written.
-      off = (off + 0.25) % 3;
+      off = mod(off + 0.25, 3);
     }
     g.spr(45 + off, this.x - 6, this.y - 2, 1, 1, true, false);
     g.spr(this.spr, this.x, this.y);

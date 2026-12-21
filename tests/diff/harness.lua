@@ -136,7 +136,8 @@ local function dump(tick)
   out[#out + 1] = base .. ".type\ts\t" .. type_name(o.type)
   for k in all(sorted_keys(o)) do
    local v = o[k]
-   if (k != "type" and type(v) != "function") walk(out, base .. "." .. k, v, 1)
+   -- type is written above; __ fields are the driver's (see set_fields)
+   if (k != "type" and sub(k, 1, 2) != "__" and type(v) != "function") walk(out, base .. "." .. k, v, 1)
   end
  end
  __out(table.concat(out, "\n"))
@@ -150,7 +151,21 @@ local function set_fields(tick)
  end
 end
 
+-- A TAS chest seed (tests/diff/tas.ts): on the chest's last frame, rnd
+-- returns seed+1 plus 0x0.0001, as in Celia's vanilla_seeds.lua.
+local function seed_chests()
+ local update = chest.update
+ chest.update = function(this)
+  if (this.__tas_seed == nil or this.timer > 1) return update(this)
+  local real = rnd
+  rnd = function() return this.__tas_seed + 1 + 0x0.0001 end
+  update(this)
+  rnd = real
+ end
+end
+
 function __run()
+ seed_chests()
  _init()
  if __case.level then
   -- The port starts seconds and minutes at 0; the cart only sets them in
