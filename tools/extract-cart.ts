@@ -5,6 +5,7 @@
  *                             public/assets/map.json
  *                             public/assets/flags.json
  *                             public/assets/sfx.json
+ *                             public/favicon.png
  *
  * This tool is our own code (MIT). Its *output* is derived from Celeste Classic
  * and is covered by CC BY-NC-SA 4.0 (see LICENSE-ASSETS).
@@ -284,6 +285,34 @@ export function parseMusic(lines: string[]): MusicJson[] {
   });
 }
 
+/** The sprite the page's icon is made from: the strawberry. */
+export const ICON_SPRITE = 26;
+
+/**
+ * Cuts one 8x8 sprite out of the sheet and scales it up `scale` times with
+ * square pixels, as RGBA. Colour 0 is see-through, as it is when the game
+ * draws a sprite.
+ */
+export function spriteRgba(gfx: Uint8Array, sprite: number, scale: number): Uint8Array {
+  const size = 8 * scale;
+  const rgba = new Uint8Array(size * size * 4);
+  const sx = (sprite % 16) * 8;
+  const sy = Math.floor(sprite / 16) * 8;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const index = gfx[(sy + Math.floor(y / scale)) * SHEET_W + sx + Math.floor(x / scale)] & 0xf;
+      if (index === 0) continue;
+      const colour = PICO8_PALETTE[index];
+      const i = (y * size + x) * 4;
+      rgba[i + 0] = (colour >> 16) & 0xff;
+      rgba[i + 1] = (colour >> 8) & 0xff;
+      rgba[i + 2] = colour & 0xff;
+      rgba[i + 3] = 0xff;
+    }
+  }
+  return rgba;
+}
+
 // ---------------------------------------------------------------------------
 // Minimal PNG writer (8-bit RGBA, no interlacing)
 // ---------------------------------------------------------------------------
@@ -394,12 +423,18 @@ function main(): void {
   );
   writeFileSync(resolve(outDir, 'flags.json'), JSON.stringify(Array.from(flags)));
   writeFileSync(resolve(outDir, 'sfx.json'), JSON.stringify(audio));
+  // 64x64, so the icon stays sharp on high-density screens.
+  writeFileSync(
+    resolve(root, 'public/favicon.png'),
+    encodePng(64, 64, spriteRgba(gfx, ICON_SPRITE, 8)),
+  );
 
   const usedTiles = new Set(tiles).size;
   const usedColours = new Set(gfx).size;
   console.log(`sprites.png  ${SHEET_W}x${SHEET_H}, ${usedColours} palette entries used`);
   console.log(`map.json     ${MAP_W}x${MAP_H} tiles, ${usedTiles} distinct`);
   console.log(`flags.json   256 sprite flag bytes`);
+  console.log(`favicon.png  sprite ${ICON_SPRITE}, 64x64`);
 
   const usedSfx = audio.sfx.filter((s) =>
     s.notes.some((_, i) => i % FIELDS_PER_NOTE === 2 && s.notes[i] > 0),

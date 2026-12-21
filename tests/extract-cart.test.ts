@@ -9,6 +9,7 @@ import {
   parseSfx,
   parseMusic,
   gfxToRgba,
+  spriteRgba,
   encodePng,
   SHEET_W,
   SHEET_H,
@@ -131,6 +132,22 @@ describe('gfxToRgba', () => {
 
   it('covers all 16 palette entries with distinct colours', () => {
     expect(new Set(PICO8_PALETTE).size).toBe(16);
+  });
+});
+
+describe('spriteRgba', () => {
+  it('cuts one sprite out and scales it up, with colour 0 see-through', () => {
+    // Sprite 17 (column 1, row 1): colour 8 at its top-left pixel, 0 elsewhere.
+    const gfx = new Uint8Array(SHEET_W * SHEET_H);
+    gfx[8 * SHEET_W + 8] = 8;
+    const rgba = spriteRgba(gfx, 17, 2);
+    expect(rgba.length).toBe(16 * 16 * 4);
+    const px = (x: number, y: number) =>
+      Array.from(rgba.slice((y * 16 + x) * 4, (y * 16 + x) * 4 + 4));
+    expect(px(0, 0)).toEqual([0xff, 0x00, 0x4d, 0xff]);
+    expect(px(1, 1)).toEqual([0xff, 0x00, 0x4d, 0xff]);
+    expect(px(2, 0)).toEqual([0, 0, 0, 0]);
+    expect(px(0, 2)).toEqual([0, 0, 0, 0]);
   });
 });
 
