@@ -97,6 +97,8 @@ describe('host migration', () => {
   const colours = (p: Player): Record<string, number> =>
     Object.fromEntries(p.session.roster().map((view) => [view.name, view.colour]));
 
+  const hostNotes = (p: Player): string[] => p.notes.filter((n) => n.includes('host'));
+
   it('passes the room to whoever has been in it longest', async () => {
     const host = await enter('host', true);
     const zoe = await enter('zoe');
@@ -109,11 +111,13 @@ describe('host migration', () => {
     for (const p of [zoe, bob, carol]) expect(names(p)).toEqual(['bob', 'carol', 'zoe']);
     delete before.host;
     expect(colours(bob)).toEqual(before);
-    expect(bob.notes.filter((n) => n.includes('left'))).toEqual(['host left the climb']);
+    expect(bob.notes.slice(-2)).toEqual(['host left the climb', 'zoe is now the host']);
+    expect(zoe.notes.slice(-2)).toEqual(['host left the climb', 'you are now the host']);
 
     // The new host admits people, and the next handover works the same way.
     const dave = await enter('dave');
     expect(dave.session.isJoined).toBe(true);
+    expect(dave.notes).toEqual([]);
     expect(colours(dave).dave).toBe(0); // the old host's colour, now free
     await zoe.leave();
     expect(hosts(bob, carol, dave)).toEqual(['bob', 'bob', 'bob']);
@@ -166,14 +170,19 @@ describe('host migration', () => {
     vi.spyOn(alice.transport, 'send').mockImplementation(() => {});
     await host.leave();
     expect(hosts(bob, carol)).toEqual(['alice', 'alice']);
+    expect(hostNotes(carol)).toEqual(['host left the climb']); // not until she hosts
     await vi.advanceTimersByTimeAsync(HOST_ANSWER_MS + 2000);
     expect(hosts(bob, carol)).toEqual(['bob', 'bob']);
+
+    expect(hostNotes(carol)).toEqual(['host left the climb', 'bob is now the host']);
+    expect(hostNotes(bob)).toEqual(['host left the climb', 'you are now the host']);
 
     // Once she thaws, she is first in line again.
     vi.mocked(alice.transport.send).mockRestore();
     await vi.advanceTimersByTimeAsync(3000);
     expect(hosts(alice, bob, carol)).toEqual(['alice', 'alice', 'alice']);
     for (const p of [alice, bob, carol]) expect(names(p)).toEqual(['alice', 'bob', 'carol']);
+    for (const p of [bob, carol]) expect(p.notes).toContain('alice is now the host');
   });
 
   it('merges two hosts once they can reach each other', async () => {
@@ -206,8 +215,29 @@ describe('host migration', () => {
     await vi.advanceTimersByTimeAsync(3000);
     expect(hosts(alice, bob, back)).toEqual(['alice', 'alice', 'alice']);
     for (const p of [alice, bob, back]) expect(names(p)).toEqual(['alice', 'back', 'bob']);
+    expect(hostNotes(back)).toEqual([]);
+    expect(hostNotes(bob)).toEqual(['host left the climb', 'alice is now the host']);
     expect(back.session.platformPhase()).toBe(alice.session.platformPhase());
     expect(new Set(Object.values(colours(back))).size).toBe(3);
+  });
+
+  it('takes a reloaded host back in even if the new host greets it first', async () => {
+    const host = await enter('host', true);
+    const alice = await enter('alice');
+    const bob = await enter('bob');
+    await vi.advanceTimersByTimeAsync(5000);
+    await host.leave();
+    await vi.advanceTimersByTimeAsync(2500);
+
+    // Its opening messages are lost, so it hears from alice before it speaks.
+    const send = vi.spyOn(PatchyTransport.prototype, 'send').mockImplementation(() => {});
+    const back = await enter('back', true, 9000);
+    send.mockRestore();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(hosts(alice, bob, back)).toEqual(['alice', 'alice', 'alice']);
+    for (const p of [alice, bob, back]) expect(names(p)).toEqual(['alice', 'back', 'bob']);
+    expect(hostNotes(back)).toEqual([]);
+    expect(hostNotes(bob)).toEqual(['host left the climb', 'alice is now the host']);
   });
 
   it('is not thrown out by a second host on another version', async () => {

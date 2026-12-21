@@ -72,7 +72,7 @@ const SAME_ROOM_MS = 1000;
 const CHAT_WINDOW_MS = 3000;
 const CHAT_MAX_BURST = 5;
 
-/** One line in the room chat feed (a peer's message or a join/leave note). */
+/** One line in the room chat feed: a player's message, or a note about the room. */
 export interface ChatEvent {
   kind: 'chat' | 'system';
   from: PeerId;
@@ -193,6 +193,8 @@ export class Session {
   private awaitingHostSince: number | null = null;
   /** Those who did not answer as host in time during this election. */
   private readonly passedOver = new Set<PeerId>();
+  /** The last host known to be acting as one, to tell the chat when it changes. */
+  private confirmedHost: PeerId | null = null;
   /** Other hosts whose claim we rejected, and who have yet to hear ours. */
   private readonly rivals = new Set<PeerId>();
   private readonly players = new Map<PeerId, PlayerInfo>();
@@ -251,6 +253,7 @@ export class Session {
     this.seniority = [this.self.id];
     if (this.createdRoom) {
       this.hostId = this.self.id;
+      this.confirmedHost = this.self.id;
       this.epoch = this.now();
       this.epochClock = this.self.id;
     }
@@ -294,6 +297,7 @@ export class Session {
     this.awaitingHostSince = null;
     this.passedOver.clear();
     this.rivals.clear();
+    this.confirmedHost = null;
     this.hasJoined = false;
     this.wasRefused = false;
     this.players.clear();
@@ -426,7 +430,7 @@ export class Session {
     return this.joined.on(cb);
   }
 
-  /** Fires for player chat lines (including our own) and room join/leave notes. */
+  /** Fires for player chat lines (including our own) and notes on who joined, left or now hosts. */
   onChat(cb: (event: ChatEvent) => void): Unsubscribe {
     return this.chatReceived.on(cb);
   }
@@ -561,23 +565,48 @@ export class Session {
     }
     this.sortPlayers();
     this.broadcastLobby();
+    this.confirmHost();
+  }
+
+  /** Notes who is now acting as host, and says so in the chat if that changed. */
+  private confirmHost(quiet = false): void {
+    const id = this.hostId;
+    if (id === null || id === this.confirmedHost) return;
+    const isFirst = this.confirmedHost === null;
+    this.confirmedHost = id;
+    const player = this.players.get(id);
+    if (quiet || isFirst || !player) return;
+    const isSelf = id === this.self.id;
+    this.systemNote(
+      player,
+      isSelf ? 'you are now the host' : `${player.name || 'unnamed'} is now the host`,
+    );
   }
 
   /**
    * Whether to follow `rival`, who says they are hosting, over our current
    * host (who may be us). Two hosts can appear when a connection drops, or
    * when a host reloads and reopens a room that carried on without them.
-   * The earlier admitted wins; between strangers, the longer-open room does.
+   * The longer-open room wins; within one room, whoever was admitted earlier.
+   * Age comes first because a reloaded host may have admitted the real one,
+   * and would then count itself the senior of the two.
    * When in doubt we stay put: a host repeats its claim every second.
    */
   private outranksHost(rival: PeerId, epoch: Epoch): boolean {
     if (this.hostId === null || this.awaitingHostSince !== null) return true;
+    const lead = this.roomAgeLead(rival, epoch);
+    if (lead === null) return false;
+    if (Math.abs(lead) > SAME_ROOM_MS) return lead > 0;
     const rivalRank = this.seniority.indexOf(rival);
     const hostRank = this.seniority.indexOf(this.hostId);
-    if (rivalRank >= 0 && hostRank >= 0) return rivalRank < hostRank;
+    return rivalRank >= 0 && hostRank >= 0 && rivalRank < hostRank;
+  }
+
+  /** How much longer than ours a rival's room has been open, if we can tell. */
+  private roomAgeLead(rival: PeerId, epoch: Epoch): number | null {
     const ours = this.openedAt();
     const theirs = this.toOwnTime(rival, epoch);
-    return ours !== null && theirs !== null && theirs < ours - SAME_ROOM_MS;
+    return ours === null || theirs === null ? null : ours - theirs;
   }
 
   private handleRoster(msg: WelcomeMessage | LobbyMessage, from: PeerId): void {
@@ -593,6 +622,9 @@ export class Session {
     if (!this.hasJoined && !listed) return;
 
     const steppingDown = this.isHost;
+    // A reloaded host coming back has only just arrived: no change to report.
+    const isOtherRoom =
+      steppingDown && Math.abs(this.roomAgeLead(from, msg.epoch) ?? 0) > SAME_ROOM_MS;
     const followers = steppingDown ? [...this.peers.keys()] : [];
     this.hostId = msg.hostId;
     this.epoch = msg.epoch;
@@ -601,6 +633,7 @@ export class Session {
     this.passedOver.clear();
     // Stepping down is joining their room: its players are not newcomers.
     this.applyRoster(msg.players, this.hasJoined && !steppingDown);
+    this.confirmHost(isOtherRoom);
     for (const id of followers) {
       if (id !== msg.hostId) this.transport.send(id, { ...msg, t: 'lobby' });
     }
@@ -636,9 +669,9 @@ export class Session {
       this.epochClock = this.self.id;
     }
     this.removePeer(id);
+    if (departed && this.hasJoined) this.announce(departed, 'left');
     if (wasHost) this.electHost();
     else if (wasKnown) this.broadcastLobby();
-    if (departed && this.hasJoined) this.announce(departed, 'left');
     if (wasKnown || wasHost) this.rosterChanged.emit();
   }
 
@@ -757,14 +790,17 @@ export class Session {
   }
 
   private announce(player: PlayerInfo, event: 'joined' | 'left'): void {
-    const { id, name, colour } = player;
+    this.systemNote(player, `${player.name || 'unnamed'} ${event} the climb`);
+  }
+
+  private systemNote({ id, name, colour }: PlayerInfo, text: string): void {
     this.chatReceived.emit({
       kind: 'system',
       from: id,
       name,
       colour,
-      isSelf: false,
-      text: `${name || 'unnamed'} ${event} the climb`,
+      isSelf: id === this.self.id,
+      text,
     });
   }
 
