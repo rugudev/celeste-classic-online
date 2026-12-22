@@ -117,6 +117,7 @@ describe('drafts', () => {
 
   it('are stored as they are, and listed in the game only once playable', () => {
     const good = newDraft();
+    good.title = 'good';
     const broken = newDraft();
     broken.title = 'broken';
     broken.levels[0].tiles.fill(0);
@@ -126,6 +127,25 @@ describe('drafts', () => {
     expect(loadPlayableCourses().map((c) => c.course.id)).toEqual([good.id]);
     deleteDraft(good.id);
     expect(loadDrafts().map((d) => d.id)).toEqual([broken.id]);
+  });
+
+  it('are not kept while blank, as New course makes them', () => {
+    const draft = newDraft();
+    saveDraft(draft);
+    expect(loadDrafts()).toEqual([]);
+    draft.levels[0].tiles[5 * N + 5] = PlayerSpawn.tile + 1;
+    saveDraft(draft);
+    expect(loadDrafts().map((d) => d.id)).toEqual([draft.id]);
+    // Undone back to blank, it goes again.
+    draft.levels[0].tiles[5 * N + 5] = 0;
+    saveDraft(draft);
+    expect(loadDrafts()).toEqual([]);
+    // One stored blank by an older build is not offered as a course.
+    localStorage.setItem(
+      'celeste-classic-online.editor.drafts',
+      JSON.stringify([draftToJson(draft)]),
+    );
+    expect(loadPlayableCourses()).toEqual([]);
   });
 
   it('read back exactly, and refuse what is not a draft', () => {

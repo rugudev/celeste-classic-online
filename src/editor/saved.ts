@@ -12,6 +12,7 @@ import {
   draftFromJson,
   draftRoutes,
   draftToJson,
+  isBlank,
   problems,
   toCourse,
   type Draft,
@@ -32,8 +33,16 @@ export function loadDrafts(): Draft[] {
   });
 }
 
-/** Saves `draft`, replacing any with its id, and puts it first. */
+/**
+ * Saves `draft`, replacing any with its id, and puts it first. A blank one,
+ * as New course makes it, is not kept: opening the editor or starting a
+ * course leaves nothing behind until something is made.
+ */
 export function saveDraft(draft: Draft): void {
+  if (isBlank(draft)) {
+    deleteDraft(draft.id);
+    return;
+  }
   const others = stored().filter((json) => draftFromJson(json)?.id !== draft.id);
   writeStored(KEY, [draftToJson(draft), ...others]);
 }
@@ -54,6 +63,8 @@ export interface PlayableCourse {
 /** The drafts that can be played, for the game's picker. */
 export function loadPlayableCourses(): PlayableCourse[] {
   return loadDrafts().flatMap((draft) =>
-    problems(draft).length === 0 ? [{ course: toCourse(draft), routes: draftRoutes(draft) }] : [],
+    problems(draft).length === 0 && !isBlank(draft)
+      ? [{ course: toCourse(draft), routes: draftRoutes(draft) }]
+      : [],
   );
 }

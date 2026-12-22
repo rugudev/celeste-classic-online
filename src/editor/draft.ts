@@ -90,6 +90,29 @@ export function newDraft(random: () => number = Math.random): Draft {
   };
 }
 
+/**
+ * Whether the draft is still just as `newDraft` made it, apart from its id:
+ * nothing worth keeping, so it is not stored or offered as a course.
+ */
+export function isBlank(draft: Draft): boolean {
+  const fresh = newDraft();
+  if (draft.levels.length !== 1) return false;
+  const [level] = draft.levels;
+  const blank = fresh.levels[0];
+  return (
+    draft.fileId === fresh.fileId &&
+    draft.title === fresh.title &&
+    draft.levelLabel === fresh.levelLabel &&
+    level.tiles.every((t, i) => t === blank.tiles[i]) &&
+    level.title === blank.title &&
+    level.music === blank.music &&
+    level.hintLines.length === 0 &&
+    level.hintY === blank.hintY &&
+    level.messages.size === 0 &&
+    level.routes.length === 0
+  );
+}
+
 export function cloneLevel(level: DraftLevel): DraftLevel {
   return {
     ...level,
