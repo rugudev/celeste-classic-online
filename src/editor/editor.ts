@@ -1,16 +1,21 @@
 /**
- * The course editor's page: levels on the left, the room in the middle, what
- * to paint and the level's settings on the right. Our own code (MIT).
+ * The course editor's page: the levels as squares on the left, the room in
+ * the middle, and on the right one box with three tabs: what to paint, the
+ * level shown and the whole course. The three boxes are the room's height.
+ * Our own code (MIT).
  *
- * Painting and every field edit change the draft, which is saved to this
- * browser straight away. Playtest runs the draft in a real `World`, from the
- * level on screen, and comes back to whichever level it ended on.
+ * A level is named on its square, and its hint and messages are typed on the
+ * room itself, with the text tool. Painting and every edit change the draft,
+ * which is saved to this browser straight away. Playtest runs the draft in a
+ * real `World`, from the level on screen, and comes back to whichever level
+ * it ended on.
  */
 
 import { Gfx } from '../engine/gfx.ts';
 import type { Pico8Audio } from '../engine/audio.ts';
 import { Input, isEditableTarget } from '../engine/input.ts';
 import { startLoop, type Loop } from '../engine/loop.ts';
+import { cssColour } from '../engine/palette.ts';
 import type { CartAssets } from '../assets.ts';
 import {
   LEVEL_TILES,
@@ -23,10 +28,19 @@ import {
   CourseError,
   parseCourse,
 } from '../game/course-file.ts';
+import type { Level } from '../game/course.ts';
 import { CART_TYPES } from '../game/objects/index.ts';
 import { drawHint } from '../game/text.ts';
 import { World } from '../game/world.ts';
 import { button, el } from '../ui/dom.ts';
+import {
+  climberIcon,
+  editorIcon,
+  flagIcon,
+  pixelText,
+  uiIcon,
+  type EditorIconName,
+} from '../ui/icons.ts';
 import { parseCourseRoutes, startingDjump } from '../ui/routes.ts';
 import { GROUND_TILES, paintGround, retileAround } from './autotile.ts';
 import { ClearRecorder } from './clears.ts';
@@ -57,6 +71,11 @@ import { deleteDraft, loadDrafts, saveDraft } from './saved.ts';
 const N = LEVEL_TILES;
 /** On-screen pixels per PICO-8 pixel for the room. */
 const ROOM_SCALE = 4;
+/** The PICO-8 font: 4px a letter, gap included, and the hint's 8px a line. */
+const LETTER_W = 4;
+const LINE_H = 8;
+/** The lowest a hint can start, in PICO-8 pixels from the top. */
+const MAX_HINT_Y = 120;
 /** Songs the cart's own rooms start, and "stop". */
 const SONGS: readonly { value: number | null; label: string }[] = [
   { value: null, label: 'keep playing' },
@@ -69,9 +88,15 @@ const SONGS: readonly { value: number | null; label: string }[] = [
 ];
 const UNDO_LIMIT = 200;
 
-function field(label: string, input: HTMLElement): HTMLLabelElement {
+type Tab = 'paint' | 'level' | 'course';
+const TABS: readonly Tab[] = ['paint', 'level', 'course'];
+/** Painting tiles, or typing the room's hint and messages on it. */
+type Tool = 'paint' | 'text';
+
+function field(label: string, input: HTMLElement, help?: string): HTMLLabelElement {
   const node = el('label', 'ed-field');
   node.append(el('span', 'ed-label', label), input);
+  if (help) node.append(el('span', 'ed-help', help));
   return node;
 }
 
@@ -81,6 +106,22 @@ function textInput(max: number, onInput: (value: string) => void): HTMLInputElem
   input.spellcheck = false;
   input.addEventListener('input', () => onInput(input.value));
   return input;
+}
+
+/** A square icon button: the icon, with its name as the tooltip. */
+function iconButton(icon: EditorIconName, name: string, onClick: () => void): HTMLButtonElement {
+  const b = button('ed-icon', undefined, onClick);
+  b.title = name;
+  b.setAttribute('aria-label', name);
+  b.append(editorIcon(icon));
+  return b;
+}
+
+/** A toolbar button: the icon over its name. */
+function toolButton(icon: EditorIconName, name: string, onClick: () => void): HTMLButtonElement {
+  const b = button('ed-tool', undefined, onClick);
+  b.append(editorIcon(icon), el('span', undefined, name));
+  return b;
 }
 
 /** A small canvas showing one tile, for palette buttons. */
@@ -108,10 +149,24 @@ function tileIcon(gfx: Gfx, brush: Brush): HTMLCanvasElement {
   return canvas;
 }
 
+/**
+ * The size of a monospace font whose letters are `advance` pixels apart, so
+ * text typed over the room lines up with the PICO-8 letters drawn under it.
+ */
+function monospaceSize(advance: number): number {
+  const ctx = document.createElement('canvas').getContext('2d');
+  if (!ctx) return advance / 0.6;
+  ctx.font = getComputedStyle(document.body).font;
+  ctx.font = ctx.font.replace(/\d+(\.\d+)?px/, '100px');
+  const width = ctx.measureText('0').width;
+  return width > 0 ? (100 * advance) / width : advance / 0.6;
+}
+
 export class Editor {
   private draft: Draft;
   private current = 0;
   private brush: Brush = GROUND;
+  private tool: Tool = 'paint';
   private readonly undo: Draft[] = [];
   private readonly redo: Draft[] = [];
   /** Whether the stroke in progress has already pushed an undo step. */
@@ -119,19 +174,27 @@ export class Editor {
   private painting: 'paint' | 'erase' | null = null;
   private hover: { x: number; y: number } | null = null;
   private play: { world: World; loop: Loop } | null = null;
+  /** The level being dragged to a new place, by index. */
+  private dragFrom: number | null = null;
+  /** The hint being dragged up or down: where the pointer took hold of it. */
+  private hintDrag: { offset: number } | null = null;
+  /** The message tile whose text is open on the room, as `x,y`. */
+  private messageCell: string | null = null;
 
   private readonly gfx: Gfx;
   private readonly input = new Input();
   private readonly root = el('div', 'ed');
   private readonly roomCanvas = el('canvas', 'ed-room');
   private readonly roomCtx: CanvasRenderingContext2D;
-  private readonly status = el('div', 'ed-status');
-  private readonly levelList = el('ol', 'ed-levels');
-  private readonly problemList = el('ul', 'ed-problems');
-  /** Which rooms have a recorded clear: optional, and what the title race plays. */
-  private readonly clearList = el('p', 'ed-note');
+  private readonly status = el('span', 'ed-status');
+  private readonly squares = el('div', 'ed-squares');
+  private readonly problemList = el('ul', 'ed-checks-list');
   private readonly brushButtons = new Map<Brush, HTMLButtonElement>();
   private readonly sheetCanvas = el('canvas', 'ed-sheet');
+  private readonly tabButtons = new Map<Tab, HTMLButtonElement>();
+  private readonly tabPanels = new Map<Tab, HTMLElement>();
+  private readonly paintTool = button('ed-icon', undefined, () => this.setTool('paint'));
+  private readonly textTool = button('ed-icon', undefined, () => this.setTool('text'));
   private readonly courseSelect = el('select', 'field');
   private readonly courseTitle = textInput(MAX_COURSE_TITLE, (v) =>
     this.change(() => (this.draft.title = v), false),
@@ -139,15 +202,20 @@ export class Editor {
   private readonly levelLabel = textInput(MAX_LEVEL_LABEL, (v) =>
     this.change(() => (this.draft.levelLabel = v), false),
   );
-  private readonly levelTitle = textInput(MAX_LEVEL_TITLE, (v) =>
-    this.change(() => (this.level.title = v), false),
-  );
+  private readonly levelName = el('strong', 'ed-level-name');
   private readonly music = el('select', 'field');
-  private readonly hint = el('textarea', 'field ed-hint');
-  private readonly hintY = el('input', 'field');
-  private readonly messages = el('div', 'ed-messages');
-  private readonly playButton = button('primary', 'PLAYTEST', () => this.togglePlay());
-  private readonly saveButton = button('', 'SAVE', () => void this.saveToFile(false));
+  private readonly textList = el('div', 'ed-text-list');
+  /** The hint, typed over the room: the room's own letters show through it. */
+  private readonly hintBox = el('div', 'ed-hint-box');
+  private readonly hintArea = el('textarea', 'ed-hint-area');
+  private readonly hintHandle = button('ed-handle', undefined, () => this.hintArea.focus());
+  private readonly hintTag = el('span', 'ed-hint-tag');
+  private readonly messageBox = el('div', 'ed-message hidden');
+  private readonly messageArea = el('textarea', 'field');
+  private readonly messageLabel = el('span', 'ed-label');
+  private readonly playButton = button('ed-play', undefined, () => this.togglePlay());
+  private readonly playLabel = el('span', undefined, 'PLAYTEST');
+  private readonly saveButton = toolButton('save', 'SAVE', () => void this.saveToFile(false));
   private readonly fileNote = el('span', 'ed-file');
   /**
    * The file each draft was opened from or saved to, this visit: Save writes
@@ -174,8 +242,12 @@ export class Editor {
     this.roomCtx = ctx;
     this.build();
     host.append(this.root);
+    this.hintArea.style.fontSize = `${monospaceSize(LETTER_W * ROOM_SCALE)}px`;
     this.input.attach(window);
     window.addEventListener('keydown', (e) => this.onKey(e));
+    this.setBrush(GROUND);
+    this.setTool('paint');
+    this.showTab('paint');
     this.refresh();
   }
 
@@ -186,37 +258,61 @@ export class Editor {
   // -- building ---------------------------------------------------------------
 
   private build(): void {
+    const body = el('div', 'ed-body');
+    body.append(this.buildLevels(), this.buildStage(), this.buildTabs());
+    this.root.append(this.buildBar(), body);
+  }
+
+  private buildBar(): HTMLElement {
     const bar = el('header', 'ed-bar');
-    const back = el('a', 'ed-back', '< back to the game');
+    const back = el('a', 'ed-back');
     back.href = './';
-    this.courseSelect.addEventListener('change', () => this.openCourse(this.courseSelect.value));
-    bar.append(
-      back,
-      field('course', this.courseSelect),
-      field('title', this.courseTitle),
-      field('banner word', this.levelLabel),
-      button('', 'NEW', () => this.newCourse()),
-      button('', 'OPEN', () => void this.openFromFile()),
+    back.title = 'Back to the game';
+    back.setAttribute('aria-label', 'Back to the game');
+    back.append(uiIcon('back'));
+    const heading = el('div', 'ed-heading');
+    const name = el('h1', 'ed-title');
+    name.setAttribute('aria-label', 'Course editor');
+    name.append(pixelText('course editor'));
+    heading.append(name, this.fileNote);
+    const file = el('div', 'ed-file-tools');
+    file.setAttribute('role', 'group');
+    file.setAttribute('aria-label', 'File');
+    file.append(
+      toolButton('new', 'NEW', () => this.newCourse()),
+      toolButton('open', 'OPEN', () => void this.openFromFile()),
       this.saveButton,
-      button('', 'SAVE AS', () => void this.saveToFile(true)),
-      button('', 'DELETE', () => this.deleteCourse()),
-      this.fileNote,
-      this.playButton,
+      toolButton('saveAs', 'SAVE AS', () => void this.saveToFile(true)),
     );
-    this.levelLabel.placeholder = 'e.g. lesson';
+    const face = el('span', 'ed-play-face');
+    face.append(climberIcon(cssColour(8), 2));
+    this.playButton.append(face, this.playLabel);
+    bar.append(back, heading, file, this.playButton);
+    return bar;
+  }
 
-    const left = el('aside', 'ed-left');
-    const levelButtons = el('div', 'ed-row');
-    levelButtons.append(
-      button('', '+', () => this.addLevel()),
-      button('', 'COPY', () => this.duplicateLevel()),
-      button('', '↑', () => this.moveLevel(-1)),
-      button('', '↓', () => this.moveLevel(1)),
-      button('', 'DEL', () => this.removeLevel()),
+  private buildLevels(): HTMLElement {
+    const card = el('aside', 'ed-card ed-levels');
+    const head = el('div', 'ed-card-head');
+    const title = el('h2', 'ed-h');
+    title.setAttribute('aria-label', 'Levels');
+    title.append(pixelText('levels'));
+    head.append(
+      title,
+      iconButton('plus', 'Add a level after this one', () => this.addLevel()),
     );
-    left.append(el('h2', 'ed-h', 'levels'), this.levelList, levelButtons);
-    left.append(el('p', 'ed-note', 'The last level is the summit.'));
+    const scroll = el('div', 'ed-squares-scroll');
+    scroll.append(this.squares);
+    const foot = el('div', 'ed-card-foot');
+    foot.append(
+      iconButton('copy', 'Copy this level', () => this.duplicateLevel()),
+      iconButton('trash', 'Delete this level', () => this.removeLevel()),
+    );
+    card.append(head, scroll, foot);
+    return card;
+  }
 
+  private buildStage(): HTMLElement {
     const middle = el('section', 'ed-middle');
     this.roomCanvas.width = 128;
     this.roomCanvas.height = 128;
@@ -228,21 +324,120 @@ export class Editor {
       this.hover = null;
       this.drawRoom();
     });
+    this.roomCanvas.addEventListener('dblclick', (e) => this.onDoubleClick(e));
     window.addEventListener('pointerup', () => this.endStroke());
     this.roomCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    const frame = el('div', 'ed-frame');
-    frame.append(this.roomCanvas, this.playNote);
-    middle.append(
-      frame,
-      this.status,
-      el('p', 'ed-note', 'Left click paints, right click erases. Ctrl+Z undoes.'),
-      el('h2', 'ed-h', 'problems'),
-      this.problemList,
-      el('h2', 'ed-h', 'recorded clears'),
-      this.clearList,
-    );
 
-    const right = el('aside', 'ed-right');
+    this.buildHint();
+    this.buildMessageBox();
+    const frame = el('div', 'ed-frame');
+    frame.append(this.roomCanvas, this.hintBox, this.messageBox, this.playNote);
+    const stage = el('div', 'ed-stage');
+    stage.append(frame);
+
+    this.paintTool.title = 'Paint (left click paints, right click erases)';
+    this.paintTool.setAttribute('aria-label', 'Paint');
+    this.textTool.title = 'Text: type the hint and messages on the room (T)';
+    this.textTool.setAttribute('aria-label', 'Text');
+    this.textTool.append(editorIcon('text'));
+    const tools = el('div', 'ed-tools');
+    tools.append(this.paintTool, this.textTool, this.status);
+
+    const checks = el('div', 'ed-checks');
+    checks.append(el('span', 'ed-label', 'checks'), this.problemList);
+    middle.append(stage, tools, checks);
+    return middle;
+  }
+
+  private buildHint(): void {
+    const area = this.hintArea;
+    area.spellcheck = false;
+    area.wrap = 'off';
+    area.placeholder = 'type a hint';
+    area.setAttribute('aria-label', `Hint: up to ${MAX_HINT_LINES} lines of ${MAX_HINT_LINE}`);
+    area.addEventListener('input', () => this.typeHint());
+    area.addEventListener('keydown', (e) => {
+      if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        this.nudgeHint(e.key === 'ArrowUp' ? -1 : 1, e.shiftKey);
+        e.preventDefault();
+      }
+    });
+    const handle = this.hintHandle;
+    handle.title = 'Drag to move the hint up or down (or Alt+arrows while typing)';
+    handle.setAttribute('aria-label', 'Move the hint: arrow keys');
+    handle.append(editorIcon('drag'));
+    handle.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        this.nudgeHint(e.key === 'ArrowUp' ? -1 : 1, e.shiftKey);
+        e.preventDefault();
+      }
+    });
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const top = this.roomCanvas.getBoundingClientRect().top;
+      this.hintDrag = { offset: (e.clientY - top) / ROOM_SCALE - this.level.hintY };
+      this.pushUndo();
+      handle.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    handle.addEventListener('pointermove', (e) => {
+      if (!this.hintDrag) return;
+      const top = this.roomCanvas.getBoundingClientRect().top;
+      const y = Math.round((e.clientY - top) / ROOM_SCALE - this.hintDrag.offset);
+      const hintY = Math.max(0, Math.min(MAX_HINT_Y, y));
+      if (hintY === this.level.hintY) return;
+      this.level.hintY = hintY;
+      this.drawRoom();
+    });
+    const drop = (): void => {
+      if (!this.hintDrag) return;
+      this.hintDrag = null;
+      saveDraft(this.draft);
+      this.refresh(false);
+    };
+    handle.addEventListener('pointerup', drop);
+    handle.addEventListener('pointercancel', drop);
+    this.hintBox.append(this.hintTag, handle, area);
+  }
+
+  private buildMessageBox(): void {
+    const area = this.messageArea;
+    area.rows = 3;
+    area.maxLength = MAX_PROP_TEXT;
+    area.spellcheck = false;
+    area.addEventListener('input', () => {
+      const cell = this.messageCell;
+      if (cell === null) return;
+      this.change(() => this.level.messages.set(cell, area.value.replaceAll('\n', '#')), false);
+    });
+    area.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        this.closeMessage();
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    });
+    const head = el('div', 'ed-message-head');
+    head.append(
+      this.messageLabel,
+      button('tiny', 'DONE', () => this.closeMessage()),
+    );
+    this.messageBox.append(head, area);
+  }
+
+  private buildTabs(): HTMLElement {
+    const card = el('aside', 'ed-card ed-inspector');
+    const bar = el('div', 'ed-tabs');
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Show');
+    for (const tab of TABS) {
+      const b = button('ed-tab', tab.toUpperCase(), () => this.showTab(tab));
+      this.tabButtons.set(tab, b);
+      bar.append(b);
+    }
+    card.append(bar);
+
+    const paint = el('div', 'ed-panel');
     for (const group of PALETTE) {
       const row = el('div', 'ed-palette');
       for (const brush of group.brushes) {
@@ -253,11 +448,12 @@ export class Editor {
         this.brushButtons.set(brush, b);
         row.append(b);
       }
-      right.append(el('h2', 'ed-h', group.name), row);
+      paint.append(el('h3', 'ed-label', group.name), row);
     }
     this.buildSheet();
-    right.append(el('h2', 'ed-h', 'all tiles'), this.sheetCanvas);
+    paint.append(el('h3', 'ed-label', 'all tiles'), this.sheetCanvas);
 
+    const level = el('div', 'ed-panel');
     for (const song of SONGS) {
       const option = el('option', undefined, song.label);
       option.value = song.value === null ? '' : String(song.value);
@@ -268,33 +464,35 @@ export class Editor {
         () => (this.level.music = this.music.value === '' ? null : Number(this.music.value)),
       ),
     );
-    this.hint.rows = MAX_HINT_LINES;
-    this.hint.spellcheck = false;
-    this.hint.placeholder = `up to ${MAX_HINT_LINES} lines of ${MAX_HINT_LINE} letters`;
-    this.hint.addEventListener('input', () =>
-      this.change(() => (this.level.hintLines = this.hint.value.split('\n')), false),
-    );
-    this.hintY.type = 'number';
-    this.hintY.min = '0';
-    this.hintY.max = '120';
-    this.hintY.addEventListener('input', () =>
-      this.change(
-        () => (this.level.hintY = Math.max(0, Math.floor(Number(this.hintY.value) || 0))),
-        false,
-      ),
-    );
-    right.append(
-      el('h2', 'ed-h', 'level'),
-      field('title (blank: altitude)', this.levelTitle),
-      field('music on arrival', this.music),
-      field('hint on screen', this.hint),
-      field('hint height (px from top)', this.hintY),
-      this.messages,
+    const named = el('div', 'ed-level-head');
+    named.append(this.levelName, el('span', 'ed-help', 'Rename it on its square.'));
+    const text = el('div', 'ed-field');
+    text.append(el('span', 'ed-label', 'text in this room'), this.textList);
+    level.append(
+      named,
+      field('music on arrival', this.music, 'Squares that change the music show a note.'),
+      text,
     );
 
-    const body = el('div', 'ed-body');
-    body.append(left, middle, right);
-    this.root.append(bar, body);
+    const course = el('div', 'ed-panel');
+    this.courseSelect.addEventListener('change', () => this.openCourse(this.courseSelect.value));
+    this.levelLabel.placeholder = 'e.g. lesson';
+    const remove = button('ed-delete', undefined, () => this.deleteCourse());
+    remove.append(editorIcon('trash'), 'DELETE THIS COURSE');
+    course.append(
+      field('course', this.courseSelect, 'Your drafts, saved in this browser.'),
+      field('title', this.courseTitle, 'Shown on the course page and the title card.'),
+      field(
+        'banner word',
+        this.levelLabel,
+        'Replaces the altitude in each room’s banner, like LESSON 1.',
+      ),
+      remove,
+    );
+
+    this.tabPanels.set('paint', paint).set('level', level).set('course', course);
+    card.append(paint, level, course);
+    return card;
   }
 
   /** The cart's sprite sheet, top half: every tile a room can use. */
@@ -325,6 +523,11 @@ export class Editor {
     });
   }
 
+  private showTab(tab: Tab): void {
+    for (const [t, b] of this.tabButtons) b.setAttribute('aria-pressed', String(t === tab));
+    for (const [t, panel] of this.tabPanels) panel.classList.toggle('hidden', t !== tab);
+  }
+
   // -- the draft ----------------------------------------------------------------
 
   /**
@@ -350,39 +553,35 @@ export class Editor {
     to.push(structuredClone(this.draft));
     this.draft = previous;
     this.current = Math.min(this.current, this.draft.levels.length - 1);
+    this.closeMessage();
     saveDraft(this.draft);
+    this.refresh();
+  }
+
+  /** Shows another draft from the start, with nothing to undo. */
+  private show(draft: Draft): void {
+    this.draft = draft;
+    this.current = 0;
+    this.undo.length = 0;
+    this.redo.length = 0;
+    this.closeMessage();
+    saveDraft(draft);
     this.refresh();
   }
 
   private openCourse(id: string): void {
     const draft = loadDrafts().find((d) => d.id === id);
-    if (!draft) return;
-    this.draft = draft;
-    this.current = 0;
-    this.undo.length = 0;
-    this.redo.length = 0;
-    saveDraft(draft);
-    this.refresh();
+    if (draft) this.show(draft);
   }
 
   private newCourse(): void {
-    this.draft = newDraft();
-    this.current = 0;
-    this.undo.length = 0;
-    this.redo.length = 0;
-    saveDraft(this.draft);
-    this.refresh();
+    this.show(newDraft());
   }
 
   private deleteCourse(): void {
     if (!confirm(`Delete "${this.draft.title}"? This cannot be undone.`)) return;
     deleteDraft(this.draft.id);
-    this.draft = loadDrafts()[0] ?? newDraft();
-    this.current = 0;
-    this.undo.length = 0;
-    this.redo.length = 0;
-    saveDraft(this.draft);
-    this.refresh();
+    this.show(loadDrafts()[0] ?? newDraft());
   }
 
   /**
@@ -444,12 +643,7 @@ export class Editor {
       );
       if (same && draft.fileId) draft.id = same.id;
       if (opened.file) this.files.set(draft.id, { file: opened.file, name: opened.name });
-      this.draft = draft;
-      this.current = 0;
-      this.undo.length = 0;
-      this.redo.length = 0;
-      saveDraft(draft);
-      this.refresh();
+      this.show(draft);
       this.status.textContent = `Opened ${opened.name}.`;
     } catch (err) {
       const why = err instanceof CourseError ? err.message : 'it is not a course file';
@@ -457,14 +651,15 @@ export class Editor {
     }
   }
 
-  /** Which file Save writes to, next to the buttons. */
+  /** The course's name and which file Save writes to, under the heading. */
   private showFile(): void {
     const known = this.files.get(this.draft.id);
-    this.fileNote.textContent = known
+    const where = known
       ? `saves to ${known.name}`
       : canSaveInPlace()
         ? 'not saved to a file yet'
         : 'save downloads a copy';
+    this.fileNote.textContent = `${this.draft.title || 'Untitled'} · ${where}`;
     this.saveButton.title = known ? `Save to ${known.name} (Ctrl+S)` : 'Save to a file (Ctrl+S)';
   }
 
@@ -490,25 +685,106 @@ export class Editor {
     });
   }
 
-  private moveLevel(by: -1 | 1): void {
-    const to = this.current + by;
-    if (to < 0 || to >= this.draft.levels.length) return;
+  /**
+   * Moves level `from` to sit before the level now at `before` (the length
+   * of the list for the end). The level on screen stays on screen.
+   */
+  private moveLevel(from: number, before: number): void {
+    const to = before > from ? before - 1 : before;
+    if (to === from || to < 0 || to >= this.draft.levels.length) return;
     this.change(() => {
-      const [level] = this.draft.levels.splice(this.current, 1);
+      const shown = this.level;
+      const [level] = this.draft.levels.splice(from, 1);
       this.draft.levels.splice(to, 0, level);
-      this.current = to;
+      this.current = this.draft.levels.indexOf(shown);
     });
   }
 
   private setBrush(brush: Brush): void {
     this.brush = brush;
     for (const [b, node] of this.brushButtons) node.classList.toggle('active', b === brush);
+    this.paintTool.replaceChildren(tileIcon(this.gfx, brush));
+    this.setTool('paint');
     this.status.textContent = `painting: ${brush.name}`;
+  }
+
+  private setTool(tool: Tool): void {
+    this.tool = tool;
+    this.paintTool.setAttribute('aria-pressed', String(tool === 'paint'));
+    this.textTool.setAttribute('aria-pressed', String(tool === 'text'));
+    this.root.classList.toggle('text-tool', tool === 'text');
+    if (tool === 'paint') this.closeMessage();
+    else
+      this.status.textContent =
+        'Type the hint on the room; drag its handle to move it. Click a message tile to write its message.';
+    this.drawRoom();
+  }
+
+  // -- the hint and messages, on the room --------------------------------------------
+
+  /** Takes what was typed, kept to the hint's lines and letters. */
+  private typeHint(): void {
+    const area = this.hintArea;
+    const lines = area.value
+      .split('\n')
+      .slice(0, MAX_HINT_LINES)
+      .map((l) => l.slice(0, MAX_HINT_LINE));
+    const value = lines.join('\n');
+    if (value !== area.value) {
+      const caret = Math.min(area.selectionStart, value.length);
+      area.value = value;
+      area.setSelectionRange(caret, caret);
+    }
+    this.change(() => (this.level.hintLines = value === '' ? [] : lines), false);
+  }
+
+  private nudgeHint(by: -1 | 1, far: boolean): void {
+    const hintY = Math.max(0, Math.min(MAX_HINT_Y, this.level.hintY + by * (far ? LINE_H : 1)));
+    if (hintY !== this.level.hintY) this.change(() => (this.level.hintY = hintY), false);
+  }
+
+  /** Puts the hint's typing box over the hint the room draws. */
+  private placeHint(): void {
+    const level = this.level;
+    const lines = Math.max(1, level.hintLines.length);
+    const top = (level.hintY - 2) * ROOM_SCALE;
+    this.hintBox.style.top = `${top}px`;
+    this.hintBox.style.height = `${lines * LINE_H * ROOM_SCALE}px`;
+    this.hintArea.style.lineHeight = `${LINE_H * ROOM_SCALE}px`;
+    this.hintBox.classList.toggle('tag-below', top < 24);
+    const used = level.hintLines.filter((l) => l.length > 0).length;
+    const longest = Math.max(0, ...level.hintLines.map((l) => l.length));
+    this.hintTag.textContent = `HINT · ${used} OF ${MAX_HINT_LINES} LINES · ${longest} OF ${MAX_HINT_LINE} LETTERS`;
+  }
+
+  private openMessage(cell: string): void {
+    const text = this.level.messages.get(cell);
+    if (text === undefined) return;
+    this.messageCell = cell;
+    const [x, y] = cell.split(',').map(Number);
+    const tile = 8 * ROOM_SCALE;
+    const box = this.messageBox;
+    box.classList.remove('hidden');
+    box.style.left = `${Math.max(4, Math.min(128 * ROOM_SCALE - 264, x * tile - 116))}px`;
+    const below = y < N - 4;
+    box.style.top = below ? `${(y + 1) * tile + 4}px` : '';
+    box.style.bottom = below ? '' : `${(N - y) * tile + 4}px`;
+    this.messageLabel.textContent = `message at ${cell}`;
+    this.messageArea.value = text.replaceAll('#', '\n');
+    this.messageArea.focus();
+    this.drawRoom();
+  }
+
+  private closeMessage(): void {
+    if (this.messageCell === null) return;
+    this.messageCell = null;
+    this.messageBox.classList.add('hidden');
+    this.drawRoom();
   }
 
   // -- painting -----------------------------------------------------------------
 
-  private cellAt(e: PointerEvent): { x: number; y: number } | null {
+  private cellAt(e: MouseEvent): { x: number; y: number } | null {
     const r = this.roomCanvas.getBoundingClientRect();
     const x = Math.floor(((e.clientX - r.left) / r.width) * N);
     const y = Math.floor(((e.clientY - r.top) / r.height) * N);
@@ -519,6 +795,17 @@ export class Editor {
     if (this.play) return;
     const cell = this.cellAt(e);
     this.hover = cell;
+    if (this.tool === 'text') {
+      if (kind === 'down' && cell) {
+        const key = `${cell.x},${cell.y}`;
+        if (this.level.messages.has(key)) {
+          this.openMessage(key);
+          e.preventDefault();
+        } else this.closeMessage();
+      }
+      this.drawRoom();
+      return;
+    }
     if (kind === 'down') {
       this.painting = e.button === 2 ? 'erase' : e.button === 0 ? 'paint' : null;
       this.strokeSaved = false;
@@ -529,6 +816,23 @@ export class Editor {
     if (cell) {
       const tile = this.level.tiles[cell.y * N + cell.x];
       this.status.textContent = `cell ${cell.x},${cell.y} · tile ${tile} · painting: ${this.brush.name}`;
+    }
+  }
+
+  /** Double-clicking the hint or a message tile while painting starts typing there. */
+  private onDoubleClick(e: MouseEvent): void {
+    if (this.play || this.tool === 'text') return;
+    const cell = this.cellAt(e);
+    if (!cell) return;
+    const key = `${cell.x},${cell.y}`;
+    const y = cell.y * 8;
+    const { hintY, hintLines } = this.level;
+    if (this.level.messages.has(key)) {
+      this.setTool('text');
+      this.openMessage(key);
+    } else if (hintLines.length > 0 && y >= hintY - 8 && y < hintY + hintLines.length * LINE_H) {
+      this.setTool('text');
+      this.hintArea.focus();
     }
   }
 
@@ -583,8 +887,14 @@ export class Editor {
 
   // -- showing ------------------------------------------------------------------
 
+  /**
+   * Redraws everything from the draft. `fields` false is for an edit typed
+   * into one of the fields: the squares (and the title typed on one) stay,
+   * and only the room's picture on its square is redrawn.
+   */
   private refresh(fields = true): void {
     const d = this.draft;
+    const course = toCourse(d);
     this.courseSelect.replaceChildren(
       ...loadDrafts().map((draft) => {
         const option = el('option', undefined, draft.title || 'Untitled');
@@ -593,79 +903,220 @@ export class Editor {
         return option;
       }),
     );
-    this.levelList.replaceChildren(
-      ...d.levels.map((level, i) => {
-        const summit = i === d.levels.length - 1;
-        const name = level.title || `${(i + 1) * 100} m`;
-        const item = el('li', i === this.current ? 'active' : undefined);
-        const mark = level.routes.length > 0 ? ' ✓' : '';
-        const b = button('ed-level', `${i + 1}. ${name}${summit ? ' (summit)' : ''}${mark}`, () => {
-          this.current = i;
-          this.refresh();
-        });
-        item.append(b);
-        return item;
-      }),
-    );
     if (fields) {
+      this.buildSquares(course.levels);
       this.courseTitle.value = d.title;
       this.levelLabel.value = d.levelLabel;
-      this.levelTitle.value = this.level.title;
       this.music.value = this.level.music === null ? '' : String(this.level.music);
-      this.hint.value = this.level.hintLines.join('\n');
-      this.hintY.value = String(this.level.hintY);
+      this.hintArea.value = this.level.hintLines.join('\n');
+      this.buildTextList();
+    } else {
+      const pic = this.squares.children[this.current]?.querySelector('canvas');
+      if (pic) this.drawLevel(course.levels[this.current], pic);
     }
-    this.levelTitle.placeholder = `${(this.current + 1) * 100} m`;
+    this.levelName.textContent = `${this.current + 1}. ${this.level.title || this.altitude(this.current)}`;
     this.showFile();
-    this.buildMessages(fields);
-    const found = problems(d);
-    this.problemList.replaceChildren(
-      ...(found.length > 0 ? found : ['None: this course is in the game’s course picker.']).map(
-        (p) => el('li', found.length > 0 ? 'bad' : 'good', p),
-      ),
-    );
-    const rooms = d.levels.length - 1;
-    const cleared = d.levels.slice(0, rooms).filter((l) => l.routes.length > 0).length;
-    this.clearList.textContent =
-      rooms === 0
-        ? 'A course of one room is all summit: there is nothing to clear.'
-        : `${cleared} of ${rooms} rooms (✓ in the list). Optional: playtest a room to ` +
-          'record a clear; painting it forgets them. The title race plays them.';
+    this.showChecks();
     this.drawRoom();
   }
 
-  private buildMessages(fields: boolean): void {
-    const { messages } = this.level;
-    if (!fields && this.messages.childElementCount === messages.size) return;
-    this.messages.replaceChildren(
-      ...[...messages].map(([cell, text]) => {
-        const area = el('textarea', 'field');
-        area.rows = 3;
-        area.maxLength = MAX_PROP_TEXT;
-        area.value = text.replaceAll('#', '\n');
-        area.addEventListener('input', () =>
-          this.change(() => this.level.messages.set(cell, area.value.replaceAll('\n', '#')), false),
-        );
-        return field(`message at ${cell}`, area);
-      }),
-    );
+  private altitude(i: number): string {
+    return `${(i + 1) * 100} m`;
   }
 
-  private drawRoom(): void {
-    if (this.play) return;
+  /** The levels as squares: a picture of each room, numbered, to click and drag. */
+  private buildSquares(levels: readonly Level[]): void {
+    const last = this.draft.levels.length - 1;
+    this.squares.replaceChildren(
+      ...this.draft.levels.map((level, i) => {
+        const chosen = i === this.current;
+        const item = el('div', chosen ? 'ed-square active' : 'ed-square');
+        const pic = button('ed-square-pic', undefined, () => {
+          if (this.current === i) return;
+          this.current = i;
+          this.closeMessage();
+          this.refresh();
+        });
+        const name = level.title || this.altitude(i);
+        pic.setAttribute(
+          'aria-label',
+          `Level ${i + 1}: ${name}${i === last ? ', the summit' : ''}`,
+        );
+        pic.setAttribute('aria-pressed', String(chosen));
+        pic.title = 'Click to edit, drag to move (Alt+arrows)';
+        pic.draggable = true;
+        const canvas = el('canvas');
+        canvas.width = 128;
+        canvas.height = 128;
+        this.drawLevel(levels[i], canvas);
+        const handle = el('span', 'ed-square-handle');
+        handle.append(editorIcon('drag'));
+        const number = el('span', 'ed-square-number');
+        if (i === last) number.append(flagIcon(1));
+        number.append(String(i + 1));
+        if (level.music !== null) {
+          const music = el('span', 'ed-square-music');
+          music.title = `Music on arrival: ${level.music < 0 ? 'stop' : `song ${level.music}`}`;
+          music.append(editorIcon('note', 1), level.music < 0 ? 'off' : String(level.music));
+          number.append(music);
+        }
+        pic.append(canvas, handle, number);
+        if (level.routes.length > 0) {
+          const clear = el('span', 'ed-square-clear');
+          clear.title = 'Has a recorded clear';
+          clear.append(editorIcon('check', 1));
+          pic.append(clear);
+        }
+        item.append(pic);
+        if (chosen) {
+          const title = textInput(MAX_LEVEL_TITLE, (v) =>
+            this.change(() => (this.level.title = v), false),
+          );
+          title.classList.add('ed-square-title');
+          title.value = level.title;
+          title.placeholder = this.altitude(i);
+          title.setAttribute('aria-label', `Title of level ${i + 1} (blank: the altitude)`);
+          item.append(title);
+        } else {
+          item.append(el('span', 'ed-square-caption', name));
+        }
+        this.dragAndDrop(item, pic, i);
+        return item;
+      }),
+    );
+    this.squares.children[this.current]?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Dragging a square onto another puts it before or after it, by which half. */
+  private dragAndDrop(item: HTMLElement, pic: HTMLElement, i: number): void {
+    const clear = (): void => {
+      for (const node of this.squares.children) node.classList.remove('drop-before', 'drop-after');
+    };
+    pic.addEventListener('dragstart', (e) => {
+      this.dragFrom = i;
+      item.classList.add('dragging');
+      e.dataTransfer?.setData('text/plain', String(i + 1));
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+    });
+    pic.addEventListener('dragend', () => {
+      this.dragFrom = null;
+      item.classList.remove('dragging');
+      clear();
+    });
+    const before = (e: DragEvent): boolean => {
+      const r = item.getBoundingClientRect();
+      return e.clientX < r.left + r.width / 2;
+    };
+    item.addEventListener('dragover', (e) => {
+      if (this.dragFrom === null) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      clear();
+      item.classList.add(before(e) ? 'drop-before' : 'drop-after');
+    });
+    item.addEventListener('dragleave', (e) => {
+      if (!item.contains(e.relatedTarget as Node | null)) {
+        item.classList.remove('drop-before', 'drop-after');
+      }
+    });
+    item.addEventListener('drop', (e) => {
+      const from = this.dragFrom;
+      if (from === null) return;
+      e.preventDefault();
+      clear();
+      this.moveLevel(from, before(e) ? i : i + 1);
+    });
+  }
+
+  /** The LEVEL tab's list of the room's hint and messages, to open on the room. */
+  private buildTextList(): void {
+    const level = this.level;
+    const hint = button('ed-text-item', undefined, () => {
+      this.setTool('text');
+      this.hintArea.focus();
+    });
+    const lines = level.hintLines.filter((l) => l.length > 0);
+    hint.append(el('span', 'ed-text-kind', 'HINT'), lines.join(' ') || 'none yet: type one');
+    const items = [hint];
+    for (const [cell, text] of level.messages) {
+      const b = button('ed-text-item', undefined, () => {
+        this.setTool('text');
+        this.openMessage(cell);
+      });
+      b.append(el('span', 'ed-text-kind', 'MESSAGE'), text.replaceAll('#', ' ') || 'empty');
+      items.push(b);
+    }
+    const note = el(
+      'p',
+      'ed-help',
+      level.messages.size === 0
+        ? 'Paint a message tile to give the room a message.'
+        : 'Opens on the room, where you type it.',
+    );
+    this.textList.replaceChildren(...items, note);
+  }
+
+  private showChecks(): void {
+    const d = this.draft;
+    const found = problems(d);
+    const rooms = d.levels.length - 1;
+    const cleared = d.levels.slice(0, rooms).filter((l) => l.routes.length > 0).length;
+    const items: HTMLLIElement[] = [];
+    const item = (ok: boolean, text: string): void => {
+      const li = el('li', ok ? 'good' : 'bad');
+      const mark = el('span', 'ed-check-mark');
+      mark.append(editorIcon(ok ? 'check' : 'warn'));
+      li.append(mark, text);
+      items.push(li);
+    };
+    if (found.length === 0) item(true, 'In the course picker');
+    for (const p of found) item(false, p);
+    if (rooms > 0) {
+      const missing = rooms - cleared;
+      item(
+        missing === 0,
+        missing === 0
+          ? `All ${rooms} rooms have a recorded clear`
+          : `${cleared} of ${rooms} rooms have a recorded clear (optional: playtest to record one; the title race plays them)`,
+      );
+    }
+    this.problemList.replaceChildren(...items);
+  }
+
+  /** A room as the game shows it: the map and its hint. */
+  private paintLevel(level: Level): void {
     const g = this.gfx;
-    const level = toCourse(this.draft).levels[this.current];
     g.pal();
     g.camera(0, 0);
     g.rectfill(0, 0, 127, 127, 0);
     g.mapFrom(level, 0, 0, 0, 0, N, N);
     if (level.hint) drawHint(g, level.hint);
-    if (this.hover) {
+  }
+
+  private drawLevel(level: Level | undefined, canvas: HTMLCanvasElement): void {
+    const ctx = canvas.getContext('2d');
+    if (!level || !ctx) return;
+    this.paintLevel(level);
+    this.gfx.present(ctx);
+  }
+
+  private drawRoom(): void {
+    if (this.play) return;
+    const g = this.gfx;
+    this.paintLevel(toCourse(this.draft).levels[this.current]);
+    if (this.tool === 'text') {
+      // Where the messages are, to click.
+      for (const cell of this.level.messages.keys()) {
+        const [x, y] = cell.split(',').map(Number);
+        g.rect(x * 8 - 1, y * 8 - 1, x * 8 + 8, y * 8 + 8, cell === this.messageCell ? 7 : 8);
+      }
+    } else if (this.hover) {
       const { x, y } = this.hover;
       const size = this.brush.kind === 'tile' ? this.brush.size : 1;
       g.rect(x * 8, y * 8, x * 8 + 8 * size - 1, y * 8 + 8 * size - 1, 7);
     }
     g.present(this.roomCtx);
+    this.placeHint();
   }
 
   // -- playtest -----------------------------------------------------------------
@@ -677,9 +1128,10 @@ export class Editor {
 
   private startPlay(): void {
     if (problems(this.draft).length > 0) {
-      this.status.textContent = 'Fix the problems below to playtest.';
+      this.status.textContent = 'Fix what the checks say to playtest.';
       return;
     }
+    this.closeMessage();
     const game = { course: toCourse(this.draft), flags: this.assets.flags };
     const world = new World(game, {
       ...CART_TYPES,
@@ -718,7 +1170,7 @@ export class Editor {
       },
     });
     this.play = { world, loop };
-    this.playButton.textContent = 'STOP';
+    this.playLabel.textContent = 'STOP';
     this.playNote.textContent = 'playtesting: esc to stop · clears are recorded';
     this.playNote.classList.remove('hidden');
     this.root.classList.add('playing');
@@ -732,7 +1184,7 @@ export class Editor {
     this.audio.music(-1);
     // Back to the level the playtest ended on.
     this.current = Math.min(play.world.levelIndex(), this.draft.levels.length - 1);
-    this.playButton.textContent = 'PLAYTEST';
+    this.playLabel.textContent = 'PLAYTEST';
     this.playNote.classList.add('hidden');
     this.root.classList.remove('playing');
     this.refresh();
@@ -751,6 +1203,15 @@ export class Editor {
       e.preventDefault();
       return;
     }
+    if (e.key === 'Escape' && this.tool === 'text') {
+      if (this.messageCell !== null) this.closeMessage();
+      else {
+        (document.activeElement as HTMLElement | null)?.blur();
+        this.setTool('paint');
+      }
+      e.preventDefault();
+      return;
+    }
     if (this.play || isEditableTarget(e.target)) return;
     if (mod && e.key.toLowerCase() === 'z') {
       if (e.shiftKey) this.step(this.redo, this.undo);
@@ -758,6 +1219,15 @@ export class Editor {
       e.preventDefault();
     } else if (mod && e.key.toLowerCase() === 'y') {
       this.step(this.redo, this.undo);
+      e.preventDefault();
+    } else if (e.altKey && e.key.startsWith('Arrow')) {
+      // Moves the level on screen, as dragging its square does.
+      const by = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1;
+      this.moveLevel(this.current, this.current + (by < 0 ? -1 : 2));
+      e.preventDefault();
+    } else if (!mod && !e.altKey && e.key.toLowerCase() === 't') {
+      this.setTool(this.tool === 'text' ? 'paint' : 'text');
+      if (this.tool === 'text') this.hintArea.focus();
       e.preventDefault();
     }
   }

@@ -10,103 +10,358 @@ body {
 }
 
 .ed {
+  /* The room's frame: 512px of room, 6px of padding and a 2px border. The
+     levels and the tabs are this height too. */
+  --stage: 528px;
   display: flex;
   flex-direction: column;
   height: 100%;
 }
 
+.ed .px,
+.ed .pixel-text {
+  display: block;
+  flex: none;
+}
+
+/* -- the toolbar -------------------------------------------------------------- */
+
 .ed-bar {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
-  gap: 8px 12px;
-  padding: 10px 16px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--border);
+  align-items: center;
+  gap: 12px 24px;
+  padding: 12px 24px;
+  background: #000;
+  border-bottom: 2px solid var(--fg);
 }
 
 .ed-back {
-  align-self: center;
-  margin-right: 8px;
-  color: var(--fg);
-  text-underline-offset: 3px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: #c2c3c7;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
 }
 
-.ed-bar .ed-field {
-  width: 180px;
+.ed-back:hover {
+  color: var(--fg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.ed-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ed-title {
+  margin: 0;
+  color: var(--fg);
 }
 
 .ed-file {
-  align-self: center;
   color: var(--muted);
   font-size: 12px;
 }
 
-.ed-bar button.primary {
-  margin-left: auto;
+.ed-file-tools {
+  display: flex;
+  gap: 6px;
+  padding-left: 24px;
+  border-left: 1px solid var(--border);
 }
+
+.ed-tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 56px;
+  padding: 6px 8px 4px;
+  color: #c2c3c7;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.ed-tool:hover {
+  color: var(--fg);
+}
+
+.ed-play {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 48px;
+  margin-left: auto;
+  padding: 0 18px 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.ed-play-face {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 38px;
+  background: #000;
+}
+
+.ed.playing .ed-play {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* -- the three boxes ----------------------------------------------------------- */
 
 .ed-body {
   display: grid;
   flex: 1;
-  grid-template-columns: 220px auto minmax(260px, 1fr);
-  gap: 16px;
+  grid-template-columns: 300px auto minmax(300px, 1fr);
+  align-items: start;
+  gap: 24px;
   min-height: 0;
-  padding: 16px;
+  padding: 24px;
   overflow: auto;
 }
 
+.ed-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: var(--stage);
+  min-width: 0;
+  padding: 16px;
+  background: #000;
+  border: 2px solid var(--fg);
+  box-shadow: 6px 6px 0 var(--accent-deep);
+}
+
+.ed-card-head,
+.ed-card-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ed-card-foot {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
 .ed-h {
-  margin: 12px 0 6px;
-  color: var(--muted);
+  margin: 0;
+  color: var(--fg);
+}
+
+.ed-label {
+  margin: 0;
+  color: #c2c3c7;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
-.ed-h:first-child {
-  margin-top: 0;
-}
-
-.ed-note {
-  margin: 6px 0;
+.ed-help {
+  margin: 0;
   color: var(--muted);
   font-size: 12px;
 }
 
-.ed-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 8px;
-}
-
-.ed-row button {
-  padding: 4px 8px;
-}
-
-.ed-levels {
-  margin: 0;
+.ed-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
   padding: 0;
-  max-height: 520px;
-  overflow-y: auto;
-  list-style: none;
+  color: #c2c3c7;
 }
 
-.ed-level {
-  width: 100%;
-  margin-bottom: 2px;
-  padding: 4px 8px;
+.ed-icon:hover {
+  color: var(--fg);
+}
+
+.ed-icon[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* -- levels -------------------------------------------------------------------- */
+
+.ed-squares-scroll {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -6px;
+  overflow-y: auto;
+  scrollbar-color: var(--border) transparent;
+}
+
+.ed-squares {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 12px;
+  padding: 6px;
+}
+
+.ed-square {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  color: #c2c3c7;
+}
+
+.ed-square-pic {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  padding: 0;
   overflow: hidden;
-  text-align: left;
+  background: #000;
+  border: 0;
+  border-radius: 0;
+  outline: 1px solid var(--border);
+  cursor: grab;
+}
+
+.ed-square-pic:hover {
+  background: #000;
+  outline: 2px solid var(--accent);
+}
+
+.ed-square-pic canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.ed-square.active .ed-square-pic {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: 4px 4px 0 var(--accent-deep);
+}
+
+.ed-square.dragging .ed-square-pic {
+  opacity: 0.35;
+  outline: 2px dashed var(--accent);
+}
+
+/* The same red handle the hint has on the room: on the chosen square and
+   under the pointer. */
+.ed-square-handle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--fg);
+  background: var(--accent);
+}
+
+.ed-square.active .ed-square-handle,
+.ed-square-pic:hover .ed-square-handle {
+  display: grid;
+}
+
+.ed-square-number {
+  position: absolute;
+  bottom: 3px;
+  left: 3px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 5px;
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.8);
+}
+
+.ed-square-music {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 4px;
+  border-left: 1px solid var(--border);
+}
+
+.ed-square-clear {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  color: #000;
+  background: #00e436;
+  border: 1px solid #000;
+}
+
+.ed-square-caption {
+  overflow: hidden;
+  font-size: 11px;
+  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border-color: transparent;
 }
 
-.ed-levels li.active .ed-level {
+.ed-square-title.field {
+  flex: none;
+  padding: 2px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
   border-color: var(--accent);
+  border-radius: 0;
+}
+
+/* Where a dragged square lands: a red bar in the gap before or after. */
+.ed-square.drop-before::before,
+.ed-square.drop-after::before {
+  position: absolute;
+  top: 0;
+  width: 3px;
+  height: calc(100% - 26px);
+  content: '';
+  background: var(--accent);
+}
+
+.ed-square.drop-before::before {
+  left: -8px;
+}
+
+.ed-square.drop-after::before {
+  right: -8px;
+}
+
+/* -- the room ------------------------------------------------------------------ */
+
+.ed-middle {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ed-stage {
+  width: fit-content;
+  padding: 6px;
+  background: #000;
+  border: 2px solid var(--fg);
+  box-shadow: 6px 6px 0 var(--accent-deep);
 }
 
 .ed-frame {
@@ -119,10 +374,14 @@ body {
   image-rendering: pixelated;
   cursor: crosshair;
   touch-action: none;
-  /* One line a tile, over the room. */
   background: #000;
 }
 
+.ed.text-tool .ed-room {
+  cursor: default;
+}
+
+/* One line a tile, over the room. */
 .ed-frame::after {
   position: absolute;
   inset: 0;
@@ -140,31 +399,245 @@ body {
 
 .ed-play-note {
   position: absolute;
-  top: -22px;
-  left: 0;
+  z-index: 3;
+  top: 6px;
+  left: 6px;
+  padding: 2px 6px;
   color: var(--warn);
   font-size: 12px;
+  background: rgba(0, 0, 0, 0.8);
+}
+
+.ed-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 528px;
+}
+
+.ed-tools .ed-icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  background: #000;
+}
+
+.ed-tile {
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+}
+
+.ed-tools .ed-tile {
+  width: 24px;
+  height: 24px;
 }
 
 .ed-status {
-  min-height: 1.5em;
-  margin-top: 6px;
+  min-width: 0;
+  margin-left: 8px;
   color: #c2c3c7;
   font-size: 12px;
 }
 
-.ed-problems {
+.ed-checks {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  max-width: 528px;
+  padding: 10px 14px;
+  background: #000;
+  border: 1px solid var(--border);
+}
+
+.ed-checks > .ed-label {
+  padding-top: 1px;
+}
+
+.ed-checks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin: 0;
-  padding-left: 18px;
+  padding: 0;
   font-size: 12px;
+  list-style: none;
 }
 
-.ed-problems .bad {
-  color: var(--warn);
+.ed-checks-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
 }
 
-.ed-problems .good {
-  color: #00e436;
+.ed-check-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  color: #000;
+}
+
+.good .ed-check-mark {
+  background: #00e436;
+}
+
+.bad .ed-check-mark {
+  background: var(--warn);
+}
+
+/* -- the hint and messages, typed on the room ------------------------------------- */
+
+.ed-hint-box {
+  position: absolute;
+  z-index: 2;
+  right: 32px;
+  left: 32px;
+  display: none;
+  outline: 2px dashed var(--accent);
+}
+
+.ed.text-tool:not(.playing) .ed-hint-box {
+  display: block;
+}
+
+/* Transparent letters with a red caret: the room's own letters show through,
+   in the monospace size whose letters fall on the PICO-8 ones. */
+.ed-hint-area {
+  display: block;
+  width: calc(100% + 64px);
+  height: 100%;
+  margin: 0 -32px;
+  padding: 0;
+  overflow: hidden;
+  color: transparent;
+  font-family: inherit;
+  text-align: center;
+  white-space: pre;
+  caret-color: var(--accent);
+  background: none;
+  border: 0;
+  outline: 0;
+  resize: none;
+}
+
+.ed-hint-area::placeholder {
+  color: rgba(255, 241, 232, 0.6);
+}
+
+.ed-hint-area::selection {
+  color: transparent;
+  background: rgba(255, 0, 77, 0.4);
+}
+
+.ed-handle {
+  position: absolute;
+  top: 50%;
+  left: -26px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 30px;
+  padding: 0;
+  color: var(--fg);
+  background: var(--accent);
+  border: 0;
+  border-radius: 0;
+  transform: translateY(-50%);
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.ed-handle:hover {
+  background: var(--accent-hover);
+}
+
+.ed-hint-tag {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  padding: 1px 6px;
+  color: var(--fg);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  background: var(--accent);
+}
+
+.ed-hint-box.tag-below .ed-hint-tag {
+  top: calc(100% + 4px);
+  bottom: auto;
+}
+
+.ed-message {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 260px;
+  padding: 10px;
+  background: #000;
+  border: 2px solid var(--fg);
+  box-shadow: 4px 4px 0 var(--accent-deep);
+}
+
+.ed-message-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ed-message textarea {
+  resize: vertical;
+}
+
+/* -- the tabs ------------------------------------------------------------------ */
+
+.ed-tabs {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ed-tab {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 2px 8px;
+  color: #a99cc0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+
+.ed-tab:hover {
+  color: var(--fg);
+  background: none;
+  border-color: transparent;
+  border-bottom-color: var(--accent);
+}
+
+.ed-tab[aria-pressed='true'] {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+}
+
+.ed-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-color: var(--border) transparent;
 }
 
 .ed-palette {
@@ -176,8 +649,8 @@ body {
 .ed-brush {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   background: #000;
 }
@@ -187,14 +660,9 @@ body {
   box-shadow: 0 0 0 1px var(--accent);
 }
 
-.ed-tile {
-  width: 32px;
-  height: 32px;
-  image-rendering: pixelated;
-}
-
 .ed-sheet {
   display: block;
+  flex: none;
   width: 256px;
   height: 128px;
   image-rendering: pixelated;
@@ -205,24 +673,62 @@ body {
 .ed-field {
   display: flex;
   flex-direction: column;
+  gap: 4px;
+}
+
+.ed-field > .field {
+  flex: none;
+}
+
+.ed-level-head {
+  display: flex;
+  flex-direction: column;
   gap: 2px;
-  margin-bottom: 8px;
 }
 
-.ed-label {
-  color: var(--muted);
-  font-size: 11px;
+.ed-level-name {
+  overflow: hidden;
+  color: var(--fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.ed-hint {
-  resize: vertical;
+.ed-text-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.ed-messages textarea {
-  resize: vertical;
+.ed-text-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-@media (max-width: 1100px) {
+.ed-text-kind {
+  flex: none;
+  padding: 0 6px;
+  color: var(--fg);
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--accent);
+}
+
+.ed-delete {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+  color: #c2c3c7;
+}
+
+@media (max-width: 1180px) {
   .ed-body {
     grid-template-columns: 1fr;
   }

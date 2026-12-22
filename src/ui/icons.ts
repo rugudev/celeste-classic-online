@@ -522,6 +522,34 @@ export function uiIcon(name: UiIconName, scale = 2, className = 'ui-icon'): SVGS
   return node;
 }
 
+// -- course editor tools -----------------------------------------------------
+
+/** 6x6 monochrome icons for the course editor's buttons, in `currentColor`. */
+const EDITOR_ICONS = {
+  plus: ['..##..', '..##..', '######', '######', '..##..', '..##..'],
+  copy: ['####..', '#..#..', '#.####', '###..#', '..#..#', '..####'],
+  trash: ['.####.', '######', '.#..#.', '.#..#.', '.#..#.', '.####.'],
+  new: ['####..', '#..##.', '#...##', '#....#', '#....#', '######'],
+  open: ['###...', '#..###', '#....#', '######', '#....#', '######'],
+  save: ['#####.', '#...##', '#...##', '######', '#.##.#', '######'],
+  saveAs: ['#####.', '#...#.', '######', '#.#.##', '###.#.', '....#.'],
+  text: ['######', '######', '..##..', '..##..', '..##..', '..##..'],
+  note: ['...###', '...#.#', '...#.#', '.###.#', '####..', '.##...'],
+  drag: ['.##.', '####', '....', '####', '.##.'],
+  check: ['.....#', '....##', '#..##.', '####..', '.##...'],
+  warn: ['..##..', '..##..', '..##..', '......', '..##..'],
+} as const satisfies Record<string, readonly string[]>;
+
+export type EditorIconName = keyof typeof EDITOR_ICONS;
+
+/** One of the course editor's small icons, painted in `currentColor`. */
+export function editorIcon(name: EditorIconName, scale = 2, className = 'px'): SVGSVGElement {
+  const rows = EDITOR_ICONS[name];
+  const node = pixelSvg(rows[0].length, rows.length, scale, className);
+  paint(node, rows, UI_ICON_INK);
+  return node;
+}
+
 // -- roster devices ----------------------------------------------------------
 
 /**
