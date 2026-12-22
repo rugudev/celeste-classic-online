@@ -81,18 +81,13 @@ export class Landing {
   };
 
   /**
-   * Which course solo play and hosting use, as a quiet row rather than a
-   * third big button: < and > flip through the courses here, and the course
-   * itself, its room and name, opens the course page with all of them.
+   * Which course solo play and hosting use: a banner of its first room with
+   * its name and size, one button that opens the course page.
    */
-  private readonly courseRow = el('div', 'course-row');
-  private readonly coursePrev = button('course-flip', '<', () => this.flipCourse(-1));
-  private readonly courseNext = button('course-flip', '>', () => this.flipCourse(1));
-  private readonly choiceOpen = button('course-open', undefined, () =>
+  private readonly choiceOpen = button('course-banner', undefined, () =>
     this.setTitleStep('courses'),
   );
-  private readonly choicePic = el('span', 'course-pic');
-  private readonly choiceThumb = el('img');
+  private readonly choiceThumb = el('img', 'course-banner-pic');
   private readonly choiceName = el('span', 'course-choice-name');
   private readonly choiceRooms = el('span');
   /** The course page: every course as a square of its first room, the chosen one lit. */
@@ -204,7 +199,7 @@ export class Landing {
     credit.append('A fan-made port of ', original, '.');
     this.buildCourseChoice();
     this.buildCoursePage();
-    this.titleChoose.append(sub, this.courseRow, soloChoice, togetherChoice, credit);
+    this.titleChoose.append(sub, this.choiceOpen, soloChoice, togetherChoice, credit);
 
     this.buildIdentity();
 
@@ -292,28 +287,15 @@ export class Landing {
         ?.focus();
   }
 
-  /** The title step's course row: <, the course (room, name and size), >. */
+  /** The title step's course banner: the room, the name and size, and where it leads. */
   private buildCourseChoice(): void {
-    this.coursePrev.setAttribute('aria-label', 'Previous course');
-    this.courseNext.setAttribute('aria-label', 'Next course');
     this.choiceThumb.alt = '';
-    this.choicePic.append(this.choiceThumb);
     const rooms = el('span', 'course-choice-rooms');
     rooms.append(flagIcon(2), this.choiceRooms);
     const text = el('span', 'course-choice-text');
-    // Read out when < or > changes the course.
-    text.setAttribute('aria-live', 'polite');
     text.append(this.choiceName, rooms);
-    this.choiceOpen.append(this.choicePic, text);
-    this.courseRow.append(this.coursePrev, this.choiceOpen, this.courseNext);
-  }
-
-  /** The course before or after the chosen one, wrapping round. */
-  private flipCourse(by: number): void {
-    const n = this.courses.length;
-    if (n < 2) return;
-    const at = this.courses.findIndex((c) => c.id === this.selectedCourse);
-    this.pickCourse(this.courses[(at + by + n) % n].id);
+    // The call to action, in words, in the bottom right corner.
+    this.choiceOpen.append(this.choiceThumb, text, el('span', 'course-go', 'CHANGE COURSE >'));
   }
 
   private buildCoursePage(): void {
@@ -458,9 +440,6 @@ export class Landing {
     this.courses = courses;
     this.selectedCourse = courses.find((c) => c.id === selected)?.id ?? courses[0]?.id ?? '';
     this.courseSearch.classList.toggle('hidden', courses.length < SEARCH_FROM);
-    // Nothing to flip to with one course; the course still opens the page, to make your own.
-    this.coursePrev.classList.toggle('hidden', courses.length < 2);
-    this.courseNext.classList.toggle('hidden', courses.length < 2);
     this.fillTabs();
     this.fillGrid();
     this.showCourse();
