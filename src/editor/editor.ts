@@ -185,7 +185,11 @@ export class Editor {
   private readonly roomCtx: CanvasRenderingContext2D;
   private readonly status = el('span', 'ed-status');
   private readonly squares = el('div', 'ed-squares');
+  /** The checks: all of them under RECORD; under PLAY, only what stops it. */
   private readonly problemList = el('ul', 'ed-checks-list');
+  private readonly stopList = el('ul', 'ed-checks-list');
+  private readonly recordSlot = el('span', 'ed-run-slot');
+  private readonly playSlot = el('span', 'ed-run-slot');
   private readonly brushButtons = new Map<Brush, HTMLButtonElement>();
   private readonly tabButtons = new Map<Tab, HTMLButtonElement>();
   private readonly tabPanels = new Map<Tab, HTMLElement>();
@@ -196,7 +200,9 @@ export class Editor {
   private readonly courseMenu = el('div', 'ed-menu hidden');
   /** The start button, its count of checks to look at, and the checks under it. */
   private readonly start = el('div', 'ed-start');
-  private readonly checksBadge = el('span', 'ed-badge hidden');
+  /** On RECORD: the rooms without a recorded clear. On PLAY: what stops the course running. */
+  private readonly clearsBadge = el('span', 'ed-badge hidden');
+  private readonly problemsBadge = el('span', 'ed-badge blocking hidden');
   private readonly courseTitle = textInput(MAX_COURSE_TITLE, (v) =>
     this.change(() => (this.draft.title = v), false),
   );
@@ -311,16 +317,28 @@ export class Editor {
       this.saveButton,
     );
     this.showPlay();
-    const pop = el('div', 'ed-checks-pop');
-    const box = el('div', 'ed-checks-box');
-    box.append(el('span', 'ed-label', 'before you play'), this.problemList);
-    pop.append(box);
-    this.start.append(this.recordButton, this.playButton, this.checksBadge, pop);
+    // Each button has its badge on its corner and its checks under it.
+    const checks = (title: string, list: HTMLElement): HTMLElement => {
+      const pop = el('div', 'ed-checks-pop');
+      const box = el('div', 'ed-checks-box');
+      box.append(el('span', 'ed-label', title), list);
+      pop.append(box);
+      return pop;
+    };
+    this.recordSlot.append(this.recordButton, this.clearsBadge, checks('checks', this.problemList));
+    this.playSlot.append(
+      this.playButton,
+      this.problemsBadge,
+      checks('stops it running', this.stopList),
+    );
+    this.start.append(this.recordSlot, this.playSlot);
     bar.append(back, heading, file, this.start);
     // A menu or the checks pinned open close at a click anywhere else.
     window.addEventListener('pointerdown', (e) => {
       const target = e.target as Node;
-      if (!this.start.contains(target)) this.start.classList.remove('open');
+      for (const slot of [this.recordSlot, this.playSlot]) {
+        if (!slot.contains(target)) slot.classList.remove('open');
+      }
       if (!this.courseMenu.contains(target) && !this.courseSwitch.contains(target)) {
         this.closeCourseMenu();
       }
@@ -1101,7 +1119,7 @@ export class Editor {
     this.courseSwitch.setAttribute('aria-expanded', 'false');
   }
 
-  /** The checks, under the start button, and how many need a look on its badge. */
+  /** The checks, under RECORD and PLAY, and a count on each: its clears, and what stops it. */
   private showChecks(): void {
     const d = this.draft;
     const found = problems(d);
@@ -1127,12 +1145,18 @@ export class Editor {
       );
     }
     this.problemList.replaceChildren(...items);
-    // What stops play, counted; else the rooms still without a recorded clear.
+    // PLAY's box shows only what stops it, and is not there when nothing does.
+    this.stopList.replaceChildren(
+      ...items.filter((li) => li.classList.contains('stops')).map((li) => li.cloneNode(true)),
+    );
+    this.playSlot.classList.toggle('no-checks', found.length === 0);
     const unrecorded = rooms > 0 ? rooms - cleared : 0;
-    const count = found.length > 0 ? found.length : unrecorded;
-    this.checksBadge.textContent = String(count);
-    this.checksBadge.classList.toggle('hidden', count === 0);
-    this.checksBadge.classList.toggle('blocking', found.length > 0);
+    this.clearsBadge.textContent = String(unrecorded);
+    this.clearsBadge.classList.toggle('hidden', unrecorded === 0);
+    this.clearsBadge.title = `${unrecorded} ${unrecorded === 1 ? 'room has' : 'rooms have'} no recorded clear`;
+    this.problemsBadge.textContent = String(found.length);
+    this.problemsBadge.classList.toggle('hidden', found.length === 0);
+    this.problemsBadge.title = `${found.length} ${found.length === 1 ? 'thing stops' : 'things stop'} the course from running`;
   }
 
   /** A room as the game shows it: the map and its hint. */
@@ -1216,7 +1240,7 @@ export class Editor {
   private startPlay(mode: RunMode): void {
     if (problems(this.draft).length > 0) {
       this.status.textContent = `Fix what the checks say to ${mode}.`;
-      this.start.classList.add('open');
+      (mode === 'record' ? this.recordSlot : this.playSlot).classList.add('open');
       return;
     }
     this.closeMessage();

@@ -295,6 +295,11 @@ body {
   margin-left: auto;
 }
 
+.ed-run-slot {
+  position: relative;
+  display: block;
+}
+
 .ed-badge {
   position: absolute;
   top: -7px;
@@ -327,10 +332,14 @@ body {
   padding-top: 10px;
 }
 
-.ed-start:hover .ed-checks-pop,
-.ed-start:has(:focus-visible) .ed-checks-pop,
-.ed-start.open .ed-checks-pop {
+.ed-run-slot:hover .ed-checks-pop,
+.ed-run-slot:has(:focus-visible) .ed-checks-pop,
+.ed-run-slot.open .ed-checks-pop {
   display: block;
+}
+
+.ed-run-slot.no-checks .ed-checks-pop {
+  display: none;
 }
 
 .ed.playing .ed-checks-pop,
