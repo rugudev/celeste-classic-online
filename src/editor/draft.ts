@@ -26,7 +26,15 @@ export interface DraftLevel {
 }
 
 export interface Draft {
+  /** The id in this browser, and in the game's picker. Always starts `my-`. */
   id: string;
+  /**
+   * The id the course has in its file, when it came from one under another
+   * id (the shipped tutorial is `tutorial`): saved files keep it, so that
+   * saving over the file changes the course rather than forking it. Empty
+   * for the draft's own id.
+   */
+  fileId: string;
   title: string;
   /** The banner's "lesson 3 of 10" word, or empty for altitude-style banners. */
   levelLabel: string;
@@ -54,7 +62,13 @@ export function blankLevel(): DraftLevel {
 }
 
 export function newDraft(random: () => number = Math.random): Draft {
-  return { id: newCourseId(random), title: 'My course', levelLabel: '', levels: [blankLevel()] };
+  return {
+    id: newCourseId(random),
+    fileId: '',
+    title: 'My course',
+    levelLabel: '',
+    levels: [blankLevel()],
+  };
 }
 
 export function cloneLevel(level: DraftLevel): DraftLevel {
@@ -76,11 +90,14 @@ export function syncMessages(level: DraftLevel): void {
   for (const key of cells) if (!level.messages.has(key)) level.messages.set(key, '');
 }
 
-/** The draft as a course: the last level is the summit. */
-export function toCourse(draft: Draft): Course {
+/**
+ * The draft as a course: the last level is the summit. `forFile` gives it
+ * the id its file has, rather than the one it has in this browser.
+ */
+export function toCourse(draft: Draft, forFile = false): Course {
   return {
     formatVersion: COURSE_FORMAT,
-    id: draft.id,
+    id: forFile && draft.fileId ? draft.fileId : draft.id,
     title: draft.title.trim() || 'Untitled',
     levels: draft.levels.map((level) => {
       const props: LevelProp[] = [...level.messages].map(([key, text]) => {
@@ -104,10 +121,16 @@ export function toCourse(draft: Draft): Course {
   };
 }
 
-/** A course to edit. Anything after its summit (a title screen) is left out. */
-export function fromCourse(course: Course): Draft {
+/**
+ * A course to edit. Anything after its summit (a title screen) is left out.
+ * A course that is not one of ours keeps its id for its file, and gets a new
+ * one of ours, so it never stands in for the original in the picker.
+ */
+export function fromCourse(course: Course, random: () => number = Math.random): Draft {
+  const ours = /^my-[a-z0-9-]{1,36}$/.test(course.id);
   return {
-    id: course.id,
+    id: ours ? course.id : newCourseId(random),
+    fileId: ours ? '' : course.id,
     title: course.title,
     levelLabel: course.levelLabel ?? '',
     levels: course.levels.slice(0, course.summitLevel + 1).map((level) => {
@@ -156,6 +179,7 @@ export function problems(draft: Draft): string[] {
 /** A draft as stored: like a course file, but kept even while it is unplayable. */
 export interface DraftJson {
   id: string;
+  fileId: string;
   title: string;
   levelLabel: string;
   levels: {
@@ -171,6 +195,7 @@ export interface DraftJson {
 export function draftToJson(draft: Draft): DraftJson {
   return {
     id: draft.id,
+    fileId: draft.fileId,
     title: draft.title,
     levelLabel: draft.levelLabel,
     levels: draft.levels.map((l) => ({
@@ -217,5 +242,12 @@ export function draftFromJson(json: unknown): Draft | null {
     levels.push(level);
   }
   if (levels.length === 0) return null;
-  return { id: j.id, title: str(j.title), levelLabel: str(j.levelLabel), levels };
+  const fileId = str(j.fileId);
+  return {
+    id: j.id,
+    fileId: /^[a-z0-9][a-z0-9-]{0,39}$/.test(fileId) ? fileId : '',
+    title: str(j.title),
+    levelLabel: str(j.levelLabel),
+    levels,
+  };
 }

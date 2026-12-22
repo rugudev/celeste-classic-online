@@ -12,10 +12,13 @@ import {
   syncMessages,
   toCourse,
 } from '../src/editor/draft.ts';
+import { jsonText } from '../src/editor/json-text.ts';
 import { deleteDraft, loadDrafts, loadPlayableCourses, saveDraft } from '../src/editor/saved.ts';
 import { courseHash, parseCourse, serializeCourse } from '../src/game/course-file.ts';
 import { CART_TYPES, Message, PlayerSpawn } from '../src/game/objects/index.ts';
 import { World } from '../src/game/world.ts';
+import { format, resolveConfig } from 'prettier';
+import { classicCourse } from '../src/game/classic-course.ts';
 import { loadCartMap } from './helpers/cart.ts';
 import { MemoryStorage } from './helpers/storage.ts';
 
@@ -96,9 +99,20 @@ describe('drafts', () => {
   });
 
   it('round-trip a course: the tutorial edits back into itself', () => {
-    const again = toCourse(fromCourse(tutorial));
+    const again = toCourse(fromCourse(tutorial), true);
     expect(serializeCourse(again)).toEqual(serializeCourse(tutorial));
     expect(courseHash(again)).toBe(courseHash(tutorial));
+  });
+
+  it('give a shipped course an id of ours, and keep its own for its file', () => {
+    const draft = fromCourse(tutorial);
+    expect(draft.id).toMatch(/^my-/);
+    expect(draft.fileId).toBe('tutorial');
+    expect(toCourse(draft).id).toBe(draft.id);
+    expect(toCourse(draft, true).id).toBe('tutorial');
+    const own = newDraft();
+    expect(fromCourse(toCourse(own)).id).toBe(own.id);
+    expect(toCourse(own, true).id).toBe(own.id);
   });
 
   it('are stored as they are, and listed in the game only once playable', () => {
@@ -116,10 +130,39 @@ describe('drafts', () => {
 
   it('read back exactly, and refuse what is not a draft', () => {
     const draft = fromCourse(tutorial);
-    draft.id = 'my-abc123';
     expect(draftFromJson(JSON.parse(JSON.stringify(draftToJson(draft))))).toEqual(draft);
     expect(draftFromJson({ ...draftToJson(draft), id: 'tutorial' })).toBeNull();
     expect(draftFromJson({ ...draftToJson(draft), levels: [] })).toBeNull();
     expect(draftFromJson('nonsense')).toBeNull();
+  });
+});
+
+describe('saved course files', () => {
+  async function prettier(text: string): Promise<string> {
+    const options = await resolveConfig(resolve(import.meta.dirname, '../public/courses/x.json'));
+    return format(text, { ...options, parser: 'json' });
+  }
+
+  it('are laid out as Prettier would, so they pass the lint', async () => {
+    const draft = fromCourse(tutorial);
+    // Hints that fit on one line and ones that do not, and message texts.
+    draft.levels[0].hintLines = ['short', 'lines'];
+    draft.levels[1].hintLines = ['x'.repeat(30), 'y'.repeat(30), 'z'.repeat(30), 'w'.repeat(30)];
+    draft.levels[2].tiles[3 * N + 7] = Message.tile;
+    syncMessages(draft.levels[2]);
+    draft.levels[2].messages.set('7,3', 'a message#on two lines');
+    for (const course of [tutorial, toCourse(draft, true), classicCourse(loadCartMap())]) {
+      const text = jsonText(serializeCourse(course));
+      expect(text).toBe(await prettier(text));
+      expect(parseCourse(JSON.parse(text))).toEqual(course);
+    }
+  });
+
+  it('write the shipped tutorial exactly as it is', () => {
+    const file = readFileSync(
+      resolve(import.meta.dirname, '../public/courses/tutorial.json'),
+      'utf8',
+    );
+    expect(jsonText(serializeCourse(toCourse(fromCourse(tutorial), true)))).toBe(file);
   });
 });

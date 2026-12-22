@@ -33,13 +33,21 @@ import {
   blankLevel,
   cloneLevel,
   fromCourse,
-  newCourseId,
   newDraft,
   problems,
   syncMessages,
   toCourse,
   type Draft,
 } from './draft.ts';
+import {
+  canSaveInPlace,
+  isCancel,
+  openFile,
+  saveFileAs,
+  writeFile,
+  type CourseFile,
+} from './files.ts';
+import { jsonText } from './json-text.ts';
 import { GROUND, PALETTE, type Brush } from './palette.ts';
 import { deleteDraft, loadDrafts, saveDraft } from './saved.ts';
 
@@ -134,6 +142,13 @@ export class Editor {
   private readonly hintY = el('input', 'field');
   private readonly messages = el('div', 'ed-messages');
   private readonly playButton = button('primary', 'PLAYTEST', () => this.togglePlay());
+  private readonly saveButton = button('', 'SAVE', () => void this.saveToFile(false));
+  private readonly fileNote = el('span', 'ed-file');
+  /**
+   * The file each draft was opened from or saved to, this visit: Save writes
+   * back to it. Browsers without the File System Access API never have one.
+   */
+  private readonly files = new Map<string, { file: CourseFile; name: string }>();
   private readonly playNote = el('div', 'ed-play-note hidden', 'playtesting: esc to stop');
 
   constructor(
@@ -170,25 +185,17 @@ export class Editor {
     const back = el('a', 'ed-back', '< back to the game');
     back.href = './';
     this.courseSelect.addEventListener('change', () => this.openCourse(this.courseSelect.value));
-    const importInput = el('input');
-    importInput.type = 'file';
-    importInput.accept = '.json,application/json';
-    importInput.hidden = true;
-    importInput.addEventListener('change', () => {
-      const file = importInput.files?.[0];
-      if (file) void this.importFile(file);
-      importInput.value = '';
-    });
     bar.append(
       back,
       field('course', this.courseSelect),
       field('title', this.courseTitle),
       field('banner word', this.levelLabel),
       button('', 'NEW', () => this.newCourse()),
-      button('', 'IMPORT', () => importInput.click()),
-      button('', 'EXPORT', () => this.exportFile()),
+      button('', 'OPEN', () => void this.openFromFile()),
+      this.saveButton,
+      button('', 'SAVE AS', () => void this.saveToFile(true)),
       button('', 'DELETE', () => this.deleteCourse()),
-      importInput,
+      this.fileNote,
       this.playButton,
     );
     this.levelLabel.placeholder = 'e.g. lesson';
@@ -371,32 +378,81 @@ export class Editor {
     this.refresh();
   }
 
-  private exportFile(): void {
-    const json = serializeCourse(toCourse(this.draft));
-    const blob = new Blob([`${JSON.stringify(json, null, 2)}\n`], { type: 'application/json' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `${this.draft.id}.json`;
-    link.click();
-    URL.revokeObjectURL(link.href);
+  /**
+   * Saves the course to a file: the one it came from, or with `as`, or when
+   * there is none, wherever the person picks. A file is only written when
+   * the course can be played, because the game skips one it cannot.
+   */
+  private async saveToFile(as: boolean): Promise<void> {
+    const found = problems(this.draft);
+    if (found.length > 0) {
+      this.status.textContent = `Not saved to a file: ${found[0]}`;
+      return;
+    }
+    const text = jsonText(serializeCourse(toCourse(this.draft, true)));
+    const id = this.draft.id;
+    const known = this.files.get(id);
+    try {
+      if (known && !as) {
+        await writeFile(known.file, text);
+        this.status.textContent = `Saved to ${known.name}.`;
+        return;
+      }
+      const name = `${this.draft.fileId || id}.json`;
+      const file = await saveFileAs(text, known?.name ?? name);
+      if (file) {
+        this.files.set(id, { file, name: file.name });
+        this.status.textContent = `Saved to ${file.name}.`;
+      } else {
+        this.status.textContent = `Downloaded ${name}.`;
+      }
+      this.showFile();
+    } catch (err) {
+      if (isCancel(err)) return;
+      const why = err instanceof Error ? err.message : String(err);
+      this.status.textContent = `Could not save: ${why}.`;
+    }
   }
 
-  private async importFile(file: File): Promise<void> {
+  private async openFromFile(): Promise<void> {
+    let opened: Awaited<ReturnType<typeof openFile>>;
     try {
-      const draft = fromCourse(parseCourse(JSON.parse(await file.text())));
-      // Our own courses keep their own ids; anything else (a shipped course,
-      // say) gets a new one, so it never stands in for the original.
-      if (!draft.id.startsWith('my-') || draft.id.length > 39) draft.id = newCourseId();
+      opened = await openFile();
+    } catch (err) {
+      if (!isCancel(err)) this.status.textContent = 'Could not open that file.';
+      return;
+    }
+    if (!opened) return;
+    try {
+      const draft = fromCourse(parseCourse(JSON.parse(opened.text)));
+      // The same course opened again edits the draft already here.
+      const same = loadDrafts().find(
+        (d) => (d.fileId || d.id) === (draft.fileId || draft.id) && d.id.startsWith('my-'),
+      );
+      if (same && draft.fileId) draft.id = same.id;
+      if (opened.file) this.files.set(draft.id, { file: opened.file, name: opened.name });
       this.draft = draft;
       this.current = 0;
       this.undo.length = 0;
       this.redo.length = 0;
       saveDraft(draft);
       this.refresh();
+      this.status.textContent = `Opened ${opened.name}.`;
     } catch (err) {
       const why = err instanceof CourseError ? err.message : 'it is not a course file';
-      this.status.textContent = `Could not import ${file.name}: ${why}.`;
+      this.status.textContent = `Could not open ${opened.name}: ${why}.`;
     }
+  }
+
+  /** Which file Save writes to, next to the buttons. */
+  private showFile(): void {
+    const known = this.files.get(this.draft.id);
+    this.fileNote.textContent = known
+      ? `saves to ${known.name}`
+      : canSaveInPlace()
+        ? 'not saved to a file yet'
+        : 'save downloads a copy';
+    this.saveButton.title = known ? `Save to ${known.name} (Ctrl+S)` : 'Save to a file (Ctrl+S)';
   }
 
   private addLevel(): void {
@@ -544,6 +600,7 @@ export class Editor {
       this.hintY.value = String(this.level.hintY);
     }
     this.levelTitle.placeholder = `${(this.current + 1) * 100} m`;
+    this.showFile();
     this.buildMessages(fields);
     const found = problems(d);
     this.problemList.replaceChildren(
@@ -646,8 +703,14 @@ export class Editor {
       e.preventDefault();
       return;
     }
-    if (this.play || isEditableTarget(e.target)) return;
     const mod = e.ctrlKey || e.metaKey;
+    // Saving works from anywhere, a text field included, as in any editor.
+    if (mod && e.key.toLowerCase() === 's' && !this.play) {
+      void this.saveToFile(e.shiftKey);
+      e.preventDefault();
+      return;
+    }
+    if (this.play || isEditableTarget(e.target)) return;
     if (mod && e.key.toLowerCase() === 'z') {
       if (e.shiftKey) this.step(this.redo, this.undo);
       else this.step(this.undo, this.redo);

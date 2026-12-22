@@ -36,6 +36,12 @@ body {
   width: 180px;
 }
 
+.ed-file {
+  align-self: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .ed-bar button.primary {
   margin-left: auto;
 }

@@ -4,6 +4,8 @@
  *
  *   npm run check-course -- public/courses/tutorial.json          every room
  *   npm run check-course -- public/courses/tutorial.json 3 7      just these
+ *   ... --out <file>    write the routes there instead, to check rooms in
+ *                       parallel and merge the files after
  *
  * Our own code (MIT). Like tools/solve-routes.ts, it searches the real
  * simulation breadth first over short moves, so nothing about the physics is
@@ -235,17 +237,23 @@ export function routeFinishes(game: GameData, level: number, frames: ArrayLike<n
 }
 
 async function main(): Promise<void> {
-  const [path, ...asked] = process.argv.slice(2);
-  if (!path) throw new Error('usage: npm run check-course -- <course.json> [level...]');
+  const args = process.argv.slice(2);
+  const outAt = args.indexOf('--out');
+  const out = outAt >= 0 ? args.splice(outAt, 2)[1] : undefined;
+  const [path, ...asked] = args;
+  if (!path) {
+    throw new Error('usage: npm run check-course -- <course.json> [level...] [--out <file>]');
+  }
   const game = loadCourseGame(path);
   const { course } = game;
-  const routesOut = resolve(root, `tests/courses/${course.id}-routes.json`);
+  const routesFile = resolve(root, `tests/courses/${course.id}-routes.json`);
+  const routesOut = out ? resolve(out) : routesFile;
   const climb = Array.from({ length: course.summitLevel }, (_, i) => i);
   const levels = asked.length > 0 ? asked.map(Number) : climb;
 
   let file: CourseRoutes = { seed: CHECK_SEED, needsDash: [], routes: {} };
   try {
-    file = JSON.parse(readFileSync(routesOut, 'utf8')) as CourseRoutes;
+    file = JSON.parse(readFileSync(routesFile, 'utf8')) as CourseRoutes;
   } catch {
     // No routes yet: this run makes the file.
   }

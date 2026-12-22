@@ -1,6 +1,6 @@
 # Plan: courses, our own maps, and room for mods later
 
-Status: phase 1 done. Branch: `generic-engine-plan`.
+Status: phases 1-3 done, phase 4 (editor) under way. Branch: `courses-and-editor`.
 
 ## Goal
 
