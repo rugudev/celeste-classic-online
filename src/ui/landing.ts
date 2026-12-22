@@ -80,13 +80,21 @@ export class Landing {
     error: this.errorView,
   };
 
-  /** Which course solo play and hosting use: a button that opens the course page. */
-  private readonly courseChoice = button('course-choice', undefined, () =>
+  /**
+   * Which course solo play and hosting use, as a quiet row rather than a
+   * third big button: < and > flip through the courses here, and the course
+   * itself, its room and name, opens the course page with all of them.
+   */
+  private readonly courseRow = el('div', 'course-row');
+  private readonly coursePrev = button('course-flip', '<', () => this.flipCourse(-1));
+  private readonly courseNext = button('course-flip', '>', () => this.flipCourse(1));
+  private readonly choiceOpen = button('course-open', undefined, () =>
     this.setTitleStep('courses'),
   );
-  private readonly choiceThumb = el('img', 'course-thumb');
-  private readonly choiceCount = el('span', 'course-choice-label');
+  private readonly choicePic = el('span', 'course-pic');
+  private readonly choiceThumb = el('img');
   private readonly choiceName = el('span', 'course-choice-name');
+  private readonly choiceRooms = el('span');
   /** The course page: every course as a square of its first room, the chosen one lit. */
   private readonly courseTabs = el('div', 'course-tabs');
   private readonly courseSearch = el('input', 'field course-search');
@@ -196,7 +204,7 @@ export class Landing {
     credit.append('A fan-made port of ', original, '.');
     this.buildCourseChoice();
     this.buildCoursePage();
-    this.titleChoose.append(sub, this.courseChoice, soloChoice, togetherChoice, credit);
+    this.titleChoose.append(sub, this.courseRow, soloChoice, togetherChoice, credit);
 
     this.buildIdentity();
 
@@ -277,21 +285,35 @@ export class Landing {
     }
     this.backButton.classList.toggle('hidden', step === 'choose');
     if (step !== 'together') this.joinHint.textContent = '';
-    if (from === 'courses' && step === 'choose') this.courseChoice.focus();
+    if (from === 'courses' && step === 'choose') this.choiceOpen.focus();
     if (step === 'courses')
       this.squares()
         .find((b) => b.getAttribute('aria-pressed') === 'true')
         ?.focus();
   }
 
-  /** The title step's course button: the chosen course's first room and name. */
+  /** The title step's course row: <, the course (room, name and size), >. */
   private buildCourseChoice(): void {
-    const slot = el('span', 'mode-slot');
+    this.coursePrev.setAttribute('aria-label', 'Previous course');
+    this.courseNext.setAttribute('aria-label', 'Next course');
     this.choiceThumb.alt = '';
-    slot.append(this.choiceThumb);
+    this.choicePic.append(this.choiceThumb);
+    const rooms = el('span', 'course-choice-rooms');
+    rooms.append(flagIcon(2), this.choiceRooms);
     const text = el('span', 'course-choice-text');
-    text.append(this.choiceCount, this.choiceName);
-    this.courseChoice.append(slot, text, el('span', 'course-choice-go', '>'));
+    // Read out when < or > changes the course.
+    text.setAttribute('aria-live', 'polite');
+    text.append(this.choiceName, rooms);
+    this.choiceOpen.append(this.choicePic, text);
+    this.courseRow.append(this.coursePrev, this.choiceOpen, this.courseNext);
+  }
+
+  /** The course before or after the chosen one, wrapping round. */
+  private flipCourse(by: number): void {
+    const n = this.courses.length;
+    if (n < 2) return;
+    const at = this.courses.findIndex((c) => c.id === this.selectedCourse);
+    this.pickCourse(this.courses[(at + by + n) % n].id);
   }
 
   private buildCoursePage(): void {
@@ -421,9 +443,13 @@ export class Landing {
     if (!course) return;
     const rooms = `${course.rooms} ${course.rooms === 1 ? 'room' : 'rooms'}`;
     this.choiceThumb.src = course.picture;
-    this.choiceCount.textContent = `COURSE · ${rooms}`;
     this.choiceName.textContent = course.title.toUpperCase();
-    this.courseChoice.setAttribute('aria-label', `Course: ${course.title}. Choose another`);
+    this.choiceRooms.textContent = rooms;
+    this.choiceOpen.setAttribute(
+      'aria-label',
+      `Course: ${course.title}, ${rooms}. See all courses`,
+    );
+    this.choiceOpen.title = 'See all courses';
     this.markChosen();
   }
 
@@ -432,6 +458,9 @@ export class Landing {
     this.courses = courses;
     this.selectedCourse = courses.find((c) => c.id === selected)?.id ?? courses[0]?.id ?? '';
     this.courseSearch.classList.toggle('hidden', courses.length < SEARCH_FROM);
+    // Nothing to flip to with one course; the course still opens the page, to make your own.
+    this.coursePrev.classList.toggle('hidden', courses.length < 2);
+    this.courseNext.classList.toggle('hidden', courses.length < 2);
     this.fillTabs();
     this.fillGrid();
     this.showCourse();
@@ -457,7 +486,12 @@ export class Landing {
     this.settingsReturnFocus = active instanceof HTMLElement ? active : null;
     this.landingSettings.sync(prefs);
     this.landingSettingsOpen = true;
-    this.views[this.screen]?.classList.add('hidden');
+    const card = this.views[this.screen];
+    // Take the card's height, so opening settings doesn't resize the card;
+    // settings taller than that scroll inside it.
+    const height = card?.getBoundingClientRect().height ?? 0;
+    this.landingSettingsView.style.height = height > 0 ? `${height}px` : '';
+    card?.classList.add('hidden');
     this.landingSettingsView.classList.remove('hidden');
     this.callbacks.onLayoutChange?.();
     this.landingSettings.focusFirst();
@@ -468,6 +502,7 @@ export class Landing {
     this.landingSettings.hidePreview();
     this.landingSettingsOpen = false;
     this.landingSettingsView.classList.add('hidden');
+    this.landingSettingsView.style.height = '';
     this.views[this.screen]?.classList.remove('hidden');
     const back = this.settingsReturnFocus;
     this.settingsReturnFocus = null;

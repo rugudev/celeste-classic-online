@@ -114,25 +114,67 @@
 
 /* -- course choice: the title step's button, and the course page ---------- */
 
-.course-choice {
+/* The title step's course row: quiet, so it reads as a setting, not a third climb. */
+.course-row {
   display: flex;
   align-items: center;
-  gap: 16px;
-  height: 60px;
-  padding: 0 14px 0 6px;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Tall as the room beside them, so they are easy to hit on a phone. */
+.course-flip {
+  flex: none;
+  width: 22px;
+  height: 56px;
+  padding: 0;
+  font-weight: 700;
+  color: #c2c3c7;
+  background: none;
+  border: 0;
+}
+
+.course-flip:hover {
+  color: var(--fg);
+  background: var(--surface);
+}
+
+.course-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 8px 0 0;
   text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 0;
 }
 
-.course-choice .mode-slot {
-  height: 48px;
-  overflow: hidden;
+.course-open:hover {
+  background: var(--surface);
 }
 
-.course-thumb {
+.course-pic {
   display: block;
   flex: none;
-  width: 80px;
-  height: 80px;
+  width: 56px;
+  height: 56px;
+  background: #000;
+  outline: 1px solid var(--border);
+}
+
+.course-open:hover .course-pic {
+  outline: 2px solid var(--fg);
+}
+
+.course-pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
   image-rendering: pixelated;
 }
 
@@ -140,33 +182,25 @@
   display: flex;
   flex: 1;
   flex-direction: column;
+  gap: 3px;
   min-width: 0;
   line-height: 1.3;
 }
 
-.course-choice-label {
+/* A long name takes two lines rather than being cut off. */
+.course-choice-name {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  overflow-wrap: anywhere;
+}
+
+.course-choice-rooms {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   color: #c2c3c7;
   font-size: 11px;
-  letter-spacing: 0.1em;
-}
-
-.course-choice-name {
-  overflow: hidden;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.course-choice-go {
-  color: #c2c3c7;
-  font-weight: 700;
-}
-
-.course-choice:hover .course-choice-label,
-.course-choice:hover .course-choice-go {
-  color: var(--fg);
 }
 
 .course-tabs {
