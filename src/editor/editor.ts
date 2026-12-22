@@ -81,6 +81,7 @@ const UNDO_LIMIT = 200;
 
 type Tab = 'paint' | 'level';
 const TABS: readonly Tab[] = ['paint', 'level'];
+type RunMode = 'play' | 'record';
 /** Painting tiles, or typing the room's hint and messages on it. */
 type Tool = 'paint' | 'text';
 
@@ -111,7 +112,8 @@ function iconButton(icon: EditorIconName, name: string, onClick: () => void): HT
 /** A toolbar button: the icon over its name. */
 function toolButton(icon: EditorIconName, name: string, onClick: () => void): HTMLButtonElement {
   const b = button('ed-tool', undefined, onClick);
-  b.append(editorIcon(icon), el('span', undefined, name));
+  // 6px icons at 3x: as tall as RECORD's and PLAY's.
+  b.append(editorIcon(icon, 3), el('span', undefined, name));
   return b;
 }
 
@@ -164,7 +166,11 @@ export class Editor {
   private strokeSaved = false;
   private painting: 'paint' | 'erase' | null = null;
   private hover: { x: number; y: number } | null = null;
-  private play: { world: World; loop: Loop } | null = null;
+  /**
+   * A run of the draft: `play` from the room shown, keeping nothing, or
+   * `record`, the room shown alone, keeping its clear once you get out.
+   */
+  private play: { world: World; loop: Loop; mode: RunMode } | null = null;
   /** The level being dragged to a new place, by index. */
   private dragFrom: number | null = null;
   /** The hint being dragged up or down: where the pointer took hold of it. */
@@ -210,7 +216,12 @@ export class Editor {
   private readonly messageBox = el('div', 'ed-message hidden');
   private readonly messageArea = el('textarea', 'field');
   private readonly messageLabel = el('span', 'ed-label');
-  private readonly playButton = button('ed-play', undefined, () => this.togglePlay());
+  private readonly playButton = button('ed-tool ed-run ed-play', undefined, () =>
+    this.toggleRun('play'),
+  );
+  private readonly recordButton = button('ed-tool ed-run ed-record', undefined, () =>
+    this.toggleRun('record'),
+  );
   private readonly saveButton = toolButton('save', 'SAVE', () => void this.saveToFile(false));
   /**
    * The file each draft was opened from or saved to, this visit: Save writes
@@ -304,7 +315,7 @@ export class Editor {
     const box = el('div', 'ed-checks-box');
     box.append(el('span', 'ed-label', 'before you play'), this.problemList);
     pop.append(box);
-    this.start.append(this.playButton, this.checksBadge, pop);
+    this.start.append(this.recordButton, this.playButton, this.checksBadge, pop);
     bar.append(back, heading, file, this.start);
     // A menu or the checks pinned open close at a click anywhere else.
     window.addEventListener('pointerdown', (e) => {
@@ -899,6 +910,7 @@ export class Editor {
     this.levelName.textContent = `${this.current + 1}. ${this.level.title || this.altitude(this.current)}`;
     this.showFile();
     this.showChecks();
+    this.showPlay();
     this.drawRoom();
   }
 
@@ -1111,7 +1123,7 @@ export class Editor {
         missing === 0,
         missing === 0
           ? `All ${rooms} rooms have a recorded clear`
-          : `${cleared} of ${rooms} rooms have a recorded clear (optional: press play and clear one; the title race plays them)`,
+          : `${cleared} of ${rooms} rooms have a recorded clear (optional: RECORD a room to keep one; the title race plays them)`,
       );
     }
     this.problemList.replaceChildren(...items);
@@ -1161,23 +1173,49 @@ export class Editor {
 
   // -- playtest -----------------------------------------------------------------
 
-  /** The start button: a green triangle, or a red square while playing. */
+  /**
+   * RECORD and PLAY: each turns into STOP while it runs, and the other waits.
+   * The summit has no way out, so it has nothing to record.
+   */
   private showPlay(): void {
-    const playing = this.play !== null;
-    const name = playing ? 'Stop (F5 or Esc)' : 'Play from this room (F5)';
-    this.playButton.title = name;
-    this.playButton.setAttribute('aria-label', name);
-    this.playButton.replaceChildren(editorIcon(playing ? 'stop' : 'play', 2));
+    const running = this.play?.mode ?? null;
+    const summit = this.current === this.draft.levels.length - 1;
+    const show = (
+      b: HTMLButtonElement,
+      mode: RunMode,
+      icon: EditorIconName,
+      name: string,
+    ): void => {
+      const on = running === mode;
+      const label = on ? 'STOP' : name.toUpperCase();
+      b.replaceChildren(editorIcon(on ? 'stop' : icon), el('span', undefined, label));
+      b.classList.toggle('running', on);
+      b.disabled = (running !== null && !on) || (mode === 'record' && summit && !on);
+    };
+    show(this.playButton, 'play', 'play', 'play');
+    show(this.recordButton, 'record', 'record', 'record');
+    this.playButton.title =
+      running === 'play' ? 'Stop (F5 or Esc)' : 'Play from this room; nothing is recorded (F5)';
+    this.recordButton.title =
+      running === 'record'
+        ? 'Stop recording (F6 or Esc)'
+        : summit
+          ? 'The summit has no way out, so nothing to record'
+          : 'Record a clear of this room: play it alone, and get out (F6)';
   }
 
-  private togglePlay(): void {
-    if (this.play) this.stopPlay();
-    else this.startPlay();
+  private toggleRun(mode: RunMode): void {
+    if (this.play) {
+      if (this.play.mode === mode) this.stopPlay();
+      return;
+    }
+    if (mode === 'record' && this.current === this.draft.levels.length - 1) return;
+    this.startPlay(mode);
   }
 
-  private startPlay(): void {
+  private startPlay(mode: RunMode): void {
     if (problems(this.draft).length > 0) {
-      this.status.textContent = 'Fix what the checks say to play.';
+      this.status.textContent = `Fix what the checks say to ${mode}.`;
       this.start.classList.add('open');
       return;
     }
@@ -1196,32 +1234,35 @@ export class Editor {
     }
     this.input.reset();
     (document.activeElement as HTMLElement | null)?.blur();
-    const recorder = new ClearRecorder(game, world);
+    const room = this.current;
+    const recorder = mode === 'record' ? new ClearRecorder(game, world) : null;
     const draft = this.draft;
-    let cleared = 0;
     const loop = startLoop({
       update: () => {
         this.input.update();
         const bits = this.input.btnBits();
         world.update(this.input);
-        const clear = recorder.after(world, bits);
-        const level = clear ? draft.levels[clear.level] : undefined;
-        if (!clear || !level) return;
+        const clear = recorder?.after(world, bits);
+        if (!clear || clear.level !== room) return;
+        // Out of the room: its clear is kept, and recording is done.
+        const level = draft.levels[room];
         addRoute(level, clear.route);
         saveDraft(draft);
-        cleared++;
-        this.playNote.textContent = `playtesting: esc to stop · recorded ${cleared} ${
-          cleared === 1 ? 'clear' : 'clears'
-        }, last of level ${clear.level + 1}`;
+        this.stopPlay();
+        this.status.textContent = `Recorded a clear of room ${room + 1} (${level.routes.length} kept).`;
       },
       render: () => {
         world.draw(this.gfx);
         this.gfx.present(this.roomCtx);
       },
     });
-    this.play = { world, loop };
+    this.play = { world, loop, mode };
     this.showPlay();
-    this.playNote.textContent = 'playtesting: esc to stop · clears are recorded';
+    this.playNote.textContent =
+      mode === 'record'
+        ? `recording room ${room + 1} · get out of it to keep the clear · esc to stop`
+        : 'playing · esc to stop · nothing is recorded';
+    this.playNote.classList.toggle('recording', mode === 'record');
     this.playNote.classList.remove('hidden');
     this.root.classList.add('playing');
   }
@@ -1232,8 +1273,10 @@ export class Editor {
     play.loop.stop();
     this.play = null;
     this.audio.music(-1);
-    // Back to the level the playtest ended on.
-    this.current = Math.min(play.world.levelIndex(), this.draft.levels.length - 1);
+    // Back to the level a play ended on; a recording stays on its room.
+    if (play.mode === 'play') {
+      this.current = Math.min(play.world.levelIndex(), this.draft.levels.length - 1);
+    }
     this.showPlay();
     this.playNote.classList.add('hidden');
     this.root.classList.remove('playing');
@@ -1246,8 +1289,8 @@ export class Editor {
       e.preventDefault();
       return;
     }
-    if (e.key === 'F5') {
-      this.togglePlay();
+    if (e.key === 'F5' || e.key === 'F6') {
+      this.toggleRun(e.key === 'F5' ? 'play' : 'record');
       e.preventDefault();
       return;
     }
