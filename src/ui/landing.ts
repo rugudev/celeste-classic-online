@@ -476,7 +476,11 @@ export class Landing {
     const tools = el('div', 'card-tools');
     tools.append(back);
     this.landingSettingsView.setAttribute('aria-label', 'Settings');
-    this.landingSettingsView.append(heading, this.landingSettings.root, tools);
+    // Only the controls scroll, so the heading and the tools stay where the
+    // title card has them.
+    const controls = el('div', 'card-scroll');
+    controls.append(this.landingSettings.root);
+    this.landingSettingsView.append(heading, controls, tools);
   }
 
   /** Replace the landing card's contents, preserving the screen and any form input. */
@@ -487,8 +491,8 @@ export class Landing {
     this.landingSettings.sync(prefs);
     this.landingSettingsOpen = true;
     const card = this.views[this.screen];
-    // Take the card's height, so opening settings doesn't resize the card;
-    // settings taller than that scroll inside it.
+    // Take the card's height, so opening settings doesn't resize the card
+    // and its tools stay put; settings taller than that scroll inside it.
     const height = card?.getBoundingClientRect().height ?? 0;
     this.landingSettingsView.style.height = height > 0 ? `${height}px` : '';
     card?.classList.add('hidden');
