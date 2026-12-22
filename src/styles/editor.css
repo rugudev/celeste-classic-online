@@ -60,19 +60,53 @@ body {
 
 .ed-heading {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 4px;
+  /* Fixed, so a long title moves nothing: the file tools' divider falls on
+     the room box's left edge. */
+  width: calc(var(--levels-w) - 44px - var(--gap));
   min-width: 0;
 }
 
 .ed-title {
   margin: 0;
   color: var(--fg);
+  opacity: 0.55;
 }
 
-.ed-file {
-  color: var(--muted);
-  font-size: 12px;
+.ed-course-name {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* Reads as the heading's second line; a dashed red line shows it can be typed in. */
+.ed-course-title.field {
+  flex: none;
+  /* Leaves room for the ▾; a longer title ends in an ellipsis. */
+  max-width: calc(100% - 26px);
+  padding: 0 0 1px;
+  text-overflow: ellipsis;
+  color: var(--fg);
+  font-size: 16px;
+  font-weight: 700;
+  background: none;
+  border: 0;
+  border-bottom: 1px dashed transparent;
+  border-radius: 0;
+}
+
+.ed-course-title.field:hover {
+  border-bottom-color: var(--muted);
+}
+
+.ed-course-title.field:focus {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+  box-shadow: none;
 }
 
 .ed-file-tools {
@@ -102,8 +136,6 @@ body {
 .ed-play {
   display: grid;
   place-items: center;
-  /* At the right, beside the course's settings, but a group of its own. */
-  margin-left: auto;
   width: 48px;
   height: 48px;
   padding: 0 0 0 3px;
@@ -123,24 +155,167 @@ body {
   border-color: var(--accent);
 }
 
-.ed-course-tools {
+/* The ▾ beside the course's name, and its menu. */
+.ed-switch {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: #c2c3c7;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 0;
+}
+
+.ed-switch:hover,
+.ed-switch[aria-expanded='true'] {
+  color: var(--fg);
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+.ed-menu {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 8px);
+  left: 0;
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  width: 300px;
+  padding: 6px;
+  background: #000;
+  border: 2px solid var(--fg);
+  box-shadow: 6px 6px 0 var(--accent-deep);
+}
+
+.ed-menu-label {
+  padding: 6px 8px 4px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.ed-menu button {
+  display: flex;
+  align-items: center;
   gap: 10px;
-  padding-left: 24px;
-  border-left: 1px solid var(--border);
+  padding: 7px 8px;
+  color: #c2c3c7;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 0;
 }
 
-.ed-course-tools .ed-field {
-  width: 140px;
+.ed-menu button:hover,
+.ed-menu button:focus-visible {
+  color: var(--fg);
+  background: var(--surface);
+  outline: 0;
 }
 
-.ed-course-tools .field {
-  height: 33px;
+.ed-menu button.on {
+  color: var(--fg);
 }
 
-.ed-course-tools .ed-icon {
-  height: 33px;
+.ed-menu-mark {
+  flex: none;
+  width: 12px;
+  color: var(--accent);
+}
+
+.ed-menu-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ed-menu-count {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ed-menu hr {
+  width: 100%;
+  margin: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.ed-menu button.danger {
+  color: var(--accent);
+}
+
+.ed-menu button.danger:hover,
+.ed-menu button.danger:focus-visible {
+  color: var(--fg);
+  background: var(--accent);
+}
+
+/* The start button, at the toolbar's end, with its checks: a count on it,
+   and the list in a box under it on hover, on focus, or when play is refused. */
+.ed-start {
+  position: relative;
+  margin-left: auto;
+}
+
+.ed-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  color: #000;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+  background: var(--warn);
+  border: 2px solid #000;
+}
+
+.ed-badge.blocking {
+  color: var(--fg);
+  background: var(--accent);
+}
+
+.ed-checks-pop {
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  right: 0;
+  display: none;
+  /* Bridges the gap to the button, so the pointer can reach the box. */
+  padding-top: 10px;
+}
+
+.ed-start:hover .ed-checks-pop,
+.ed-start:has(:focus-visible) .ed-checks-pop,
+.ed-start.open .ed-checks-pop {
+  display: block;
+}
+
+.ed.playing .ed-checks-pop,
+.ed.playing .ed-badge {
+  display: none;
+}
+
+.ed-checks-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 340px;
+  padding: 12px 14px;
+  background: #000;
+  border: 2px solid var(--fg);
+  box-shadow: 6px 6px 0 var(--accent-deep);
 }
 
 /* -- the three boxes ----------------------------------------------------------- */
@@ -465,20 +640,6 @@ body {
   font-size: 12px;
 }
 
-.ed-checks {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
-  max-width: 528px;
-  padding: 10px 14px;
-  background: #000;
-  border: 1px solid var(--border);
-}
-
-.ed-checks > .ed-label {
-  padding-top: 1px;
-}
-
 .ed-checks-list {
   display: flex;
   flex-direction: column;
@@ -511,6 +672,12 @@ body {
 
 .bad .ed-check-mark {
   background: var(--warn);
+}
+
+/* What stops play, as against what is only worth a look. */
+.stops .ed-check-mark {
+  color: var(--fg);
+  background: var(--accent);
 }
 
 /* -- the hint and messages, typed on the room ------------------------------------- */

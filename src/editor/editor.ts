@@ -20,7 +20,6 @@ import {
   LEVEL_TILES,
   MAX_HINT_LINE,
   MAX_HINT_LINES,
-  MAX_LEVEL_LABEL,
   MAX_LEVEL_TITLE,
   MAX_COURSE_TITLE,
   MAX_PROP_TEXT,
@@ -186,12 +185,14 @@ export class Editor {
   private readonly tabPanels = new Map<Tab, HTMLElement>();
   private readonly paintTool = button('ed-icon', undefined, () => this.setTool('paint'));
   private readonly textTool = button('ed-icon', undefined, () => this.setTool('text'));
-  private readonly courseSelect = el('select', 'field');
+  /** The ▾ beside the course's name, and the menu it opens: your courses, and Delete. */
+  private readonly courseSwitch = button('ed-switch', undefined, () => this.toggleCourseMenu());
+  private readonly courseMenu = el('div', 'ed-menu hidden');
+  /** The start button, its count of checks to look at, and the checks under it. */
+  private readonly start = el('div', 'ed-start');
+  private readonly checksBadge = el('span', 'ed-badge hidden');
   private readonly courseTitle = textInput(MAX_COURSE_TITLE, (v) =>
     this.change(() => (this.draft.title = v), false),
-  );
-  private readonly levelLabel = textInput(MAX_LEVEL_LABEL, (v) =>
-    this.change(() => (this.draft.levelLabel = v), false),
   );
   private readonly levelName = el('strong', 'ed-level-name');
   private readonly levelTitle = textInput(MAX_LEVEL_TITLE, (v) =>
@@ -211,7 +212,6 @@ export class Editor {
   private readonly messageLabel = el('span', 'ed-label');
   private readonly playButton = button('ed-play', undefined, () => this.togglePlay());
   private readonly saveButton = toolButton('save', 'SAVE', () => void this.saveToFile(false));
-  private readonly fileNote = el('span', 'ed-file');
   /**
    * The file each draft was opened from or saved to, this visit: Save writes
    * back to it. Browsers without the File System Access API never have one.
@@ -269,7 +269,28 @@ export class Editor {
     const name = el('h1', 'ed-title');
     name.setAttribute('aria-label', 'Course editor');
     name.append(pixelText('course editor'));
-    heading.append(name, this.fileNote);
+    // The course's name is the heading: typed in place, with its menu beside it.
+    const titled = el('div', 'ed-course-name');
+    this.courseTitle.classList.add('ed-course-title');
+    this.courseTitle.placeholder = 'Untitled';
+    this.courseTitle.title = 'The course’s title: shown on the course page and the title card';
+    this.courseTitle.setAttribute('aria-label', 'Course title');
+    this.courseTitle.addEventListener('input', () => this.sizeTitle());
+    this.courseSwitch.title = 'Your courses, and Delete';
+    this.courseSwitch.setAttribute('aria-label', 'Switch course');
+    this.courseSwitch.setAttribute('aria-haspopup', 'menu');
+    this.courseSwitch.setAttribute('aria-expanded', 'false');
+    this.courseSwitch.append(editorIcon('caret'));
+    this.courseMenu.setAttribute('role', 'menu');
+    this.courseMenu.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        this.closeCourseMenu();
+        this.courseSwitch.focus();
+        e.stopPropagation();
+      }
+    });
+    titled.append(this.courseTitle, this.courseSwitch, this.courseMenu);
+    heading.append(name, titled);
     const file = el('div', 'ed-file-tools');
     file.setAttribute('role', 'group');
     file.setAttribute('aria-label', 'File');
@@ -279,21 +300,20 @@ export class Editor {
       this.saveButton,
     );
     this.showPlay();
-    const course = el('div', 'ed-course-tools');
-    course.setAttribute('role', 'group');
-    course.setAttribute('aria-label', 'Course');
-    this.courseSelect.addEventListener('change', () => this.openCourse(this.courseSelect.value));
-    this.courseSelect.title = 'Your drafts, saved in this browser';
-    this.courseTitle.title = 'Shown on the course page and the title card';
-    this.levelLabel.placeholder = 'e.g. lesson';
-    this.levelLabel.title = 'Replaces the altitude in each room’s banner, like LESSON 1';
-    course.append(
-      field('course', this.courseSelect),
-      field('title', this.courseTitle),
-      field('banner word', this.levelLabel),
-      iconButton('trash', 'Delete this course', () => this.deleteCourse()),
-    );
-    bar.append(back, heading, file, this.playButton, course);
+    const pop = el('div', 'ed-checks-pop');
+    const box = el('div', 'ed-checks-box');
+    box.append(el('span', 'ed-label', 'before you play'), this.problemList);
+    pop.append(box);
+    this.start.append(this.playButton, this.checksBadge, pop);
+    bar.append(back, heading, file, this.start);
+    // A menu or the checks pinned open close at a click anywhere else.
+    window.addEventListener('pointerdown', (e) => {
+      const target = e.target as Node;
+      if (!this.start.contains(target)) this.start.classList.remove('open');
+      if (!this.courseMenu.contains(target) && !this.courseSwitch.contains(target)) {
+        this.closeCourseMenu();
+      }
+    });
     return bar;
   }
 
@@ -349,9 +369,7 @@ export class Editor {
     const tools = el('div', 'ed-tools');
     tools.append(this.paintTool, this.textTool, this.status);
 
-    const checks = el('div', 'ed-checks');
-    checks.append(el('span', 'ed-label', 'checks'), this.problemList);
-    middle.append(stage, tools, checks);
+    middle.append(stage, tools);
     return middle;
   }
 
@@ -613,18 +631,20 @@ export class Editor {
     }
   }
 
-  /** The course's name and which file Save writes to, under the heading. */
+  /** The title field is as wide as the title, so its ▾ follows it. */
+  private sizeTitle(): void {
+    const input = this.courseTitle;
+    input.style.width = `${Math.max(input.value.length, input.placeholder.length, 4) + 1}ch`;
+  }
+
+  /** Which file Save writes to, in its tooltip. */
   private showFile(): void {
     const known = this.files.get(this.draft.id);
-    const where = known
-      ? `saves to ${known.name}`
-      : canSaveInPlace()
-        ? 'not saved to a file yet'
-        : 'save downloads a copy';
-    this.fileNote.textContent = `${this.draft.title || 'Untitled'} · ${where}`;
     this.saveButton.title = known
       ? `Save to ${known.name} (Ctrl+S; Ctrl+Shift+S saves elsewhere)`
-      : 'Save to a file: asks where the first time (Ctrl+S)';
+      : canSaveInPlace()
+        ? 'Save to a file: asks where the first time (Ctrl+S)'
+        : 'Save: downloads a copy (Ctrl+S)';
   }
 
   private addLevel(): void {
@@ -859,22 +879,11 @@ export class Editor {
   private refresh(fields = true): void {
     const d = this.draft;
     const course = toCourse(d);
-    // A new course is not stored until its first edit, but is still the one shown.
-    const drafts = loadDrafts();
-    if (!drafts.some((draft) => draft.id === d.id)) drafts.unshift(d);
-    this.courseSelect.replaceChildren(
-      ...drafts.map((draft) => {
-        const option = el('option', undefined, draft.title || 'Untitled');
-        option.value = draft.id;
-        option.selected = draft.id === d.id;
-        return option;
-      }),
-    );
     if (fields) {
       this.buildSquares(course.levels);
       this.courseTitle.value = d.title;
+      this.sizeTitle();
       this.levelTitle.value = this.level.title;
-      this.levelLabel.value = d.levelLabel;
       this.music.value = this.level.music === null ? '' : String(this.level.music);
       this.hintArea.value = this.level.hintLines.join('\n');
       this.buildTextList();
@@ -1031,21 +1040,71 @@ export class Editor {
     this.textList.replaceChildren(...items, note);
   }
 
+  private toggleCourseMenu(): void {
+    if (this.courseMenu.classList.contains('hidden')) this.openCourseMenu();
+    else this.closeCourseMenu();
+  }
+
+  /** Your courses in this browser, the one shown marked, and Delete under a line. */
+  private openCourseMenu(): void {
+    const d = this.draft;
+    // A new course is not stored until its first edit, but is still the one shown.
+    const drafts = loadDrafts();
+    if (!drafts.some((draft) => draft.id === d.id)) drafts.unshift(d);
+    const rooms = (n: number): string => `${n} ${n === 1 ? 'room' : 'rooms'}`;
+    const items = drafts.map((draft) => {
+      const shown = draft.id === d.id;
+      const b = button(shown ? 'on' : '', undefined, () => {
+        this.closeCourseMenu();
+        if (!shown) this.openCourse(draft.id);
+      });
+      b.setAttribute('role', 'menuitemradio');
+      b.setAttribute('aria-checked', String(shown));
+      b.append(
+        el('span', 'ed-menu-mark', shown ? '●' : ''),
+        el('span', 'ed-menu-name', draft.title || 'Untitled'),
+        el('span', 'ed-menu-count', rooms(Math.max(0, draft.levels.length - 1))),
+      );
+      return b;
+    });
+    const remove = button('danger', undefined, () => {
+      this.closeCourseMenu();
+      this.deleteCourse();
+    });
+    remove.setAttribute('role', 'menuitem');
+    remove.append(editorIcon('trash'), `Delete “${d.title || 'Untitled'}”…`);
+    this.courseMenu.replaceChildren(
+      el('span', 'ed-menu-label', 'your courses, in this browser'),
+      ...items,
+      el('hr'),
+      remove,
+    );
+    this.courseMenu.classList.remove('hidden');
+    this.courseSwitch.setAttribute('aria-expanded', 'true');
+    items.find((b) => b.classList.contains('on'))?.focus();
+  }
+
+  private closeCourseMenu(): void {
+    this.courseMenu.classList.add('hidden');
+    this.courseSwitch.setAttribute('aria-expanded', 'false');
+  }
+
+  /** The checks, under the start button, and how many need a look on its badge. */
   private showChecks(): void {
     const d = this.draft;
     const found = problems(d);
     const rooms = d.levels.length - 1;
     const cleared = d.levels.slice(0, rooms).filter((l) => l.routes.length > 0).length;
     const items: HTMLLIElement[] = [];
-    const item = (ok: boolean, text: string): void => {
-      const li = el('li', ok ? 'good' : 'bad');
+    const item = (ok: boolean, text: string, stops = false): void => {
+      const li = el('li', ok ? 'good' : stops ? 'bad stops' : 'bad');
       const mark = el('span', 'ed-check-mark');
       mark.append(editorIcon(ok ? 'check' : 'warn'));
       li.append(mark, text);
       items.push(li);
     };
     if (found.length === 0) item(true, 'In the course picker');
-    for (const p of found) item(false, p);
+    for (const p of found) item(false, p, true);
     if (rooms > 0) {
       const missing = rooms - cleared;
       item(
@@ -1056,6 +1115,12 @@ export class Editor {
       );
     }
     this.problemList.replaceChildren(...items);
+    // What stops play, counted; else the rooms still without a recorded clear.
+    const unrecorded = rooms > 0 ? rooms - cleared : 0;
+    const count = found.length > 0 ? found.length : unrecorded;
+    this.checksBadge.textContent = String(count);
+    this.checksBadge.classList.toggle('hidden', count === 0);
+    this.checksBadge.classList.toggle('blocking', found.length > 0);
   }
 
   /** A room as the game shows it: the map and its hint. */
@@ -1112,7 +1177,8 @@ export class Editor {
 
   private startPlay(): void {
     if (problems(this.draft).length > 0) {
-      this.status.textContent = 'Fix what the checks say to playtest.';
+      this.status.textContent = 'Fix what the checks say to play.';
+      this.start.classList.add('open');
       return;
     }
     this.closeMessage();
