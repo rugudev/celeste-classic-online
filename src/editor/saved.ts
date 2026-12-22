@@ -6,8 +6,16 @@
  */
 
 import type { Course } from '../game/course.ts';
+import type { EncodedRoute } from '../ui/routes.ts';
 import { readStored, writeStored } from '../ui/storage.ts';
-import { draftFromJson, draftToJson, problems, toCourse, type Draft } from './draft.ts';
+import {
+  draftFromJson,
+  draftRoutes,
+  draftToJson,
+  problems,
+  toCourse,
+  type Draft,
+} from './draft.ts';
 
 const KEY = 'celeste-classic-online.editor.drafts';
 
@@ -37,7 +45,15 @@ export function deleteDraft(id: string): void {
   );
 }
 
-/** The drafts that can be played, as courses for the game's picker. */
-export function loadPlayableCourses(): Course[] {
-  return loadDrafts().flatMap((draft) => (problems(draft).length === 0 ? [toCourse(draft)] : []));
+/** A draft that can be played: its course, and the clears recorded for its rooms. */
+export interface PlayableCourse {
+  course: Course;
+  routes: Map<number, EncodedRoute[]>;
+}
+
+/** The drafts that can be played, for the game's picker. */
+export function loadPlayableCourses(): PlayableCourse[] {
+  return loadDrafts().flatMap((draft) =>
+    problems(draft).length === 0 ? [{ course: toCourse(draft), routes: draftRoutes(draft) }] : [],
+  );
 }

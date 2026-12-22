@@ -36,8 +36,9 @@ import { TrysteroTransport } from './net/trystero.ts';
 import { inviteFromHash } from './ui/landing.ts';
 import { Overlay } from './ui/overlay.ts';
 import { Attract, RACER_COLOURS } from './ui/attract.ts';
+import { coursePicture } from './ui/course-picture.ts';
 import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
-import { loadRoutes, preferRoutes } from './ui/routes.ts';
+import { finishingRoutes, loadRoutes, preferRoutes } from './ui/routes.ts';
 import type { PeerClimber } from './ui/height-bar.ts';
 import { loadBestLevel, SoloRun } from './ui/runs.ts';
 import {
@@ -151,10 +152,17 @@ async function boot(): Promise<void> {
     width: assets.mapWidth,
     height: assets.mapHeight,
   });
-  const classicEntry = courseEntry(classic.course, classic.flags);
+  const classicEntry = courseEntry(classic.course, classic.flags, true, routes);
   const bundled = await loadBundledCourses(`${import.meta.env.BASE_URL}courses/`, assets.flags);
   // Made in the editor, in this browser: sent to whoever joins a room on one.
-  const made = loadPlayableCourses().map((course) => courseEntry(course, assets.flags, false));
+  const made = loadPlayableCourses().map(({ course, routes: clears }) =>
+    courseEntry(
+      course,
+      assets.flags,
+      false,
+      finishingRoutes({ course, flags: assets.flags }, clears),
+    ),
+  );
   /** Every course this build can play: classic, the shipped ones, then your own. */
   const courses: readonly CourseEntry[] = [classicEntry, ...bundled, ...made];
   /** The course picked for solo play and hosting. */
@@ -162,12 +170,13 @@ async function boot(): Promise<void> {
     courses.find((c) => c.game.course.id === settings.course) ?? classicEntry;
   /** The course of the climb on screen: the one picked, or the room's. */
   let playing = selectedCourse();
-  let world = makeWorld(classic, audio);
+  let world = makeWorld(playing.game, audio);
   /**
-   * The race that plays itself behind the title screens. Without routes the
-   * cart's own title screen shows there instead, as it always did.
+   * The race that plays itself behind the title screens, on the course
+   * picked: on its recorded routes, or with only you in its first room if
+   * it came without any.
    */
-  const attract = Attract.hasRoutes(routes, classic) ? new Attract(classic, routes) : null;
+  let attract = new Attract(playing.game, playing.routes);
 
   /**
    * Development only: `?record=21` plays rooms to record routes for the
@@ -178,7 +187,7 @@ async function boot(): Promise<void> {
     : [];
   let recorder = recordList.length > 0 ? new RouteRecorder(classic, recordList) : null;
   // The title race shares the room-hint preference with live play.
-  attract?.showHints(settings.roomHints);
+  attract.showHints(settings.roomHints);
   let session: Session | null = null;
   /** What to tell the room we're playing on, for the device icon in the roster. */
   function deviceNow(): Device {
@@ -324,7 +333,7 @@ async function boot(): Promise<void> {
     if (patch.volume !== undefined) audio.setVolume(settings.volume);
     if (patch.muted !== undefined) audio.setMuted(settings.muted);
     else if (patch.volume !== undefined) showSoundState?.();
-    if (patch.roomHints !== undefined) attract?.showHints(settings.roomHints);
+    if (patch.roomHints !== undefined) attract.showHints(settings.roomHints);
     saveSettings(settings);
     menu.sync(settings);
     overlay.syncPreferences(settings);
@@ -361,6 +370,12 @@ async function boot(): Promise<void> {
       onCourseChange: (id) => {
         settings.course = id;
         saveSettings(settings);
+        // The title race moves to the course picked, so it shows what you chose.
+        playing = selectedCourse();
+        bestEverLevel = loadBestLevel(playing.game.course);
+        showBestAltitude(bestEverLevel);
+        attract = new Attract(playing.game, playing.routes);
+        attract.showHints(settings.roomHints);
       },
       onHost: (name) => {
         // Reuse the last room: a host who reloads would otherwise come back
@@ -420,7 +435,14 @@ async function boot(): Promise<void> {
   overlay.syncPreferences(settings);
   showBestAltitude(bestEverLevel);
   overlay.cards.setCourses(
-    courses.map(({ game: { course } }) => ({ id: course.id, title: course.title })),
+    courses.map((entry) => ({
+      id: entry.game.course.id,
+      title: entry.game.course.title,
+      rooms: entry.game.course.summitLevel + 1,
+      raced: Attract.hasRoutes(entry.routes, entry.game),
+      mine: made.includes(entry),
+      picture: coursePicture(entry.game, assets.sprites),
+    })),
     selectedCourse().game.course.id,
   );
 
@@ -556,7 +578,7 @@ async function boot(): Promise<void> {
         }
       } else {
         world.update(NO_INPUT);
-        attract?.tick();
+        attract.tick();
       }
     },
 
@@ -569,7 +591,7 @@ async function boot(): Promise<void> {
       // starting a climb does not make it appear and shove the screen sideways.
       // Only on the wide landing row: narrow landing has nowhere to anchor it, and
       // the floating gauge would sit over the card.
-      heightBar.setVisible(overlay.inGame || (landingWide && attract !== null));
+      heightBar.setVisible(overlay.inGame || landingWide);
       touch.setVisible(overlay.inGame);
       if (overlay.inGame) {
         // The dash button wears the hair colour. Between death and respawn
@@ -582,7 +604,7 @@ async function boot(): Promise<void> {
           bestEverLevel,
           session ? climbers(session) : [],
         );
-      } else if (landingWide && attract) {
+      } else if (landingWide) {
         // No best-ever line: the landing page is an invitation, not a record of
         // climbs already made, and the dashes read as part of the mountain.
         heightBar.set(
@@ -594,7 +616,7 @@ async function boot(): Promise<void> {
       }
       overlay.controls.setHeldButtons(overlay.inGame ? input.btnBits() : 0);
 
-      if (!overlay.inGame && attract) attract.draw(gfx);
+      if (!overlay.inGame) attract.draw(gfx);
       else {
         const ghosts = overlay.inGame && session && settings.showGhosts ? session : null;
         // Under your own character: you are the one being played.

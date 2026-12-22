@@ -10,6 +10,12 @@
 import { LEVEL_TILES, MAX_LEVELS, parseCourse, serializeCourse } from '../game/course-file.ts';
 import { COURSE_FORMAT, type Course, type LevelHint, type LevelProp } from '../game/course.ts';
 import { Message, PlayerSpawn } from '../game/objects/index.ts';
+import {
+  MAX_ROUTES_PER_ROOM,
+  courseRoutesJson,
+  parseEncodedRoute,
+  type EncodedRoute,
+} from '../ui/routes.ts';
 
 const N = LEVEL_TILES;
 
@@ -23,6 +29,11 @@ export interface DraftLevel {
   hintY: number;
   /** Text for each message tile, by cell as `x,y`. */
   messages: Map<string, string>;
+  /**
+   * Recorded clears of this room, newest first: proof it can be finished,
+   * and what the title race plays. Optional; painting the room drops them.
+   */
+  routes: EncodedRoute[];
 }
 
 export interface Draft {
@@ -58,7 +69,15 @@ export function blankLevel(): DraftLevel {
     tiles[15 * N + x] = x === 0 ? 36 : x === N - 1 ? 38 : 37;
   }
   tiles[13 * N + 2] = PlayerSpawn.tile;
-  return { tiles, title: '', music: null, hintLines: [], hintY: 12, messages: new Map() };
+  return {
+    tiles,
+    title: '',
+    music: null,
+    hintLines: [],
+    hintY: 12,
+    messages: new Map(),
+    routes: [],
+  };
 }
 
 export function newDraft(random: () => number = Math.random): Draft {
@@ -77,6 +96,30 @@ export function cloneLevel(level: DraftLevel): DraftLevel {
     tiles: level.tiles.slice(),
     hintLines: [...level.hintLines],
     messages: new Map(level.messages),
+    routes: [...level.routes],
+  };
+}
+
+/** Keeps a new clear of a room, newest first, as many as a file may carry. */
+export function addRoute(level: DraftLevel, route: EncodedRoute): void {
+  level.routes = [route, ...level.routes].slice(0, MAX_ROUTES_PER_ROOM);
+}
+
+/** The draft's routes by level, as `courseRoutesJson` and `finishingRoutes` take them. */
+export function draftRoutes(draft: Draft): Map<number, EncodedRoute[]> {
+  const out = new Map<number, EncodedRoute[]>();
+  draft.levels.forEach((level, i) => {
+    if (level.routes.length > 0) out.set(i, level.routes);
+  });
+  return out;
+}
+
+/** What a course file holds: the course, then its routes if it has any. */
+export function draftFileJson(draft: Draft): object {
+  const routes = courseRoutesJson(draftRoutes(draft));
+  return {
+    ...serializeCourse(toCourse(draft, true)),
+    ...(Object.keys(routes).length > 0 ? { routes } : {}),
   };
 }
 
@@ -126,14 +169,18 @@ export function toCourse(draft: Draft, forFile = false): Course {
  * A course that is not one of ours keeps its id for its file, and gets a new
  * one of ours, so it never stands in for the original in the picker.
  */
-export function fromCourse(course: Course, random: () => number = Math.random): Draft {
+export function fromCourse(
+  course: Course,
+  random: () => number = Math.random,
+  routes: ReadonlyMap<number, readonly EncodedRoute[]> = new Map(),
+): Draft {
   const ours = /^my-[a-z0-9-]{1,36}$/.test(course.id);
   return {
     id: ours ? course.id : newCourseId(random),
     fileId: ours ? '' : course.id,
     title: course.title,
     levelLabel: course.levelLabel ?? '',
-    levels: course.levels.slice(0, course.summitLevel + 1).map((level) => {
+    levels: course.levels.slice(0, course.summitLevel + 1).map((level, i) => {
       const messages = new Map<string, string>();
       for (const p of level.props ?? []) messages.set(`${p.x},${p.y}`, p.text ?? '');
       const draft: DraftLevel = {
@@ -143,6 +190,7 @@ export function fromCourse(course: Course, random: () => number = Math.random): 
         hintLines: [...(level.hint?.lines ?? [])],
         hintY: level.hint?.y ?? 12,
         messages,
+        routes: [...(routes.get(i) ?? [])],
       };
       syncMessages(draft);
       return draft;
@@ -189,6 +237,7 @@ export interface DraftJson {
     hintLines: string[];
     hintY: number;
     messages: Record<string, string>;
+    routes?: EncodedRoute[];
   }[];
 }
 
@@ -205,6 +254,7 @@ export function draftToJson(draft: Draft): DraftJson {
       hintLines: [...l.hintLines],
       hintY: l.hintY,
       messages: Object.fromEntries(l.messages),
+      routes: [...l.routes],
     })),
   };
 }
@@ -237,6 +287,12 @@ export function draftFromJson(json: unknown): Draft | null {
       hintLines: Array.isArray(l.hintLines) ? l.hintLines.map((x) => str(x)) : [],
       hintY: typeof l.hintY === 'number' ? l.hintY : 12,
       messages,
+      routes: Array.isArray(l.routes)
+        ? (l.routes as unknown[])
+            .slice(0, MAX_ROUTES_PER_ROOM)
+            .map(parseEncodedRoute)
+            .filter((r): r is EncodedRoute => r !== null)
+        : [],
     };
     syncMessages(level);
     levels.push(level);

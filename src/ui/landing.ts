@@ -8,6 +8,7 @@ import {
   KEY_SPRITE,
   SUMMIT_FLAG_SPRITE,
   climberGroupIcon,
+  flagIcon,
   pixelText,
   spriteIcon,
   uiIcon,
@@ -33,11 +34,34 @@ export interface Invite {
   from: string;
 }
 
+/** What the course picker shows of one course. */
+export interface CourseCard {
+  id: string;
+  title: string;
+  /** Rooms up to and including the summit. */
+  rooms: number;
+  /** Whether it carries recorded clears: the title race plays them when it is picked. */
+  raced: boolean;
+  /** Made in this browser's editor, rather than shipped with the game. */
+  mine: boolean;
+  /** Its first room, as a picture (a data URL), or '' for none. */
+  picture: string;
+}
+
+type CourseTab = 'all' | 'builtin' | 'mine';
+type TitleStep = 'choose' | 'together' | 'courses';
+
+/** Squares to a row on the course page; up and down move by this many. */
+const GRID_COLUMNS = 3;
+/** Past this many courses the picker offers a search field. */
+const SEARCH_FROM = 9;
+
 export class Landing {
   readonly panel = el('div', 'overlay');
   private readonly titleView = el('div', 'screen');
   private readonly titleChoose = el('div', 'title-body');
-  private readonly titleTogether = el('div', 'title-body hidden');
+  private readonly titleTogether = el('div', 'title-body');
+  private readonly titleCourses = el('div', 'title-body course-page');
   private readonly landingSettingsView = el('div', 'screen settings hidden');
   readonly landingSettings: SettingsControls;
   private landingSettingsOpen = false;
@@ -56,11 +80,21 @@ export class Landing {
     error: this.errorView,
   };
 
-  /** Which course solo play and hosting use. Hidden while there is only one. */
-  private readonly coursePicker = el('div', 'course-picker hidden');
-  private readonly courseName = el('span', 'course-name');
-  private courses: readonly { id: string; title: string }[] = [];
-  private courseIndex = 0;
+  /** Which course solo play and hosting use: a button that opens the course page. */
+  private readonly courseChoice = button('course-choice', undefined, () =>
+    this.setTitleStep('courses'),
+  );
+  private readonly choiceThumb = el('img', 'course-thumb');
+  private readonly choiceCount = el('span', 'course-choice-label');
+  private readonly choiceName = el('span', 'course-choice-name');
+  /** The course page: every course as a square of its first room, the chosen one lit. */
+  private readonly courseTabs = el('div', 'course-tabs');
+  private readonly courseSearch = el('input', 'field course-search');
+  private readonly courseGrid = el('div', 'course-grid');
+  private readonly gridNone = el('p', 'hint', 'No course matches.');
+  private courses: readonly CourseCard[] = [];
+  private selectedCourse = '';
+  private courseTab: CourseTab = 'all';
 
   private readonly nameInput = el('input', 'field');
   private readonly codeInput = el('input', 'field code');
@@ -87,8 +121,8 @@ export class Landing {
     return this.screen;
   }
 
-  /** Which half of the title card is on show: mode choice or multiplayer lobby. */
-  private titleStep: 'choose' | 'together' = 'choose';
+  /** Which step of the title card is on show: mode choice, multiplayer lobby or courses. */
+  private titleStep: TitleStep = 'choose';
   /** The room the error screen's "try again" would rejoin, if any. */
   private retryCode: string | null = null;
 
@@ -160,10 +194,9 @@ export class Landing {
     original.rel = 'noopener noreferrer';
     const credit = el('p', 'game-credit');
     credit.append('A fan-made port of ', original, '.');
-    this.buildCoursePicker();
-    const make = el('a', 'course-make', 'make your own course');
-    make.href = './editor.html';
-    this.titleChoose.append(sub, this.coursePicker, make, soloChoice, togetherChoice, credit);
+    this.buildCourseChoice();
+    this.buildCoursePage();
+    this.titleChoose.append(sub, this.courseChoice, soloChoice, togetherChoice, credit);
 
     this.buildIdentity();
 
@@ -219,46 +252,188 @@ export class Landing {
 
     this.titleTools.append(this.backButton, github, this.cardMuteButton, cardSettings);
 
+    // The steps share one cell of a grid, so the card is as tall as the
+    // tallest and does not change size from one step to the next.
+    const steps = el('div', 'title-steps');
+    steps.append(this.titleChoose, this.titleTogether, this.titleCourses);
     this.titleView.classList.add('lobby');
-    this.titleView.append(heading, this.titleChoose, this.titleTogether, this.titleTools);
+    this.titleView.append(heading, steps, this.titleTools);
+    this.setTitleStep('choose');
   }
 
-  setTitleStep(step: 'choose' | 'together'): void {
+  setTitleStep(step: TitleStep): void {
+    const from = this.titleStep;
     this.titleStep = step;
-    const together = step === 'together';
-    this.titleChoose.classList.toggle('hidden', together);
-    this.titleTogether.classList.toggle('hidden', !together);
-    this.backButton.classList.toggle('hidden', !together);
-    if (!together) this.joinHint.textContent = '';
-  }
-
-  private buildCoursePicker(): void {
-    const step = (by: number) => () => {
-      if (this.courses.length < 2) return;
-      this.courseIndex = (this.courseIndex + by + this.courses.length) % this.courses.length;
-      this.showCourse();
-      this.callbacks.onCourseChange?.(this.courses[this.courseIndex].id);
+    const shown: Record<TitleStep, HTMLElement> = {
+      choose: this.titleChoose,
+      together: this.titleTogether,
+      courses: this.titleCourses,
     };
-    const prev = button('course-step', '<', step(-1));
-    prev.setAttribute('aria-label', 'Previous course');
-    const next = button('course-step', '>', step(1));
-    next.setAttribute('aria-label', 'Next course');
-    this.courseName.setAttribute('aria-live', 'polite');
-    this.coursePicker.append(el('span', 'label', 'course'), prev, this.courseName, next);
+    for (const [name, body] of Object.entries(shown)) {
+      const on = name === step;
+      body.classList.toggle('step-off', !on);
+      // Out of the tab order and the accessibility tree while it only holds space.
+      body.inert = !on;
+    }
+    this.backButton.classList.toggle('hidden', step === 'choose');
+    if (step !== 'together') this.joinHint.textContent = '';
+    if (from === 'courses' && step === 'choose') this.courseChoice.focus();
+    if (step === 'courses')
+      this.squares()
+        .find((b) => b.getAttribute('aria-pressed') === 'true')
+        ?.focus();
   }
 
+  /** The title step's course button: the chosen course's first room and name. */
+  private buildCourseChoice(): void {
+    const slot = el('span', 'mode-slot');
+    this.choiceThumb.alt = '';
+    slot.append(this.choiceThumb);
+    const text = el('span', 'course-choice-text');
+    text.append(this.choiceCount, this.choiceName);
+    this.courseChoice.append(slot, text, el('span', 'course-choice-go', '>'));
+  }
+
+  private buildCoursePage(): void {
+    this.courseTabs.setAttribute('role', 'group');
+    this.courseTabs.setAttribute('aria-label', 'Show');
+    this.courseSearch.type = 'search';
+    this.courseSearch.placeholder = 'search courses';
+    this.courseSearch.setAttribute('aria-label', 'Search courses');
+    this.courseSearch.addEventListener('input', () => this.fillGrid());
+    this.courseGrid.setAttribute('role', 'group');
+    this.courseGrid.setAttribute('aria-label', 'Courses');
+    this.courseGrid.addEventListener('keydown', (e) => this.moveInGrid(e));
+
+    const make = el('a', 'course-make', 'make your own course');
+    make.href = './editor.html';
+    this.titleCourses.setAttribute('aria-label', 'Choose a course');
+    this.titleCourses.append(
+      this.courseTabs,
+      this.courseSearch,
+      this.courseGrid,
+      this.gridNone,
+      make,
+    );
+  }
+
+  private squares(): HTMLButtonElement[] {
+    return [...this.courseGrid.querySelectorAll<HTMLButtonElement>('button.course-square')];
+  }
+
+  /** The arrow keys move between squares, a row at a time for up and down. */
+  private moveInGrid(e: KeyboardEvent): void {
+    const step: Partial<Record<string, number>> = {
+      ArrowLeft: -1,
+      ArrowRight: 1,
+      ArrowUp: -GRID_COLUMNS,
+      ArrowDown: GRID_COLUMNS,
+    };
+    const by = step[e.key];
+    if (by === undefined) return;
+    const all = this.squares();
+    const at = all.indexOf(document.activeElement as HTMLButtonElement);
+    const next = at < 0 ? undefined : all[at + by];
+    if (next) {
+      next.focus();
+      e.preventDefault();
+    }
+  }
+
+  private pickCourse(id: string): void {
+    if (id === this.selectedCourse) return;
+    this.selectedCourse = id;
+    this.showCourse();
+    this.callbacks.onCourseChange?.(id);
+  }
+
+  /** The tabs, only once there are courses of your own to tell apart. */
+  private fillTabs(): void {
+    const mine = this.courses.filter((c) => c.mine).length;
+    const tabs: readonly [CourseTab, string, number][] = [
+      ['all', 'ALL', this.courses.length],
+      ['builtin', 'BUILT-IN', this.courses.length - mine],
+      ['mine', 'YOURS', mine],
+    ];
+    if (mine === 0) this.courseTab = 'all';
+    this.courseTabs.classList.toggle('hidden', mine === 0);
+    this.courseTabs.replaceChildren(
+      ...tabs.map(([tab, label, count]) => {
+        const b = button('course-tab', undefined, () => {
+          this.courseTab = tab;
+          this.fillTabs();
+          this.fillGrid();
+        });
+        b.setAttribute('aria-pressed', String(tab === this.courseTab));
+        b.append(label, el('span', 'course-tab-count', ` ${count}`));
+        return b;
+      }),
+    );
+  }
+
+  /** The squares the tab and the search let through. */
+  private fillGrid(): void {
+    const query = this.courseSearch.value.trim().toLowerCase();
+    const shown = this.courses.filter(
+      (c) =>
+        (this.courseTab === 'all' || c.mine === (this.courseTab === 'mine')) &&
+        c.title.toLowerCase().includes(query),
+    );
+    this.courseGrid.replaceChildren(
+      ...shown.map((course) => {
+        const b = button('course-square', undefined, () => this.pickCourse(course.id));
+        b.dataset.id = course.id;
+        const rooms = `${course.rooms} ${course.rooms === 1 ? 'room' : 'rooms'}`;
+        b.title = `${course.title} · ${rooms}`;
+        b.setAttribute(
+          'aria-label',
+          `${course.title}, ${rooms}${course.raced ? ', race recorded' : ''}`,
+        );
+        const pic = el('span', 'course-square-pic');
+        if (course.picture) {
+          const art = el('img', 'course-square-art');
+          art.src = course.picture;
+          art.alt = '';
+          pic.append(art);
+        }
+        if (course.raced) pic.append(el('span', 'course-raced', '✓'));
+        // How long a climb it is: the summit flag and the number of rooms.
+        const size = el('span', 'course-rooms');
+        size.append(flagIcon(2), String(course.rooms));
+        pic.append(size);
+        b.append(pic, el('span', 'course-square-name', course.title));
+        return b;
+      }),
+    );
+    this.gridNone.classList.toggle('hidden', shown.length > 0);
+    this.markChosen();
+  }
+
+  private markChosen(): void {
+    for (const b of this.squares()) {
+      b.setAttribute('aria-pressed', String(b.dataset.id === this.selectedCourse));
+    }
+  }
+
+  /** The chosen course, on the title step's button and lit among the course page's squares. */
   private showCourse(): void {
-    this.courseName.textContent = this.courses[this.courseIndex]?.title.toUpperCase() ?? '';
+    const course = this.courses.find((c) => c.id === this.selectedCourse);
+    if (!course) return;
+    const rooms = `${course.rooms} ${course.rooms === 1 ? 'room' : 'rooms'}`;
+    this.choiceThumb.src = course.picture;
+    this.choiceCount.textContent = `COURSE · ${rooms}`;
+    this.choiceName.textContent = course.title.toUpperCase();
+    this.courseChoice.setAttribute('aria-label', `Course: ${course.title}. Choose another`);
+    this.markChosen();
   }
 
   /** The courses to choose between, and which is chosen. */
-  setCourses(courses: readonly { id: string; title: string }[], selected: string): void {
+  setCourses(courses: readonly CourseCard[], selected: string): void {
     this.courses = courses;
-    this.courseIndex = Math.max(
-      0,
-      courses.findIndex((c) => c.id === selected),
-    );
-    this.coursePicker.classList.toggle('hidden', courses.length < 2);
+    this.selectedCourse = courses.find((c) => c.id === selected)?.id ?? courses[0]?.id ?? '';
+    this.courseSearch.classList.toggle('hidden', courses.length < SEARCH_FROM);
+    this.fillTabs();
+    this.fillGrid();
     this.showCourse();
   }
 

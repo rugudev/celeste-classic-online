@@ -16,6 +16,11 @@ sideways, up and diagonally, springs, balloons and crumbling blocks), then
 one that puts them together. Courses are JSON files in `public/courses/`,
 played by the same engine as the mountain.
 
+A course can carry recorded clears of its rooms, in an optional `routes`
+field. They prove those rooms can be finished, and when the course is picked
+the race behind the title card plays them. The editor (`/editor.html`)
+records a clear each time a playtest gets out of a room.
+
 ## How multiplayer works
 
 Trystero connects players over WebRTC. Each browser runs its own game and

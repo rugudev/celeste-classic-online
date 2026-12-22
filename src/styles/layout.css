@@ -101,6 +101,14 @@ button.topbar-icon:focus-visible {
   display: contents;
 }
 
+/* Over the title race only: see layout.ts. Under the card. */
+.screen-scanlines {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  background-image: linear-gradient(to bottom, transparent 0 66%, rgba(0, 0, 0, 0.22) 66% 100%);
+}
+
 #screen {
   position: relative;
   z-index: 1;

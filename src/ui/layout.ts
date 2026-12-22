@@ -48,6 +48,15 @@ export function createLayout(
     );
   });
   const backdrop = new BackdropCanvas(stage);
+  /**
+   * Faint scanlines over the screen while the title race plays: with the
+   * PREVIEW badge, it reads as a tape being played back. Never over a climb.
+   */
+  const scanlines = document.createElement('div');
+  scanlines.className = 'screen-scanlines hidden';
+  scanlines.setAttribute('aria-hidden', 'true');
+  stage.append(scanlines);
+  let scanKey = '';
   const heightBar = new HeightBar(stage, gameArea, topbar, sprites);
   /**
    * Keeps landing and gameplay layouts in step with the window and screen:
@@ -109,6 +118,27 @@ export function createLayout(
       if (fromRight !== slotRight) {
         slotRight = fromRight;
         stage.style.setProperty('--slot-right', `${fromRight}px`);
+      }
+    }
+
+    // One dark line per row of the screen's pixels, so they sit on its grid.
+    const scan = overlay.inGame
+      ? ''
+      : [screenBox.left, screenBox.top, screenBox.width, screenBox.height]
+          .map(Math.round)
+          .join(',');
+    if (scan !== scanKey) {
+      scanKey = scan;
+      scanlines.classList.toggle('hidden', scan === '');
+      if (scan !== '') {
+        const [left, top, width, height] = scan.split(',');
+        Object.assign(scanlines.style, {
+          left: `${left}px`,
+          top: `${top}px`,
+          width: `${width}px`,
+          height: `${height}px`,
+          backgroundSize: `100% ${Number(width) / SCREEN_W}px`,
+        });
       }
     }
 

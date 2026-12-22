@@ -22,15 +22,18 @@ import {
   MAX_PROP_TEXT,
   CourseError,
   parseCourse,
-  serializeCourse,
 } from '../game/course-file.ts';
 import { CART_TYPES } from '../game/objects/index.ts';
 import { drawHint } from '../game/text.ts';
 import { World } from '../game/world.ts';
 import { button, el } from '../ui/dom.ts';
+import { parseCourseRoutes, startingDjump } from '../ui/routes.ts';
 import { GROUND_TILES, paintGround, retileAround } from './autotile.ts';
+import { ClearRecorder } from './clears.ts';
 import {
+  addRoute,
   blankLevel,
+  draftFileJson,
   cloneLevel,
   fromCourse,
   newDraft,
@@ -125,6 +128,8 @@ export class Editor {
   private readonly status = el('div', 'ed-status');
   private readonly levelList = el('ol', 'ed-levels');
   private readonly problemList = el('ul', 'ed-problems');
+  /** Which rooms have a recorded clear: optional, and what the title race plays. */
+  private readonly clearList = el('p', 'ed-note');
   private readonly brushButtons = new Map<Brush, HTMLButtonElement>();
   private readonly sheetCanvas = el('canvas', 'ed-sheet');
   private readonly courseSelect = el('select', 'field');
@@ -233,6 +238,8 @@ export class Editor {
       el('p', 'ed-note', 'Left click paints, right click erases. Ctrl+Z undoes.'),
       el('h2', 'ed-h', 'problems'),
       this.problemList,
+      el('h2', 'ed-h', 'recorded clears'),
+      this.clearList,
     );
 
     const right = el('aside', 'ed-right');
@@ -389,7 +396,7 @@ export class Editor {
       this.status.textContent = `Not saved to a file: ${found[0]}`;
       return;
     }
-    const text = jsonText(serializeCourse(toCourse(this.draft, true)));
+    const text = jsonText(draftFileJson(this.draft));
     const id = this.draft.id;
     const known = this.files.get(id);
     try {
@@ -424,7 +431,13 @@ export class Editor {
     }
     if (!opened) return;
     try {
-      const draft = fromCourse(parseCourse(JSON.parse(opened.text)));
+      const json: unknown = JSON.parse(opened.text);
+      const course = parseCourse(json);
+      const raw =
+        typeof json === 'object' && json !== null
+          ? (json as { routes?: unknown }).routes
+          : undefined;
+      const draft = fromCourse(course, Math.random, parseCourseRoutes(raw, course.levels.length));
       // The same course opened again edits the draft already here.
       const same = loadDrafts().find(
         (d) => (d.fileId || d.id) === (draft.fileId || draft.id) && d.id.startsWith('my-'),
@@ -562,6 +575,8 @@ export class Editor {
       this.redo.length = 0;
       this.strokeSaved = true;
     }
+    // A clear of the room as it was proves nothing about it now.
+    this.level.routes = [];
     syncMessages(this.level);
     this.drawRoom();
   }
@@ -583,7 +598,8 @@ export class Editor {
         const summit = i === d.levels.length - 1;
         const name = level.title || `${(i + 1) * 100} m`;
         const item = el('li', i === this.current ? 'active' : undefined);
-        const b = button('ed-level', `${i + 1}. ${name}${summit ? ' (summit)' : ''}`, () => {
+        const mark = level.routes.length > 0 ? ' ✓' : '';
+        const b = button('ed-level', `${i + 1}. ${name}${summit ? ' (summit)' : ''}${mark}`, () => {
           this.current = i;
           this.refresh();
         });
@@ -608,6 +624,13 @@ export class Editor {
         (p) => el('li', found.length > 0 ? 'bad' : 'good', p),
       ),
     );
+    const rooms = d.levels.length - 1;
+    const cleared = d.levels.slice(0, rooms).filter((l) => l.routes.length > 0).length;
+    this.clearList.textContent =
+      rooms === 0
+        ? 'A course of one room is all summit: there is nothing to clear.'
+        : `${cleared} of ${rooms} rooms (✓ in the list). Optional: playtest a room to ` +
+          'record a clear; painting it forgets them. The title race plays them.';
     this.drawRoom();
   }
 
@@ -664,13 +687,30 @@ export class Editor {
       audio: this.audio,
     });
     world.beginGame();
-    if (this.current > 0) world.loadLevel(this.current);
+    if (this.current > 0) {
+      // As if climbed to here: past the orb's room, with its second dash.
+      world.maxDjump = startingDjump(game.course, this.current);
+      world.loadLevel(this.current);
+    }
     this.input.reset();
     (document.activeElement as HTMLElement | null)?.blur();
+    const recorder = new ClearRecorder(game, world);
+    const draft = this.draft;
+    let cleared = 0;
     const loop = startLoop({
       update: () => {
         this.input.update();
+        const bits = this.input.btnBits();
         world.update(this.input);
+        const clear = recorder.after(world, bits);
+        const level = clear ? draft.levels[clear.level] : undefined;
+        if (!clear || !level) return;
+        addRoute(level, clear.route);
+        saveDraft(draft);
+        cleared++;
+        this.playNote.textContent = `playtesting: esc to stop · recorded ${cleared} ${
+          cleared === 1 ? 'clear' : 'clears'
+        }, last of level ${clear.level + 1}`;
       },
       render: () => {
         world.draw(this.gfx);
@@ -679,6 +719,7 @@ export class Editor {
     });
     this.play = { world, loop };
     this.playButton.textContent = 'STOP';
+    this.playNote.textContent = 'playtesting: esc to stop · clears are recorded';
     this.playNote.classList.remove('hidden');
     this.root.classList.add('playing');
   }

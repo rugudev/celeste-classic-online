@@ -98,35 +98,209 @@
   color: var(--warn);
 }
 
-.course-picker {
+/* The title card's steps share one cell, so the card keeps one size. */
+.title-steps {
+  display: grid;
+}
+
+.title-steps > .title-body {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.title-body.step-off {
+  visibility: hidden;
+}
+
+/* -- course choice: the title step's button, and the course page ---------- */
+
+.course-choice {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: 16px;
+  height: 60px;
+  padding: 0 14px 0 6px;
+  text-align: left;
 }
 
-.course-picker .label {
-  color: #c2c3c7;
-  letter-spacing: 0.1em;
+.course-choice .mode-slot {
+  height: 48px;
+  overflow: hidden;
 }
 
-.course-step {
+.course-thumb {
+  display: block;
   flex: none;
-  width: 32px;
-  height: 32px;
-  padding: 0;
+  width: 80px;
+  height: 80px;
+  image-rendering: pixelated;
+}
+
+.course-choice-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.course-choice-label {
+  color: #c2c3c7;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+}
+
+.course-choice-name {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.course-choice-go {
+  color: #c2c3c7;
   font-weight: 700;
 }
 
-.course-name {
-  flex: 1;
+.course-choice:hover .course-choice-label,
+.course-choice:hover .course-choice-go {
+  color: var(--fg);
+}
+
+.course-tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.course-tab {
+  min-height: 32px;
+  padding: 4px 6px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+
+.course-tab:hover {
+  color: var(--fg);
+  background: none;
+}
+
+.course-tab[aria-pressed='true'] {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+}
+
+.course-tab-count {
+  opacity: 0.7;
+}
+
+/* Every course as a square of its first room; the chosen one is framed in red. */
+.course-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 12px;
+  padding: 6px 4px 0;
+}
+
+.course-square {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  color: #c2c3c7;
+  background: none;
+  border: 0;
+}
+
+.course-square:hover {
+  color: var(--fg);
+  background: none;
+}
+
+.course-square-pic {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  background: #000;
+  outline: 1px solid var(--border);
+  opacity: 0.8;
+}
+
+.course-square:hover .course-square-pic {
+  outline-color: var(--fg);
+  opacity: 1;
+}
+
+.course-square[aria-pressed='true'] {
+  color: var(--fg);
+  font-weight: 700;
+}
+
+.course-square[aria-pressed='true'] .course-square-pic {
+  opacity: 1;
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: 4px 4px 0 var(--accent-deep);
+}
+
+.course-square-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.course-square-name {
+  font-size: 11px;
+  line-height: 1.25;
   text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* The climb's length, in rooms: a summit flag and a number, in the corner. */
+.course-rooms {
+  position: absolute;
+  bottom: 3px;
+  left: 3px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px 2px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--fg);
+  background: rgba(0, 0, 0, 0.8);
+}
+
+/* Carries recorded clears: picking it puts its race behind the card. */
+.course-raced {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  color: #000;
+  background: #00e436;
+  border: 1px solid #000;
 }
 
 .course-make {
-  margin-top: -6px;
   color: #c2c3c7;
   font-size: 12px;
   text-align: right;

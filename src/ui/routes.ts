@@ -10,6 +10,8 @@
  * route used this exact function, so the route plays back frame for frame.
  */
 
+import type { Course } from '../game/course.ts';
+import { BigChest } from '../game/objects/big-chest.ts';
 import { CART_TYPES } from '../game/objects/index.ts';
 import type { GameData, InputSource } from '../game/types.ts';
 import { World } from '../game/world.ts';
@@ -28,10 +30,27 @@ export function maxDjumpFor(level: number): number {
   return level > ORB_LEVEL ? 2 : 1;
 }
 
+/** Where each course's orb is, found once: the first level with a big chest, or -1. */
+const orbLevels = new WeakMap<Course, number>();
+
+/**
+ * How many dashes a climb of `course` has on reaching `level`: two once it
+ * is past the room whose big chest holds the orb. For the cart this is
+ * `maxDjumpFor`; other courses can put their chest anywhere, or have none.
+ */
+export function startingDjump(course: Course, level: number): number {
+  let orb = orbLevels.get(course);
+  if (orb === undefined) {
+    orb = course.levels.findIndex((l) => l.tiles.includes(BigChest.tile));
+    orbLevels.set(course, orb);
+  }
+  return orb >= 0 && level > orb ? 2 : 1;
+}
+
 /** A fresh world in `level`, exactly as a route through it expects. */
 export function roomWorld(game: GameData, level: number): World {
   const world = new World(game, { ...CART_TYPES, seed: ROOM_SEED });
-  world.maxDjump = maxDjumpFor(level);
+  world.maxDjump = startingDjump(game.course, level);
   world.loadLevel(level);
   return world;
 }
@@ -75,6 +94,81 @@ export function decodeRoute(route: EncodedRoute): Uint8Array {
     i += n;
   }
   return out;
+}
+
+/** The longest route a course file may carry: five minutes in one room. */
+export const MAX_ROUTE_FRAMES = 5 * 60 * 30;
+/** How many routes a course file may carry for one room. */
+export const MAX_ROUTES_PER_ROOM = 8;
+
+/** One stored route, if `value` is one: [buttons, frames] runs, not too long. */
+export function parseEncodedRoute(value: unknown): EncodedRoute | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const runs: [number, number][] = [];
+  let total = 0;
+  for (const run of value as unknown[]) {
+    if (!Array.isArray(run) || run.length !== 2) return null;
+    const [bits, n] = run as unknown[];
+    if (!Number.isInteger(bits) || !Number.isInteger(n)) return null;
+    const b = bits as number;
+    const f = n as number;
+    if (b < 0 || b > 63 || f < 1) return null;
+    total += f;
+    if (total > MAX_ROUTE_FRAMES) return null;
+    runs.push([b, f]);
+  }
+  return runs;
+}
+
+/**
+ * A course file's `routes`: level (as a string) to a few routes through it.
+ * Lenient, as routes are optional: anything unreadable is dropped, not an error.
+ */
+export function parseCourseRoutes(value: unknown, levels: number): Map<number, EncodedRoute[]> {
+  const out = new Map<number, EncodedRoute[]>();
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return out;
+  for (const [key, list] of Object.entries(value)) {
+    const level = Number(key);
+    if (!/^\d+$/.test(key) || level >= levels || !Array.isArray(list)) continue;
+    const routes = (list as unknown[])
+      .slice(0, MAX_ROUTES_PER_ROOM)
+      .map(parseEncodedRoute)
+      .filter((r): r is EncodedRoute => r !== null);
+    if (routes.length > 0) out.set(level, routes);
+  }
+  return out;
+}
+
+/** The other way: levels in order, for writing into a course file. */
+export function courseRoutesJson(
+  routes: ReadonlyMap<number, readonly EncodedRoute[]>,
+): Record<string, EncodedRoute[]> {
+  const out: Record<string, EncodedRoute[]> = {};
+  for (const level of [...routes.keys()].sort((a, b) => a - b)) {
+    const list = routes.get(level) ?? [];
+    if (list.length > 0) out[String(level)] = [...list];
+  }
+  return out;
+}
+
+/**
+ * The routes that still get out of their rooms, decoded. A route is kept
+ * only if replaying it leaves the room, so a course's routes are proof that
+ * those rooms can be finished; one that a room edit broke is left out.
+ */
+export function finishingRoutes(
+  game: GameData,
+  routes: ReadonlyMap<number, readonly EncodedRoute[]>,
+): RouteBook {
+  const book = new Map<number, Uint8Array[]>();
+  for (const [level, list] of routes) {
+    if (level >= game.course.summitLevel) continue;
+    const kept = list
+      .map(decodeRoute)
+      .filter((frames) => routeEnd(game, level, frames).kind === 'exited');
+    if (kept.length > 0) book.set(level, kept);
+  }
+  return book;
 }
 
 /** Routes by level, decoded. Levels with no route are simply absent. */

@@ -70,7 +70,32 @@ describe('Attract', () => {
     expect(racer.roomAge).toBe(racer.world.roomTicks);
   });
 
-  it('needs routes', () => {
+  it('marks itself as a recording: a blinking dot, PREVIEW and the run clock', () => {
+    const attract = new Attract(map, book, seeded(6));
+    const g = gfx();
+    // "preview" is 7 letters: the box starts at 125 - (7 * 4 + 7) = 90, the dot 2px in.
+    const red = (): boolean => g.screen.slice(5 * 128 + 92, 5 * 128 + 94).includes(8);
+    attract.draw(g);
+    expect(red()).toBe(true);
+    // The letters, white on the badge's black box.
+    expect(g.screen.slice(4 * 128 + 96, 8 * 128 + 125).includes(7)).toBe(true);
+    for (let i = 0; i < 15; i++) attract.tick();
+    attract.draw(g);
+    expect(red()).toBe(false);
+    for (let i = 0; i < 41 * 30 - 15; i++) attract.tick();
+    expect(attract.clock).toBe('0:41');
+  });
+
+  it('shows a course without routes too: you, standing in its first room', () => {
+    const attract = new Attract(map, new Map(), seeded(5));
+    expect(attract.racers).toHaveLength(0);
+    for (let i = 0; i < 600; i++) attract.tick();
+    expect(attract.world.levelIndex()).toBe(0);
+    expect(attract.world.objects.some((o) => o.isPlayer)).toBe(true);
+    expect(attract.world.deaths).toBe(0);
+  });
+
+  it('says whether there are routes to race', () => {
     expect(Attract.hasRoutes(new Map(), map)).toBe(false);
     expect(Attract.hasRoutes(book, map)).toBe(true);
   });

@@ -12,6 +12,7 @@ import type { Course } from './game/course.ts';
 import type { GameData } from './game/types.ts';
 import type { JsonValue } from './net/protocol.ts';
 import type { RoomCourse } from './net/session.ts';
+import { finishingRoutes, parseCourseRoutes, type RouteBook } from './ui/routes.ts';
 
 /** A course ready to play, with the fingerprint peers compare. */
 export interface CourseEntry {
@@ -23,10 +24,33 @@ export interface CourseEntry {
    * sent to whoever joins.
    */
   readonly shared: boolean;
+  /**
+   * Routes through its rooms, if the course came with any: the title race
+   * plays them when it is picked. Only ones that still finish their room.
+   */
+  readonly routes: RouteBook;
 }
 
-export function courseEntry(course: Course, flags: Uint8Array, shared = true): CourseEntry {
-  return { game: { course, flags }, hash: courseHash(course), shared };
+export function courseEntry(
+  course: Course,
+  flags: Uint8Array,
+  shared = true,
+  routes: RouteBook = new Map(),
+): CourseEntry {
+  return { game: { course, flags }, hash: courseHash(course), shared, routes };
+}
+
+/**
+ * A course and the routes its file carries. They are outside the course
+ * proper, and so outside its hash: recording a better route is not a new
+ * version of the rooms, and a room playing it still matches.
+ */
+export function courseEntryFromJson(json: unknown, flags: Uint8Array, shared = true): CourseEntry {
+  const course = parseCourse(json);
+  const raw =
+    typeof json === 'object' && json !== null ? (json as { routes?: unknown }).routes : undefined;
+  const routes = finishingRoutes({ course, flags }, parseCourseRoutes(raw, course.levels.length));
+  return courseEntry(course, flags, shared, routes);
 }
 
 /** What a host tells its room about the course it plays. */
@@ -92,9 +116,13 @@ export async function loadBundledCourses(base: string, flags: Uint8Array): Promi
     ids.map(async (id): Promise<CourseEntry | null> => {
       try {
         if (typeof id !== 'string') throw new Error('not an id');
-        const course = parseCourse(await fetchJson(`${base}${encodeURIComponent(id)}.json`));
+        const entry = courseEntryFromJson(
+          await fetchJson(`${base}${encodeURIComponent(id)}.json`),
+          flags,
+        );
+        const course = entry.game.course;
         if (course.id !== id) throw new Error(`the file says it is "${course.id}"`);
-        return courseEntry(course, flags);
+        return entry;
       } catch (err) {
         console.warn(`course ${String(id)} left out:`, err);
         return null;

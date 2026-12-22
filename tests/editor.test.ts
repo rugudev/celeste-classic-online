@@ -123,7 +123,7 @@ describe('drafts', () => {
     saveDraft(good);
     saveDraft(broken);
     expect(loadDrafts().map((d) => d.id)).toEqual([broken.id, good.id]);
-    expect(loadPlayableCourses().map((c) => c.id)).toEqual([good.id]);
+    expect(loadPlayableCourses().map((c) => c.course.id)).toEqual([good.id]);
     deleteDraft(good.id);
     expect(loadDrafts().map((d) => d.id)).toEqual([broken.id]);
   });

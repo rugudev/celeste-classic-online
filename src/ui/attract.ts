@@ -54,6 +54,15 @@ const DEATH_TICKS = 16;
 const STUCK_TICKS = 2 * TICK_HZ;
 /** How long the summit is shown before the race starts again. */
 export const SUMMIT_TICKS = 6 * TICK_HZ;
+/**
+ * The badge over the race. Not "replay", which reads as your own run played
+ * back: this is a look at the course picked, climbed from recorded clears.
+ */
+const BADGE_WORD = 'preview';
+/** The badge's left edge: a box around a dot and the word, ending 2px from the right. */
+const BADGE_X = 125 - (BADGE_WORD.length * 4 + 7);
+/** The badge's dot is on for this many ticks, then off for as many. */
+const BLINK_TICKS = 15;
 
 /** The most a racer waits before setting off up the mountain, in ticks. */
 const START_STAGGER = 40;
@@ -275,14 +284,20 @@ export class Attract {
   /** The course's summit, where the race ends and starts over. */
   private readonly summit: number;
   private summitTicks = 0;
+  /** Ticks since the race last started at the bottom: the preview's clock. */
+  private raceTicks = 0;
   private readonly random: () => number;
 
-  /** Needs at least one route; check `hasRoutes` first. */
+  /**
+   * Any course can be shown, routes or not. Without them there is no race:
+   * just you, standing in its first room, so the title screen still shows
+   * the course picked, and the gauge beside it, the same way as for any other.
+   */
   constructor(game: GameData, book: RouteBook, random: () => number = Math.random) {
     this.random = random;
     this.summit = game.course.summitLevel;
-    this.levels = [...book.keys()].filter((l) => l < this.summit).sort((a, b) => a - b);
-    if (this.levels.length === 0) throw new Error('the attract mode needs at least one route');
+    const raced = [...book.keys()].filter((l) => l < this.summit).sort((a, b) => a - b);
+    this.levels = raced.length > 0 ? raced : [0];
     // Done once here rather than per room entry: the trim is the same every
     // time, and checking it costs a replay.
     const trimmed: RouteBook = new Map(
@@ -293,7 +308,7 @@ export class Attract {
     );
     const first = this.levels[0];
     this.player = new Racer(game, trimmed, random, PLAYER_SLIP_CHANCE, null, first);
-    this.racers = RACER_COLOURS.map(
+    this.racers = (raced.length > 0 ? RACER_COLOURS : []).map(
       (colour, i) =>
         new Racer(
           game,
@@ -356,6 +371,7 @@ export class Attract {
   /** Everyone back to the bottom of the mountain. */
   start(): void {
     this.summitTicks = 0;
+    this.raceTicks = 0;
     this.player.progress = 0;
     this.player.enter(this.levels[0]);
     for (const racer of this.racers) {
@@ -367,6 +383,7 @@ export class Attract {
   /** One simulation tick of the whole race. */
   tick(): void {
     if (this.still) return;
+    this.raceTicks++;
 
     if (this.player.level === this.summit) {
       this.player.tick();
@@ -418,6 +435,32 @@ export class Attract {
         ...ghostTerrain(world, this.hints),
       });
     });
+    this.drawPreviewMarks(g);
+  }
+
+  /** The preview's clock, as m:ss. */
+  get clock(): string {
+    const seconds = Math.floor(this.raceTicks / TICK_HZ);
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  }
+
+  /**
+   * What says this is a recording, as a video player would: a blinking red
+   * dot and PREVIEW at the top right, and the run's clock at the bottom right.
+   * Top right because the cart's own clock takes the top left as a room
+   * starts. Drawn over everything, on a black box so it reads on any room.
+   */
+  private drawPreviewMarks(g: Gfx): void {
+    g.camera(0, 0);
+    g.rectfill(BADGE_X, 2, 125, 10, 0);
+    if (Math.floor(this.raceTicks / BLINK_TICKS) % 2 === 0) {
+      g.rectfill(BADGE_X + 2, 5, BADGE_X + 3, 6, 8);
+    }
+    g.print(BADGE_WORD, BADGE_X + 6, 4, 7);
+    const clock = this.clock;
+    const left = 125 - (clock.length * 4 + 2);
+    g.rectfill(left, 117, 125, 125, 0);
+    g.print(clock, left + 2, 119, 6);
   }
 
   /** Where a racer goes after leaving a room: the next one with a way through. */
