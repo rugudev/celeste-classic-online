@@ -15,7 +15,6 @@ import { Gfx } from '../engine/gfx.ts';
 import type { Pico8Audio } from '../engine/audio.ts';
 import { Input, isEditableTarget } from '../engine/input.ts';
 import { startLoop, type Loop } from '../engine/loop.ts';
-import { cssColour } from '../engine/palette.ts';
 import type { CartAssets } from '../assets.ts';
 import {
   LEVEL_TILES,
@@ -33,14 +32,7 @@ import { CART_TYPES } from '../game/objects/index.ts';
 import { drawHint } from '../game/text.ts';
 import { World } from '../game/world.ts';
 import { button, el } from '../ui/dom.ts';
-import {
-  climberIcon,
-  editorIcon,
-  flagIcon,
-  pixelText,
-  uiIcon,
-  type EditorIconName,
-} from '../ui/icons.ts';
+import { editorIcon, flagIcon, pixelText, uiIcon, type EditorIconName } from '../ui/icons.ts';
 import { parseCourseRoutes, startingDjump } from '../ui/routes.ts';
 import { GROUND_TILES, paintGround, retileAround } from './autotile.ts';
 import { ClearRecorder } from './clears.ts';
@@ -88,8 +80,8 @@ const SONGS: readonly { value: number | null; label: string }[] = [
 ];
 const UNDO_LIMIT = 200;
 
-type Tab = 'paint' | 'level' | 'course';
-const TABS: readonly Tab[] = ['paint', 'level', 'course'];
+type Tab = 'paint' | 'level';
+const TABS: readonly Tab[] = ['paint', 'level'];
 /** Painting tiles, or typing the room's hint and messages on it. */
 type Tool = 'paint' | 'text';
 
@@ -190,7 +182,6 @@ export class Editor {
   private readonly squares = el('div', 'ed-squares');
   private readonly problemList = el('ul', 'ed-checks-list');
   private readonly brushButtons = new Map<Brush, HTMLButtonElement>();
-  private readonly sheetCanvas = el('canvas', 'ed-sheet');
   private readonly tabButtons = new Map<Tab, HTMLButtonElement>();
   private readonly tabPanels = new Map<Tab, HTMLElement>();
   private readonly paintTool = button('ed-icon', undefined, () => this.setTool('paint'));
@@ -203,6 +194,11 @@ export class Editor {
     this.change(() => (this.draft.levelLabel = v), false),
   );
   private readonly levelName = el('strong', 'ed-level-name');
+  private readonly levelTitle = textInput(MAX_LEVEL_TITLE, (v) =>
+    this.change(() => (this.level.title = v), false),
+  );
+  /** The chosen square's title field, typed in as the LEVEL tab's one is. */
+  private squareTitle: HTMLInputElement | null = null;
   private readonly music = el('select', 'field');
   private readonly textList = el('div', 'ed-text-list');
   /** The hint, typed over the room: the room's own letters show through it. */
@@ -214,7 +210,6 @@ export class Editor {
   private readonly messageArea = el('textarea', 'field');
   private readonly messageLabel = el('span', 'ed-label');
   private readonly playButton = button('ed-play', undefined, () => this.togglePlay());
-  private readonly playLabel = el('span', undefined, 'PLAYTEST');
   private readonly saveButton = toolButton('save', 'SAVE', () => void this.saveToFile(false));
   private readonly fileNote = el('span', 'ed-file');
   /**
@@ -282,12 +277,23 @@ export class Editor {
       toolButton('new', 'NEW', () => this.newCourse()),
       toolButton('open', 'OPEN', () => void this.openFromFile()),
       this.saveButton,
-      toolButton('saveAs', 'SAVE AS', () => void this.saveToFile(true)),
     );
-    const face = el('span', 'ed-play-face');
-    face.append(climberIcon(cssColour(8), 2));
-    this.playButton.append(face, this.playLabel);
-    bar.append(back, heading, file, this.playButton);
+    this.showPlay();
+    const course = el('div', 'ed-course-tools');
+    course.setAttribute('role', 'group');
+    course.setAttribute('aria-label', 'Course');
+    this.courseSelect.addEventListener('change', () => this.openCourse(this.courseSelect.value));
+    this.courseSelect.title = 'Your drafts, saved in this browser';
+    this.courseTitle.title = 'Shown on the course page and the title card';
+    this.levelLabel.placeholder = 'e.g. lesson';
+    this.levelLabel.title = 'Replaces the altitude in each room’s banner, like LESSON 1';
+    course.append(
+      field('course', this.courseSelect),
+      field('title', this.courseTitle),
+      field('banner word', this.levelLabel),
+      iconButton('trash', 'Delete this course', () => this.deleteCourse()),
+    );
+    bar.append(back, heading, file, this.playButton, course);
     return bar;
   }
 
@@ -450,8 +456,6 @@ export class Editor {
       }
       paint.append(el('h3', 'ed-label', group.name), row);
     }
-    this.buildSheet();
-    paint.append(el('h3', 'ed-label', 'all tiles'), this.sheetCanvas);
 
     const level = el('div', 'ed-panel');
     for (const song of SONGS) {
@@ -465,62 +469,20 @@ export class Editor {
       ),
     );
     const named = el('div', 'ed-level-head');
-    named.append(this.levelName, el('span', 'ed-help', 'Rename it on its square.'));
+    named.append(this.levelName);
+    this.levelTitle.setAttribute('aria-label', 'Title of this level (blank: the altitude)');
     const text = el('div', 'ed-field');
     text.append(el('span', 'ed-label', 'text in this room'), this.textList);
     level.append(
       named,
+      field('title', this.levelTitle, 'Blank shows the altitude. Also typed on its square.'),
       field('music on arrival', this.music, 'Squares that change the music show a note.'),
       text,
     );
 
-    const course = el('div', 'ed-panel');
-    this.courseSelect.addEventListener('change', () => this.openCourse(this.courseSelect.value));
-    this.levelLabel.placeholder = 'e.g. lesson';
-    const remove = button('ed-delete', undefined, () => this.deleteCourse());
-    remove.append(editorIcon('trash'), 'DELETE THIS COURSE');
-    course.append(
-      field('course', this.courseSelect, 'Your drafts, saved in this browser.'),
-      field('title', this.courseTitle, 'Shown on the course page and the title card.'),
-      field(
-        'banner word',
-        this.levelLabel,
-        'Replaces the altitude in each room’s banner, like LESSON 1.',
-      ),
-      remove,
-    );
-
-    this.tabPanels.set('paint', paint).set('level', level).set('course', course);
-    card.append(paint, level, course);
+    this.tabPanels.set('paint', paint).set('level', level);
+    card.append(paint, level);
     return card;
-  }
-
-  /** The cart's sprite sheet, top half: every tile a room can use. */
-  private buildSheet(): void {
-    this.sheetCanvas.width = 128;
-    this.sheetCanvas.height = 64;
-    const ctx = this.sheetCanvas.getContext('2d');
-    const full = document.createElement('canvas');
-    full.width = 128;
-    full.height = 128;
-    const fullCtx = full.getContext('2d');
-    if (ctx && fullCtx) {
-      const g = this.gfx;
-      g.pal();
-      g.camera(0, 0);
-      g.rectfill(0, 0, 127, 127, 0);
-      for (let t = 0; t < 128; t++) g.spr(t, (t % 16) * 8, Math.floor(t / 16) * 8);
-      g.present(fullCtx);
-      ctx.drawImage(full, 0, 0, 128, 64, 0, 0, 128, 64);
-    }
-    this.sheetCanvas.addEventListener('click', (e) => {
-      const r = this.sheetCanvas.getBoundingClientRect();
-      const x = Math.floor(((e.clientX - r.left) / r.width) * 16);
-      const y = Math.floor(((e.clientY - r.top) / r.height) * 8);
-      const tile = y * 16 + x;
-      if (tile > 0 && tile < 128)
-        this.setBrush({ kind: 'tile', name: `tile ${tile}`, tile, size: 1 });
-    });
   }
 
   private showTab(tab: Tab): void {
@@ -660,7 +622,9 @@ export class Editor {
         ? 'not saved to a file yet'
         : 'save downloads a copy';
     this.fileNote.textContent = `${this.draft.title || 'Untitled'} · ${where}`;
-    this.saveButton.title = known ? `Save to ${known.name} (Ctrl+S)` : 'Save to a file (Ctrl+S)';
+    this.saveButton.title = known
+      ? `Save to ${known.name} (Ctrl+S; Ctrl+Shift+S saves elsewhere)`
+      : 'Save to a file: asks where the first time (Ctrl+S)';
   }
 
   private addLevel(): void {
@@ -895,8 +859,11 @@ export class Editor {
   private refresh(fields = true): void {
     const d = this.draft;
     const course = toCourse(d);
+    // A new course is not stored until its first edit, but is still the one shown.
+    const drafts = loadDrafts();
+    if (!drafts.some((draft) => draft.id === d.id)) drafts.unshift(d);
     this.courseSelect.replaceChildren(
-      ...loadDrafts().map((draft) => {
+      ...drafts.map((draft) => {
         const option = el('option', undefined, draft.title || 'Untitled');
         option.value = draft.id;
         option.selected = draft.id === d.id;
@@ -906,14 +873,20 @@ export class Editor {
     if (fields) {
       this.buildSquares(course.levels);
       this.courseTitle.value = d.title;
+      this.levelTitle.value = this.level.title;
       this.levelLabel.value = d.levelLabel;
       this.music.value = this.level.music === null ? '' : String(this.level.music);
       this.hintArea.value = this.level.hintLines.join('\n');
       this.buildTextList();
     } else {
+      // Whichever title field was not typed in follows the other.
+      for (const input of [this.levelTitle, this.squareTitle]) {
+        if (input && input !== document.activeElement) input.value = this.level.title;
+      }
       const pic = this.squares.children[this.current]?.querySelector('canvas');
       if (pic) this.drawLevel(course.levels[this.current], pic);
     }
+    this.levelTitle.placeholder = this.altitude(this.current);
     this.levelName.textContent = `${this.current + 1}. ${this.level.title || this.altitude(this.current)}`;
     this.showFile();
     this.showChecks();
@@ -926,6 +899,7 @@ export class Editor {
 
   /** The levels as squares: a picture of each room, numbered, to click and drag. */
   private buildSquares(levels: readonly Level[]): void {
+    this.squareTitle = null;
     const last = this.draft.levels.length - 1;
     this.squares.replaceChildren(
       ...this.draft.levels.map((level, i) => {
@@ -976,6 +950,7 @@ export class Editor {
           title.value = level.title;
           title.placeholder = this.altitude(i);
           title.setAttribute('aria-label', `Title of level ${i + 1} (blank: the altitude)`);
+          this.squareTitle = title;
           item.append(title);
         } else {
           item.append(el('span', 'ed-square-caption', name));
@@ -1077,7 +1052,7 @@ export class Editor {
         missing === 0,
         missing === 0
           ? `All ${rooms} rooms have a recorded clear`
-          : `${cleared} of ${rooms} rooms have a recorded clear (optional: playtest to record one; the title race plays them)`,
+          : `${cleared} of ${rooms} rooms have a recorded clear (optional: press play and clear one; the title race plays them)`,
       );
     }
     this.problemList.replaceChildren(...items);
@@ -1120,6 +1095,15 @@ export class Editor {
   }
 
   // -- playtest -----------------------------------------------------------------
+
+  /** The start button: a green triangle, or a red square while playing. */
+  private showPlay(): void {
+    const playing = this.play !== null;
+    const name = playing ? 'Stop (F5 or Esc)' : 'Play from this room (F5)';
+    this.playButton.title = name;
+    this.playButton.setAttribute('aria-label', name);
+    this.playButton.replaceChildren(editorIcon(playing ? 'stop' : 'play', 2));
+  }
 
   private togglePlay(): void {
     if (this.play) this.stopPlay();
@@ -1170,7 +1154,7 @@ export class Editor {
       },
     });
     this.play = { world, loop };
-    this.playLabel.textContent = 'STOP';
+    this.showPlay();
     this.playNote.textContent = 'playtesting: esc to stop · clears are recorded';
     this.playNote.classList.remove('hidden');
     this.root.classList.add('playing');
@@ -1184,7 +1168,7 @@ export class Editor {
     this.audio.music(-1);
     // Back to the level the playtest ended on.
     this.current = Math.min(play.world.levelIndex(), this.draft.levels.length - 1);
-    this.playLabel.textContent = 'PLAYTEST';
+    this.showPlay();
     this.playNote.classList.add('hidden');
     this.root.classList.remove('playing');
     this.refresh();
@@ -1193,6 +1177,11 @@ export class Editor {
   private onKey(e: KeyboardEvent): void {
     if (e.key === 'Escape' && this.play) {
       this.stopPlay();
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'F5') {
+      this.togglePlay();
       e.preventDefault();
       return;
     }

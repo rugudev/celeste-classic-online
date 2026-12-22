@@ -13,6 +13,11 @@ body {
   /* The room's frame: 512px of room, 6px of padding and a 2px border. The
      levels and the tabs are this height too. */
   --stage: 528px;
+  /* The three boxes side by side, which the toolbar lines up with. */
+  --levels-w: 300px;
+  --tabs-w: 340px;
+  --gap: 24px;
+  --work: calc(var(--levels-w) + var(--stage) + var(--tabs-w) + 2 * var(--gap));
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -31,7 +36,7 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px 24px;
-  padding: 12px 24px;
+  padding: 12px max(24px, (100% - var(--work)) / 2);
   background: #000;
   border-bottom: 2px solid var(--fg);
 }
@@ -95,28 +100,47 @@ body {
 }
 
 .ed-play {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  height: 48px;
-  margin-left: auto;
-  padding: 0 18px 0 4px;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-}
-
-.ed-play-face {
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 38px;
+  /* At the right, beside the course's settings, but a group of its own. */
+  margin-left: auto;
+  width: 48px;
+  height: 48px;
+  padding: 0 0 0 3px;
+  color: #00e436;
   background: #000;
 }
 
+.ed-play:hover {
+  color: #00e436;
+  background: var(--surface);
+  border-color: #00e436;
+}
+
 .ed.playing .ed-play {
-  background: var(--accent);
+  padding: 0;
+  color: var(--accent);
   border-color: var(--accent);
+}
+
+.ed-course-tools {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding-left: 24px;
+  border-left: 1px solid var(--border);
+}
+
+.ed-course-tools .ed-field {
+  width: 140px;
+}
+
+.ed-course-tools .field {
+  height: 33px;
+}
+
+.ed-course-tools .ed-icon {
+  height: 33px;
 }
 
 /* -- the three boxes ----------------------------------------------------------- */
@@ -124,9 +148,10 @@ body {
 .ed-body {
   display: grid;
   flex: 1;
-  grid-template-columns: 300px auto minmax(300px, 1fr);
+  grid-template-columns: var(--levels-w) auto var(--tabs-w);
+  justify-content: center;
   align-items: start;
-  gap: 24px;
+  gap: var(--gap);
   min-height: 0;
   padding: 24px;
   overflow: auto;
@@ -660,16 +685,6 @@ body {
   box-shadow: 0 0 0 1px var(--accent);
 }
 
-.ed-sheet {
-  display: block;
-  flex: none;
-  width: 256px;
-  height: 128px;
-  image-rendering: pixelated;
-  cursor: pointer;
-  background: #000;
-}
-
 .ed-field {
   display: flex;
   flex-direction: column;
@@ -719,16 +734,7 @@ body {
   background: var(--accent);
 }
 
-.ed-delete {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 4px;
-  color: #c2c3c7;
-}
-
-@media (max-width: 1180px) {
+@media (max-width: 1260px) {
   .ed-body {
     grid-template-columns: 1fr;
   }
