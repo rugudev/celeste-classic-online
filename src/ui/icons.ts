@@ -203,6 +203,24 @@ export function flagIcon(scale = 2, className = 'px'): SVGSVGElement {
   return node;
 }
 
+/** A strip of terrain, and an outlined tile above it where the next one goes: building rooms. */
+const BLOCKS: readonly string[] = [
+  '....oooo',
+  '....o..o',
+  '....o..o',
+  '....oooo',
+  'gggggggg',
+  'gggggggg',
+  'gggggggg',
+  'gggggggg',
+];
+
+export function blocksIcon(scale = 2, className = 'px'): SVGSVGElement {
+  const node = pixelSvg(8, 8, scale, className);
+  paint(node, BLOCKS, { o: { fill: cssColour(6) }, g: { fill: cssColour(5) } });
+  return node;
+}
+
 // -- keycaps ----------------------------------------------------------------
 
 const CAP_W = 9;

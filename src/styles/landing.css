@@ -386,11 +386,6 @@
   border-color: var(--accent);
 }
 
-.course-make-plus {
-  font-size: 14px;
-  line-height: 1;
-}
-
 .mode-choice {
   display: flex;
   align-items: center;

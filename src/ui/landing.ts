@@ -7,6 +7,7 @@ import {
   IDLE_CLIMBER_SPRITE,
   KEY_SPRITE,
   SUMMIT_FLAG_SPRITE,
+  blocksIcon,
   climberGroupIcon,
   flagIcon,
   pixelText,
@@ -315,7 +316,8 @@ export class Landing {
     scroll.append(this.courseGrid, this.gridNone);
     const make = el('a', 'course-make');
     make.href = './editor.html';
-    make.append(el('span', 'course-make-plus', '+'), 'MAKE YOUR OWN COURSE');
+    // The editor both makes courses and changes them, so the strip names the place.
+    make.append(blocksIcon(2), 'OPEN THE COURSE EDITOR >');
     this.titleCourses.setAttribute('aria-label', 'Choose a course');
     this.titleCourses.append(this.courseTabs, this.courseSearch, scroll, make);
   }
