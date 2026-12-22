@@ -240,11 +240,30 @@
 }
 
 /* Every course as a square of its first room; the chosen one is framed in red. */
+/* Sizes the squares' area by the page's own width. */
+.course-page {
+  container-type: inline-size;
+}
+
+/*
+ * The squares' area: two rows high, with a glimpse of a third, whatever the
+ * number of courses, so the card keeps one size; more scroll inside. It grows
+ * to fill the card when another step is taller, keeping the strip below at
+ * the card's foot. The padding leaves room for the chosen square's frame.
+ */
+.course-scroll {
+  --square: calc((100cqi - 12px - 24px) / 3);
+  flex: 1 0 auto;
+  height: calc(2 * (var(--square) + 34px) + 14px + 18px);
+  overflow-y: auto;
+  padding: 6px;
+  scrollbar-color: var(--border) transparent;
+}
+
 .course-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px 12px;
-  padding: 6px 4px 0;
 }
 
 .course-square {
@@ -337,16 +356,31 @@
   border: 1px solid #000;
 }
 
+/* Making a course: a dashed strip under the squares, like the slot the next one goes in. */
 .course-make {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
   color: #c2c3c7;
-  font-size: 12px;
-  text-align: right;
-  text-underline-offset: 3px;
+  text-decoration: none;
+  border: 1px dashed var(--muted);
 }
 
 .course-make:hover,
 .course-make:focus-visible {
-  color: var(--warn);
+  color: var(--fg);
+  border-color: var(--accent);
+}
+
+.course-make-plus {
+  font-size: 14px;
+  line-height: 1;
 }
 
 .mode-choice {

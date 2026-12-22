@@ -309,16 +309,15 @@ export class Landing {
     this.courseGrid.setAttribute('aria-label', 'Courses');
     this.courseGrid.addEventListener('keydown', (e) => this.moveInGrid(e));
 
-    const make = el('a', 'course-make', 'make your own course');
+    // The squares scroll in an area of their own, so the card keeps its size
+    // and the way to make a course stays put however many there are.
+    const scroll = el('div', 'course-scroll');
+    scroll.append(this.courseGrid, this.gridNone);
+    const make = el('a', 'course-make');
     make.href = './editor.html';
+    make.append(el('span', 'course-make-plus', '+'), 'MAKE YOUR OWN COURSE');
     this.titleCourses.setAttribute('aria-label', 'Choose a course');
-    this.titleCourses.append(
-      this.courseTabs,
-      this.courseSearch,
-      this.courseGrid,
-      this.gridNone,
-      make,
-    );
+    this.titleCourses.append(this.courseTabs, this.courseSearch, scroll, make);
   }
 
   private squares(): HTMLButtonElement[] {
