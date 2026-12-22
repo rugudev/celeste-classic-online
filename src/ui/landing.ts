@@ -316,6 +316,9 @@ export class Landing {
     scroll.append(this.courseGrid, this.gridNone);
     const make = el('a', 'course-make');
     make.href = './editor.html';
+    // Its own tab, so the game (and any room it is in) stays open beside it.
+    make.target = '_blank';
+    make.rel = 'noopener';
     // The editor both makes courses and changes them, so the strip names the place.
     make.append(blocksIcon(2), 'OPEN THE COURSE EDITOR >');
     this.titleCourses.setAttribute('aria-label', 'Choose a course');
