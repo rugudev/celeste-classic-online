@@ -251,3 +251,64 @@ body.touch-mode button.info-btn {
 body.touch-mode .seg button {
   padding: 9px 0;
 }
+
+/* -- keyboard controls ---------------------------------------------------- */
+
+.key-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.key-settings .label {
+  width: 82px;
+}
+
+/* Three equal columns, so the keys line up from one action to the next. */
+.key-slots {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+button.key-slot {
+  min-width: 0;
+  padding: 4px 2px;
+  overflow: hidden;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  border-radius: 0;
+}
+
+button.key-slot.add {
+  color: var(--muted);
+  background: transparent;
+  border-style: dashed;
+}
+
+button.key-slot.add:hover {
+  color: var(--fg);
+  background: var(--accent-deep);
+}
+
+button.key-slot.waiting {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Room for two lines, so a longer message does not move the rows. */
+.hint.key-hint {
+  min-height: 3em;
+}
+
+/* A phone or tablet has no keys to press. */
+@media (hover: none) and (pointer: coarse) {
+  .key-settings {
+    display: none;
+  }
+}

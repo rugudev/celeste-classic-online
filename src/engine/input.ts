@@ -23,7 +23,7 @@ const REPEAT_DELAY = 15;
 /** Frames between auto-repeats once it starts. */
 const REPEAT_INTERVAL = 4;
 
-/** Default bindings: arrows to move, Z/C to jump, X/V to dash. */
+/** Default bindings: arrows to move, Z/C to jump, X/V to dash. Players can change them (ui/keys.ts). */
 export const DEFAULT_BINDINGS: Readonly<Record<string, number>> = {
   ArrowLeft: BTN_LEFT,
   ArrowRight: BTN_RIGHT,
@@ -46,6 +46,18 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 }
 
+/**
+ * Whether a key works the button or link that has the focus. That is then all
+ * it does, whatever it is bound to: the menus stay usable from the keyboard
+ * with jump on Space or Enter.
+ */
+function pressesControl(e: KeyboardEvent): boolean {
+  if (e.code !== 'Space' && e.code !== 'Enter' && e.code !== 'NumpadEnter') return false;
+  if (!e.target || typeof e.target !== 'object') return false;
+  const el = e.target as { tagName?: unknown; getAttribute?: (name: string) => string | null };
+  return el.tagName === 'BUTTON' || el.tagName === 'A' || el.getAttribute?.('role') === 'button';
+}
+
 export class Input {
   private bindings: Record<string, number>;
   /** Raw key state, written by events at any time. */
@@ -61,6 +73,17 @@ export class Input {
     this.bindings = { ...bindings };
   }
 
+  /** Changes the keys, at once. Any held down are let go. */
+  setBindings(bindings: Readonly<Record<string, number>>): void {
+    this.bindings = { ...bindings };
+    this.held.fill(0);
+  }
+
+  /** Whether a key is one of the game's controls. */
+  isBound(code: string): boolean {
+    return this.bindings[code] !== undefined;
+  }
+
   /** Releases all held keys, e.g. when switching between overlay and gameplay. */
   reset(): void {
     this.held.fill(0);
@@ -74,7 +97,7 @@ export class Input {
     const onKeyDown = (e: Event): void => {
       const key = e as KeyboardEvent;
       if (key.ctrlKey || key.metaKey || key.altKey) return;
-      if (isEditableTarget(key.target)) return;
+      if (isEditableTarget(key.target) || pressesControl(key)) return;
       const button = this.bindings[key.code];
       if (button === undefined) return;
       // Stop the arrow keys scrolling the page out from under the canvas.
@@ -87,7 +110,7 @@ export class Input {
       if (isEditableTarget(key.target)) return;
       const button = this.bindings[key.code];
       if (button === undefined) return;
-      key.preventDefault();
+      if (!pressesControl(key)) key.preventDefault();
       this.held[button] = 0;
     };
     // Losing focus mid-keypress would otherwise leave a button stuck down.

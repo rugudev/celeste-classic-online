@@ -7,6 +7,7 @@ import {
   saveSettings,
   suggestName,
 } from '../src/ui/settings.ts';
+import { DEFAULT_KEYS } from '../src/ui/keys.ts';
 import { MAX_NAME_LENGTH } from '../src/net/protocol.ts';
 import { CODE_LENGTH } from '../src/net/transport.ts';
 import { MemoryStorage } from './helpers/storage.ts';
@@ -114,6 +115,24 @@ describe('preferences', () => {
 
     store.write(KEY, JSON.stringify({ volume: -1 }));
     expect(loadSettings().volume).toBe(0);
+  });
+});
+
+describe('keyboard controls', () => {
+  it('remembers changed keys across a reload', () => {
+    const keys = { ...DEFAULT_KEYS, jump: ['Space'], left: ['KeyA', 'ArrowLeft'] };
+    saveSettings({ ...loadSettings(), keys });
+    expect(loadSettings().keys).toEqual(keys);
+  });
+
+  it('starts from the defaults for settings saved before keys could change', () => {
+    store.write(KEY, JSON.stringify({ name: 'rugu' }));
+    expect(loadSettings().keys).toEqual(DEFAULT_KEYS);
+  });
+
+  it('keeps the other settings when the saved keys are broken', () => {
+    store.write(KEY, JSON.stringify({ name: 'rugu', volume: 0.5, keys: 'wasd' }));
+    expect(loadSettings()).toMatchObject({ name: 'rugu', volume: 0.5, keys: DEFAULT_KEYS });
   });
 });
 

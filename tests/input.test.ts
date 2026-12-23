@@ -255,6 +255,40 @@ describe('attach', () => {
     expect(meta.prevented).toBe(false);
   });
 
+  it('takes new bindings at once, letting go of what was held', () => {
+    const target = makeTarget();
+    input.attach(target);
+    target.fire('keydown', 'KeyZ');
+    input.setBindings({ Space: BTN_JUMP });
+    input.update();
+    expect(input.btn(BTN_JUMP)).toBe(false);
+    expect(input.isBound('KeyZ')).toBe(false);
+
+    target.fire('keydown', 'KeyZ');
+    input.update();
+    expect(input.btn(BTN_JUMP)).toBe(false);
+    target.fire('keydown', 'Space');
+    input.update();
+    expect(input.btn(BTN_JUMP)).toBe(true);
+  });
+
+  it('leaves Space and Enter to a focused button, but still lets go on keyup', () => {
+    const target = makeTarget();
+    input.setBindings({ Space: BTN_JUMP, KeyX: BTN_DASH });
+    input.attach(target);
+    const focus = { target: { tagName: 'BUTTON' } };
+    expect(target.fire('keydown', 'Space', focus).prevented).toBe(false);
+    target.fire('keydown', 'KeyX', focus);
+    input.update();
+    expect(input.btn(BTN_JUMP)).toBe(false);
+    expect(input.btn(BTN_DASH)).toBe(true);
+
+    target.fire('keydown', 'Space');
+    expect(target.fire('keyup', 'Space', focus).prevented).toBe(false);
+    input.update();
+    expect(input.btn(BTN_JUMP)).toBe(false);
+  });
+
   it('clears held and sampled state immediately when reset() is called', () => {
     input.setHeld(BTN_RIGHT, true);
     input.update();

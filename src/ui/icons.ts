@@ -9,7 +9,7 @@
  * would be the one blurry thing on the screen.
  */
 
-import { GLYPH_H, GLYPH_W, glyph } from '../engine/font.ts';
+import { CHAR_W, GLYPH_H, GLYPH_W, glyph, hasGlyphs } from '../engine/font.ts';
 import { SHEET_W } from '../engine/gfx.ts';
 import { cssColour } from '../engine/palette.ts';
 import type { Device } from '../net/protocol.ts';
@@ -226,18 +226,12 @@ export function blocksIcon(scale = 2, className = 'px'): SVGSVGElement {
 const CAP_W = 9;
 const CAP_H = 9;
 
-/** A key: a 9x9 cap with its corner pixels knocked off, and a hollow face. */
-const CAP: readonly string[] = [
-  '.#######.',
-  '#ooooooo#',
-  '#ooooooo#',
-  '#ooooooo#',
-  '#ooooooo#',
-  '#ooooooo#',
-  '#ooooooo#',
-  '#ooooooo#',
-  '.#######.',
-];
+/** A key: a cap with its corner pixels knocked off, and a hollow face. */
+function capRows(width: number): string[] {
+  const edge = `.${'#'.repeat(width - 2)}.`;
+  const face = `#${'o'.repeat(width - 2)}#`;
+  return [edge, ...Array.from({ length: CAP_H - 2 }, () => face), edge];
+}
 
 /** Arrow heads, drawn in the spirit of the cart's font rather than as text. */
 const ARROWS: Readonly<Record<Direction, readonly string[]>> = {
@@ -261,15 +255,16 @@ function letterGlyph(ch: string): string[] {
   return rows;
 }
 
-/** A keycap with `glyphRows` centred on its face. */
+/** A keycap with `glyphRows` centred on its face, widened to fit them. */
 function keycap(glyphRows: readonly string[], scale: number): SVGSVGElement {
-  const node = pixelSvg(CAP_W, CAP_H, scale, 'kc');
-  paint(node, CAP, { '#': { className: 'kc-edge' }, o: { className: 'kc-face' } });
+  const capW = Math.max(CAP_W, glyphRows[0].length + 6);
+  const node = pixelSvg(capW, CAP_H, scale, 'kc');
+  paint(node, capRows(capW), { '#': { className: 'kc-edge' }, o: { className: 'kc-face' } });
   paint(
     node,
     glyphRows,
     { '#': { className: 'kc-ink' } },
-    Math.floor((CAP_W - glyphRows[0].length) / 2),
+    Math.floor((capW - glyphRows[0].length) / 2),
     Math.floor((CAP_H - glyphRows.length) / 2),
   );
   return node;
@@ -278,6 +273,28 @@ function keycap(glyphRows: readonly string[], scale: number): SVGSVGElement {
 /** A lettered key, e.g. `letterKey('z')`. */
 export function letterKey(ch: string, scale = 2): SVGSVGElement {
   return keycap(letterGlyph(ch), scale);
+}
+
+/** A key by its name, e.g. `namedKey('space')`. */
+export function namedKey(name: string, scale = 2): SVGSVGElement {
+  if (hasGlyphs(name)) {
+    const letters = [...name].map(letterGlyph);
+    const rows = letters[0].map((_, y) => letters.map((rows) => rows[y]).join('.'));
+    return keycap(rows, scale);
+  }
+  // A letter the cart's font lacks, as on many layouts: the page's font then.
+  const blank = '.'.repeat(name.length * CHAR_W - 1);
+  const node = keycap([blank], scale);
+  const text = svgNode('text', {
+    class: 'kc-ink',
+    x: '50%',
+    y: 7,
+    'font-size': 7,
+    'text-anchor': 'middle',
+  });
+  text.textContent = name;
+  node.append(text);
+  return node;
 }
 
 /** An arrow key. */

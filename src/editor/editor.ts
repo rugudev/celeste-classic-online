@@ -28,7 +28,9 @@ import type { World } from '../game/world.ts';
 import { drawRoomPicture } from '../ui/course-picture.ts';
 import { button, el } from '../ui/dom.ts';
 import { editorIcon, pixelText, uiIcon } from '../ui/icons.ts';
+import { buttonMap } from '../ui/keys.ts';
 import { decodeRoute, parseCourseRoutes, type EncodedRoute } from '../ui/routes.ts';
+import { loadSettings } from '../ui/settings.ts';
 import { CourseMenu } from './course-menu.ts';
 import {
   addRoute,
@@ -113,7 +115,8 @@ export class Editor {
   private run: Run | null = null;
 
   private readonly gfx: Gfx;
-  private readonly input = new Input();
+  /** Playtests use the player's own controls. */
+  private readonly input = new Input(buttonMap(loadSettings().keys));
   private readonly root = el('div', 'ed');
   private readonly roomCanvas = el('canvas', 'ed-room');
   private readonly roomCtx: CanvasRenderingContext2D;

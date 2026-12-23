@@ -6,6 +6,7 @@
  * important enough to stop the game starting.
  */
 
+import { DEFAULT_KEYS, parseKeys, type KeyBindings } from './keys.ts';
 import { readStored, writeStored } from './storage.ts';
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import { normaliseRoomCode } from '../net/transport.ts';
@@ -38,6 +39,8 @@ export interface Settings {
    * that draws what your own climb has already dealt with, so it can go.
    */
   roomHints: boolean;
+  /** The keyboard controls. */
+  keys: KeyBindings;
   /** The course last chosen for solo play and hosting, by id. */
   course: string;
 }
@@ -45,7 +48,7 @@ export interface Settings {
 /** The preferences a player can change in the settings menu. */
 export type Preferences = Pick<
   Settings,
-  'muted' | 'volume' | 'showGhosts' | 'showNames' | 'dashEffects' | 'roomHints'
+  'muted' | 'volume' | 'showGhosts' | 'showNames' | 'dashEffects' | 'roomHints' | 'keys'
 >;
 
 export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
@@ -55,6 +58,7 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
   showNames: true,
   dashEffects: true,
   roomHints: true,
+  keys: DEFAULT_KEYS,
 };
 
 export function isSilent({ muted, volume }: Pick<Preferences, 'muted' | 'volume'>): boolean {
@@ -87,6 +91,7 @@ export function loadSettings(): Settings {
     showNames: bool(s.showNames, d.showNames),
     dashEffects: bool(s.dashEffects, d.dashEffects),
     roomHints: bool(s.roomHints, d.roomHints),
+    keys: parseKeys(s.keys),
     course: typeof s.course === 'string' ? s.course : 'classic',
   };
 }

@@ -129,6 +129,11 @@ export function glyph(code: number): Uint8Array {
   return GLYPH_BITS.get(code) ?? FALLBACK_BITS;
 }
 
+/** Whether every character of `text` can be drawn. */
+export function hasGlyphs(text: string): boolean {
+  return [...text].every((ch) => GLYPH_BITS.has(ch.charCodeAt(0)));
+}
+
 /** The width in pixels that `print` would use for a single-line string. */
 export function textWidth(text: string): number {
   return text.length * CHAR_W;

@@ -43,6 +43,7 @@ import type { CourseCard } from './ui/course-card.ts';
 import { CourseSheet } from './ui/course-sheet.ts';
 import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
 import { finishingRoutes, loadRoutes, preferRoutes } from './ui/routes.ts';
+import { buttonMap, loadKeyLayout, shortcutFor } from './ui/keys.ts';
 import type { PeerClimber } from './ui/height-bar.ts';
 import { loadBestLevel, SoloRun } from './ui/runs.ts';
 import {
@@ -119,6 +120,7 @@ async function boot(): Promise<void> {
     loadCartAssets(),
     loadRoutes(`${assetBase}routes.json`),
     loadRoutes(`${assetBase}routes-searched.json`),
+    loadKeyLayout(),
   ]);
   // People's play, with the search's routes only where nobody has recorded
   // a room yet. `?race=searched` shows the search's instead, to compare.
@@ -135,10 +137,10 @@ async function boot(): Promise<void> {
     topbar,
     assets.sprites,
   );
-  const input = new Input();
+  const settings = loadSettings();
+  const input = new Input(buttonMap(settings.keys));
   input.attach(window);
 
-  const settings = loadSettings();
   if (!settings.name) settings.name = suggestName();
   // Write back unconditionally: `loadSettings` fills in anything missing - the
   // suggested name in particular - and it should stay put from now on.
@@ -398,6 +400,7 @@ async function boot(): Promise<void> {
     if (patch.volume !== undefined) audio.setVolume(settings.volume);
     if (patch.muted !== undefined) audio.setMuted(settings.muted);
     else if (patch.volume !== undefined) showSoundState?.();
+    if (patch.keys !== undefined) input.setBindings(buttonMap(settings.keys));
     if (patch.roomHints !== undefined) attract.showHints(settings.roomHints);
     saveSettings(settings);
     menu.sync(settings);
@@ -420,7 +423,18 @@ async function boot(): Promise<void> {
     if (overlay.cards.isLandingSettingsOpen) overlay.cards.closeLandingSettings();
     else if (menu.isOpen) menu.close();
     else return;
+    focusGame();
     resetControls();
+  }
+
+  /**
+   * Takes the focus off whichever button opened a menu, once it closes over a
+   * climb: Space or Enter, bound to jump, would press the button again instead.
+   */
+  function focusGame(): void {
+    if (overlay.inGame && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
   }
 
   const settingsPreviews = new SettingsPreviewBank(assets, classic);
@@ -533,6 +547,7 @@ async function boot(): Promise<void> {
   function closeCourseSheet(): void {
     if (!courseSheet.isOpen) return;
     courseSheet.close();
+    focusGame();
     resetControls();
   }
 
@@ -620,15 +635,16 @@ async function boot(): Promise<void> {
       return;
     }
 
-    const key = e.key.toLowerCase();
-    if (key === 'm') {
+    // A control may type a shortcut's letter on another layout: it only plays.
+    const shortcut = input.isBound(e.code) ? null : shortcutFor(e.key);
+    if (shortcut === 'mute') {
       toggleMute();
       e.preventDefault();
       return;
     }
 
     if (
-      (key === 't' || e.key === '/') &&
+      shortcut === 'chat' &&
       !menu.isOpen &&
       !courseSheet.isOpen &&
       overlay.current === 'playing'

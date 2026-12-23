@@ -10,6 +10,7 @@
 
 import { button, el, releaseOnClick } from './dom.ts';
 import { pixelText, uiIcon } from './icons.ts';
+import { KeySettings } from './key-settings.ts';
 import {
   blitPreviewFrame,
   type SettingPreviewKey,
@@ -156,6 +157,7 @@ export class SettingsControls {
   private readonly volume = el('input', 'slider');
   private readonly volumeValue = el('span', 'value');
   private readonly controls = new Map<SettingPreviewKey, Segmented<boolean>>();
+  private readonly keys: KeySettings;
   private readonly previews: SettingsPreviewBank | null;
   private readonly infoButtons = new Map<SettingPreviewKey, HTMLButtonElement>();
   private readonly infoRows = new Map<SettingPreviewKey, HTMLElement>();
@@ -257,6 +259,8 @@ export class SettingsControls {
       return wrap;
     };
 
+    this.keys = new KeySettings((keys) => onChange({ keys }), blurOnPointer);
+
     const soundRow = el('div', 'row sound-row');
     soundRow.append(this.muteBtn, this.volume, this.volumeValue);
 
@@ -266,6 +270,7 @@ export class SettingsControls {
       el('div', 'rule', 'other players'),
       ...(Object.keys(PLAYER_SETTINGS) as SettingPreviewKey[]).map(row),
       this.playersHint,
+      this.keys.root,
     );
   }
 
@@ -415,6 +420,8 @@ export class SettingsControls {
       control.set(prefs[key]);
       control.setDisabled(key !== 'showGhosts' && !prefs.showGhosts);
     }
+
+    this.keys.sync(prefs.keys);
 
     // Keep any visible preview's active highlight synced with the new values.
     if (this.activeMode === 'float' && this.popover) {

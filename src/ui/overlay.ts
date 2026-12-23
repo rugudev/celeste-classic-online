@@ -198,6 +198,7 @@ export class Overlay {
 
   /** Keeps the inline desktop settings synced with the player's preferences. */
   syncPreferences(prefs: Readonly<Preferences>): void {
+    this.controls.setKeys(prefs.keys);
     this.side.consoleSettings.sync(prefs);
     this.cards.landingSettings.sync(prefs);
   }

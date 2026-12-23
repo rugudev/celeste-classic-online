@@ -1,6 +1,20 @@
-import { BTN_DASH, BTN_DOWN, BTN_JUMP, BTN_LEFT, BTN_RIGHT, BTN_UP } from '../engine/input.ts';
 import { button, el } from './dom.ts';
-import { arrowKey, letterKey, uiIcon } from './icons.ts';
+import { arrowKey, letterKey, namedKey, uiIcon, type Direction } from './icons.ts';
+import { actionButton, keyLabel, type KeyAction, type KeyBindings } from './keys.ts';
+
+const ARROW_KEYS: Readonly<Record<string, Direction>> = {
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+};
+
+/** The hint's groups: their actions, and how many of each one's keys fit. */
+const KEY_GROUPS: readonly { label: string; actions: readonly KeyAction[]; show: number }[] = [
+  { label: 'move', actions: ['left', 'up', 'down', 'right'], show: 1 },
+  { label: 'jump', actions: ['jump'], show: 2 },
+  { label: 'dash', actions: ['dash'], show: 2 },
+];
 
 export class Controls {
   readonly cardMuteButton = button('tool-btn', undefined, () => this.pressSound());
@@ -12,6 +26,9 @@ export class Controls {
   private readonly soundGroup: HTMLElement;
   private readonly soundLabel: HTMLElement;
   readonly chatGroup: HTMLElement;
+  /** The groups for the game's own controls, whose keys can change. */
+  private readonly keyGroups = KEY_GROUPS.map(() => el('span', 'kgroup'));
+  private keys: KeyBindings | null = null;
   private muted = false;
   /** Last button bitmask drawn; -1 so the first call always paints. */
   private heldBits = -1;
@@ -23,56 +40,50 @@ export class Controls {
     const group = (
       label: string,
       aria: string,
-      keys: readonly { cap: SVGSVGElement; button?: number }[],
-      onClick?: () => void,
+      cap: SVGSVGElement,
+      onClick: () => void,
     ): { root: HTMLElement; text: HTMLElement } => {
-      const root = el('span', onClick ? 'kgroup clickable' : 'kgroup');
+      const root = el('span', 'kgroup clickable');
       root.setAttribute('aria-label', aria);
-      if (onClick) {
-        root.setAttribute('role', 'button');
-        root.addEventListener('click', onClick);
-      }
-      for (const { cap, button: btn } of keys) {
-        root.append(cap);
-        if (btn === undefined) continue;
-        const caps = this.capsByButton.get(btn) ?? [];
-        caps.push(cap);
-        this.capsByButton.set(btn, caps);
-      }
+      root.setAttribute('role', 'button');
+      root.addEventListener('click', onClick);
       const text = el('span', 'klabel', label);
-      root.append(text);
+      root.append(cap, text);
       return { root, text };
     };
 
-    const sound = group('sound', 'M to mute or unmute', [{ cap: letterKey('m') }], () =>
-      this.pressSound(),
-    );
+    const sound = group('sound', 'M to mute or unmute', letterKey('m'), () => this.pressSound());
     this.soundGroup = sound.root;
     this.soundLabel = sound.text;
 
-    const chat = group('chat', 'T to open room chat', [{ cap: letterKey('t') }], () => openChat());
+    const chat = group('chat', 'T to open room chat', letterKey('t'), () => openChat());
     this.chatGroup = chat.root;
     chat.root.classList.add('hidden');
 
-    this.line.replaceChildren(
-      group('move', 'arrow keys to move', [
-        { cap: arrowKey('left'), button: BTN_LEFT },
-        { cap: arrowKey('up'), button: BTN_UP },
-        { cap: arrowKey('down'), button: BTN_DOWN },
-        { cap: arrowKey('right'), button: BTN_RIGHT },
-      ]).root,
-      group('jump', 'Z or C to jump', [
-        { cap: letterKey('z'), button: BTN_JUMP },
-        { cap: letterKey('c'), button: BTN_JUMP },
-      ]).root,
-      group('dash', 'X or V to dash', [
-        { cap: letterKey('x'), button: BTN_DASH },
-        { cap: letterKey('v'), button: BTN_DASH },
-      ]).root,
-      sound.root,
-      chat.root,
-    );
+    this.line.replaceChildren(...this.keyGroups, sound.root, chat.root);
     this.refreshControls();
+  }
+
+  /** Shows the keys that play the game. */
+  setKeys(keys: KeyBindings): void {
+    if (keys === this.keys) return;
+    this.keys = keys;
+    this.capsByButton.clear();
+    this.heldBits = -1;
+    KEY_GROUPS.forEach(({ label, actions, show }, i) => {
+      const names: string[] = [];
+      const caps = actions.flatMap((action) => {
+        const shown = keys[action].slice(0, show).map((code) => {
+          names.push(keyLabel(code));
+          return code in ARROW_KEYS ? arrowKey(ARROW_KEYS[code]) : namedKey(keyLabel(code));
+        });
+        this.capsByButton.set(actionButton(action), shown);
+        return shown;
+      });
+      const group = this.keyGroups[i];
+      group.setAttribute('aria-label', `${names.join(', ')} to ${label}`);
+      group.replaceChildren(...caps, el('span', 'klabel', label));
+    });
   }
 
   /** Lights the caps of the buttons that are held down right now. */
