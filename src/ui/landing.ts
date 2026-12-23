@@ -2,6 +2,7 @@ import type { OverlayCallbacks, ScreenName } from './overlay.ts';
 import type { ConnectionError } from '../net/connection.ts';
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
+import { CourseGrid, roomCount, type CourseCard } from './course-grid.ts';
 import { button, el } from './dom.ts';
 import {
   IDLE_CLIMBER_SPRITE,
@@ -35,27 +36,9 @@ export interface Invite {
   from: string;
 }
 
-/** What the course picker shows of one course. */
-export interface CourseCard {
-  id: string;
-  title: string;
-  /** Rooms up to and including the summit. */
-  rooms: number;
-  /** Whether it carries recorded clears: the title race plays them when it is picked. */
-  raced: boolean;
-  /** Made in this browser's editor, rather than shipped with the game. */
-  mine: boolean;
-  /** Its first room, as a picture (a data URL), or '' for none. */
-  picture: string;
-}
+export type { CourseCard } from './course-grid.ts';
 
-type CourseTab = 'all' | 'builtin' | 'mine';
 type TitleStep = 'choose' | 'together' | 'courses';
-
-/** Squares to a row on the course page; up and down move by this many. */
-const GRID_COLUMNS = 3;
-/** Past this many courses the picker offers a search field. */
-const SEARCH_FROM = 9;
 
 export class Landing {
   readonly panel = el('div', 'overlay');
@@ -92,13 +75,10 @@ export class Landing {
   private readonly choiceName = el('span', 'course-choice-name');
   private readonly choiceRooms = el('span');
   /** The course page: every course as a square of its first room, the chosen one lit. */
-  private readonly courseTabs = el('div', 'course-tabs');
-  private readonly courseSearch = el('input', 'field course-search');
-  private readonly courseGrid = el('div', 'course-grid');
-  private readonly gridNone = el('p', 'hint', 'No course matches.');
-  private courses: readonly CourseCard[] = [];
-  private selectedCourse = '';
-  private courseTab: CourseTab = 'all';
+  private readonly courseGrid = new CourseGrid((id) => {
+    this.showCourse();
+    this.callbacks.onCourseChange?.(id);
+  });
 
   private readonly nameInput = el('input', 'field');
   private readonly codeInput = el('input', 'field code');
@@ -282,10 +262,7 @@ export class Landing {
     this.backButton.classList.toggle('hidden', step === 'choose');
     if (step !== 'together') this.joinHint.textContent = '';
     if (from === 'courses' && step === 'choose') this.choiceOpen.focus();
-    if (step === 'courses')
-      this.squares()
-        .find((b) => b.getAttribute('aria-pressed') === 'true')
-        ?.focus();
+    if (step === 'courses') this.courseGrid.focusChosen();
   }
 
   /** The title step's course banner: the room, the name and size, and where it leads. */
@@ -300,20 +277,9 @@ export class Landing {
   }
 
   private buildCoursePage(): void {
-    this.courseTabs.setAttribute('role', 'group');
-    this.courseTabs.setAttribute('aria-label', 'Show');
-    this.courseSearch.type = 'search';
-    this.courseSearch.placeholder = 'search courses';
-    this.courseSearch.setAttribute('aria-label', 'Search courses');
-    this.courseSearch.addEventListener('input', () => this.fillGrid());
-    this.courseGrid.setAttribute('role', 'group');
-    this.courseGrid.setAttribute('aria-label', 'Courses');
-    this.courseGrid.addEventListener('keydown', (e) => this.moveInGrid(e));
-
     // The squares scroll in an area of their own, so the card keeps its size
     // and the way to make a course stays put however many there are.
-    const scroll = el('div', 'course-scroll');
-    scroll.append(this.courseGrid, this.gridNone);
+    const grid = this.courseGrid;
     const make = el('a', 'course-make');
     make.href = './editor.html';
     // Its own tab, so the game (and any room it is in) stays open beside it.
@@ -322,112 +288,14 @@ export class Landing {
     // The editor both makes courses and changes them, so the strip names the place.
     make.append(blocksIcon(2), 'OPEN THE COURSE EDITOR >');
     this.titleCourses.setAttribute('aria-label', 'Choose a course');
-    this.titleCourses.append(this.courseTabs, this.courseSearch, scroll, make);
-  }
-
-  private squares(): HTMLButtonElement[] {
-    return [...this.courseGrid.querySelectorAll<HTMLButtonElement>('button.course-square')];
-  }
-
-  /** The arrow keys move between squares, a row at a time for up and down. */
-  private moveInGrid(e: KeyboardEvent): void {
-    const step: Partial<Record<string, number>> = {
-      ArrowLeft: -1,
-      ArrowRight: 1,
-      ArrowUp: -GRID_COLUMNS,
-      ArrowDown: GRID_COLUMNS,
-    };
-    const by = step[e.key];
-    if (by === undefined) return;
-    const all = this.squares();
-    const at = all.indexOf(document.activeElement as HTMLButtonElement);
-    const next = at < 0 ? undefined : all[at + by];
-    if (next) {
-      next.focus();
-      e.preventDefault();
-    }
-  }
-
-  private pickCourse(id: string): void {
-    if (id === this.selectedCourse) return;
-    this.selectedCourse = id;
-    this.showCourse();
-    this.callbacks.onCourseChange?.(id);
-  }
-
-  /** The tabs, only once there are courses of your own to tell apart. */
-  private fillTabs(): void {
-    const mine = this.courses.filter((c) => c.mine).length;
-    const tabs: readonly [CourseTab, string, number][] = [
-      ['all', 'ALL', this.courses.length],
-      ['builtin', 'BUILT-IN', this.courses.length - mine],
-      ['mine', 'YOURS', mine],
-    ];
-    if (mine === 0) this.courseTab = 'all';
-    this.courseTabs.classList.toggle('hidden', mine === 0);
-    this.courseTabs.replaceChildren(
-      ...tabs.map(([tab, label, count]) => {
-        const b = button('course-tab', undefined, () => {
-          this.courseTab = tab;
-          this.fillTabs();
-          this.fillGrid();
-        });
-        b.setAttribute('aria-pressed', String(tab === this.courseTab));
-        b.append(label, el('span', 'course-tab-count', ` ${count}`));
-        return b;
-      }),
-    );
-  }
-
-  /** The squares the tab and the search let through. */
-  private fillGrid(): void {
-    const query = this.courseSearch.value.trim().toLowerCase();
-    const shown = this.courses.filter(
-      (c) =>
-        (this.courseTab === 'all' || c.mine === (this.courseTab === 'mine')) &&
-        c.title.toLowerCase().includes(query),
-    );
-    this.courseGrid.replaceChildren(
-      ...shown.map((course) => {
-        const b = button('course-square', undefined, () => this.pickCourse(course.id));
-        b.dataset.id = course.id;
-        const rooms = `${course.rooms} ${course.rooms === 1 ? 'room' : 'rooms'}`;
-        b.title = `${course.title} · ${rooms}`;
-        b.setAttribute(
-          'aria-label',
-          `${course.title}, ${rooms}${course.raced ? ', race recorded' : ''}`,
-        );
-        const pic = el('span', 'course-square-pic');
-        if (course.picture) {
-          const art = el('img', 'course-square-art');
-          art.src = course.picture;
-          art.alt = '';
-          pic.append(art);
-        }
-        if (course.raced) pic.append(el('span', 'course-raced', '✓'));
-        // How long a climb it is: the summit flag and the number of rooms.
-        const size = el('span', 'course-rooms');
-        size.append(flagIcon(2), String(course.rooms));
-        pic.append(size);
-        b.append(pic, el('span', 'course-square-name', course.title));
-        return b;
-      }),
-    );
-    this.gridNone.classList.toggle('hidden', shown.length > 0);
-    this.markChosen();
-  }
-
-  private markChosen(): void {
-    for (const b of this.squares()) {
-      b.setAttribute('aria-pressed', String(b.dataset.id === this.selectedCourse));
-    }
+    this.titleCourses.append(grid.tabs, grid.search, grid.scroll, make);
   }
 
   /** The chosen course, on the title step's button and lit among the course page's squares. */
   private showCourse(): void {
-    const course = this.courses.find((c) => c.id === this.selectedCourse);
+    const course = this.courseGrid.selectedCard;
     if (!course) return;
-    const rooms = `${course.rooms} ${course.rooms === 1 ? 'room' : 'rooms'}`;
+    const rooms = roomCount(course.rooms);
     this.choiceThumb.src = course.picture;
     this.choiceName.textContent = course.title.toUpperCase();
     this.choiceRooms.textContent = rooms;
@@ -436,16 +304,12 @@ export class Landing {
       `Course: ${course.title}, ${rooms}. See all courses`,
     );
     this.choiceOpen.title = 'See all courses';
-    this.markChosen();
   }
 
   /** The courses to choose between, and which is chosen. */
   setCourses(courses: readonly CourseCard[], selected: string): void {
-    this.courses = courses;
-    this.selectedCourse = courses.find((c) => c.id === selected)?.id ?? courses[0]?.id ?? '';
-    this.courseSearch.classList.toggle('hidden', courses.length < SEARCH_FROM);
-    this.fillTabs();
-    this.fillGrid();
+    const chosen = courses.find((c) => c.id === selected)?.id ?? courses[0]?.id ?? '';
+    this.courseGrid.setCourses(courses, chosen);
     this.showCourse();
   }
 
