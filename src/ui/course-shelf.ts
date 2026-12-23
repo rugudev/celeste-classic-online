@@ -191,9 +191,31 @@ export class CourseShelf {
     const size = el('span', 'shelf-cart-rooms');
     size.append(flagIcon(1), String(course.rooms));
     label.append(size);
-    body.append(label, el('span', 'shelf-cart-name', course.title));
+    const name = el('span', 'shelf-cart-name');
+    name.append(el('span', 'shelf-cart-name-text', course.title));
+    body.append(label, name);
     cart.append(body);
     return cart;
+  }
+
+  /**
+   * A name too long for its cartridge ends in "..." and, on the chosen one and
+   * the one under the mouse, slides along to its end and back (in the CSS).
+   * Measured once, as it comes into the page.
+   */
+  private fitName(cart: HTMLButtonElement): void {
+    const name = cart.querySelector<HTMLElement>('.shelf-cart-name');
+    if (!name || name.dataset.fitted) return;
+    // Not laid out yet (the shelf is hidden): measured when it next is.
+    if (name.clientWidth === 0) return;
+    name.dataset.fitted = '1';
+    // The box's own overflow: its text is inline, which has no width to read.
+    const over = name.scrollWidth - name.clientWidth;
+    if (over <= 0) return;
+    name.classList.add('shelf-cart-long');
+    name.style.setProperty('--slide', `${-over}px`);
+    // About 20px a second, with a pause at each end.
+    name.style.setProperty('--slide-time', `${(2 + over / 20).toFixed(1)}s`);
   }
 
   /** The tags with their counts; YOURS is greyed out until you have made a course. */
@@ -297,6 +319,7 @@ export class CourseShelf {
       cart.setAttribute('aria-pressed', String(d === 0));
       if (!cart.isConnected) this.row.append(cart);
     }
+    for (const cart of still) this.fitName(cart);
     if (still.length > 0) {
       void this.row.offsetWidth; // so they take their places before moving on
       for (const cart of still) cart.classList.remove('shelf-still');

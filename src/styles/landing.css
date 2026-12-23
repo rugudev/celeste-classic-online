@@ -905,6 +905,32 @@ button.shelf-step[aria-disabled='true']:focus-visible {
   text-overflow: ellipsis;
 }
 
+/* A name too long for its cartridge, on the chosen one and the one under the
+   mouse: it slides to its end and back, resting a moment at each, instead of
+   ending in "...". --slide and --slide-time come from course-shelf.ts. */
+.shelf-cart[aria-pressed='true'] .shelf-cart-long,
+.shelf-cart:hover .shelf-cart-long {
+  text-overflow: clip;
+}
+
+.shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-name-text,
+.shelf-cart:hover .shelf-cart-long .shelf-cart-name-text {
+  display: inline-block;
+  animation: shelf-name-slide var(--slide-time, 4s) ease-in-out infinite alternate;
+}
+
+@keyframes shelf-name-slide {
+  0%,
+  20% {
+    translate: 0;
+  }
+
+  80%,
+  100% {
+    translate: var(--slide, 0) 0;
+  }
+}
+
 /* The way to every course, past a dozen: a cartridge's outline, empty, at
    the edge's right end, left of the course editor's sign. */
 .shelf-all {
@@ -1053,6 +1079,18 @@ button.shelf-tag:disabled:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* The name keeps its "..." and stays still. */
+  .shelf-cart[aria-pressed='true'] .shelf-cart-long,
+  .shelf-cart:hover .shelf-cart-long {
+    text-overflow: ellipsis;
+  }
+
+  .shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-name-text,
+  .shelf-cart:hover .shelf-cart-long .shelf-cart-name-text {
+    display: inline;
+    animation: none;
+  }
+
   .shelf-cart,
   .shelf-cart-body,
   .shelf-maker,
