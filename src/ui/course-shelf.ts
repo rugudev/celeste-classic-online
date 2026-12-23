@@ -14,10 +14,13 @@ import { blocksIcon, flagIcon } from './icons.ts';
 /** How long a cartridge takes to change places in the deck, in ms. */
 const MOVE_MS = 380;
 /**
- * How long one takes to go between the deck and the slot, in ms. The one in
- * the slot goes back first, then the new one goes in.
+ * How long each step of a swap takes, in ms: the one in the slot comes out and
+ * waits beside it, the new one goes from the deck into the slot, and then the
+ * old one goes back to its place. One at a time, so they never cross.
  */
-const PLUG_MS = 560;
+const UNPLUG_MS = 280;
+const PLUG_MS = 540;
+const RETURN_MS = 460;
 /** Past this many courses the deck ends in a way to the course page. */
 const BROWSE_FROM = 13;
 
@@ -223,8 +226,8 @@ export class CourseShelf {
     }
 
     if (!motion) return;
-    const edge = this.slot.getBoundingClientRect().top;
     const ease = 'cubic-bezier(.2, .8, .2, 1)';
+    const trips: { cart: HTMLButtonElement; from: DOMRect }[] = [];
     for (const cart of [...(inSlot ? [inSlot] : []), ...inDeck]) {
       const from = before.get(cart);
       if (!from) {
@@ -233,15 +236,7 @@ export class CourseShelf {
         continue;
       }
       if (cart === inSlot || cart === wasInSlot) {
-        if (cart === wasInSlot && cart === inSlot) continue;
-        const out = cart === wasInSlot;
-        // The new one waits while the old one goes back, if there is one.
-        const wait = !out && wasInSlot instanceof HTMLElement && wasInSlot !== inSlot;
-        // In front of its place in the deck and the ones before it, behind the
-        // ones after it, as it lies there; or in front of all if it was lifted.
-        const place = out ? cart : this.gap;
-        const level = cart === lifted ? 1000 : Number(place.style.getPropertyValue('--z')) + 1;
-        this.fly(cart, from, edge, out, wait ? PLUG_MS : 0, level);
+        if (cart !== wasInSlot || cart !== inSlot) trips.push({ cart, from });
         continue;
       }
       const to = cart.getBoundingClientRect();
@@ -253,26 +248,72 @@ export class CourseShelf {
         { duration: MOVE_MS, easing: ease },
       );
     }
+    this.swap(trips, wasInSlot, lifted);
   }
 
   /**
-   * Takes a cartridge between the deck and the slot so it is seen to go: down
-   * out of its place to just under the screen's edge, along under it, and up
-   * into its new place. What is above the edge while it is in the slot is in
-   * the screen, so a copy makes the trip, cut off at the edge on the way in
-   * or out, and the cartridge shows again when it gets there. Until then its
-   * place in the deck is drawn empty, as the gap is. `wait` holds the copy
-   * where it starts for that long first.
+   * Moves the cartridges between the deck and the slot one at a time: the one
+   * in the slot comes down out of it and waits to its left, past the screen's
+   * edge; the new one goes down out of the deck, along under the screen and up
+   * into the slot; then the old one goes along under the screen and up into
+   * its place. Each is kept at one level for its whole trip, between the ones
+   * before and after its place in the deck, or in front of all if it was
+   * lifted, so none is ever drawn over one it should be behind.
+   */
+  private swap(
+    trips: readonly { cart: HTMLButtonElement; from: DOMRect }[],
+    wasInSlot: Element | null,
+    lifted: HTMLButtonElement | undefined,
+  ): void {
+    const slot = this.slot.getBoundingClientRect();
+    const under = slot.top + 4;
+    const out = trips.find((t) => t.cart === wasInSlot);
+    const into = trips.find((t) => t.cart !== wasInSlot);
+    const level = (cart: HTMLButtonElement, place: HTMLElement): number =>
+      cart === lifted ? 1000 : Number(place.style.getPropertyValue('--z')) + 1;
+    const plugAt = out ? UNPLUG_MS : 0;
+    if (into) {
+      const { cart, from } = into;
+      const to = drawn(cart).getBoundingClientRect();
+      const t = plugAt;
+      this.fly(cart, from, slot.top, level(cart, this.gap), [
+        { left: from.left, top: from.top, at: 0 },
+        { left: from.left, top: from.top, at: t },
+        { left: from.left, top: under, at: t + PLUG_MS * 0.28 },
+        { left: to.left, top: under, at: t + PLUG_MS * 0.72 },
+        { left: to.left, top: to.top, at: t + PLUG_MS, inSlot: true },
+      ]);
+    }
+    if (out) {
+      const { cart, from } = out;
+      const to = drawn(cart).getBoundingClientRect();
+      const park = slot.left - from.width - 12;
+      const back = plugAt + (into ? PLUG_MS : 0);
+      this.fly(cart, from, slot.top, level(cart, cart), [
+        { left: from.left, top: from.top, at: 0, inSlot: true },
+        { left: from.left, top: under, at: UNPLUG_MS * 0.5 },
+        { left: park, top: under, at: UNPLUG_MS },
+        { left: park, top: under, at: back },
+        { left: to.left, top: under, at: back + RETURN_MS * 0.65 },
+        { left: to.left, top: to.top, at: back + RETURN_MS },
+      ]);
+    }
+  }
+
+  /**
+   * Takes a cartridge through `stops`, the first where it was drawn and each
+   * with the time to be there, in ms. What is above the screen's edge while it
+   * is in the slot is in the screen, so a copy makes the trip, cut off at the
+   * edge at stops in the slot, and the cartridge shows again when it gets
+   * there. Until then its place in the deck is drawn empty, as the gap is.
    */
   private fly(
     cart: HTMLButtonElement,
     from: DOMRect,
     edge: number,
-    outOfSlot: boolean,
-    wait: number,
     level: number,
+    stops: readonly { left: number; top: number; at: number; inSlot?: boolean }[],
   ): void {
-    const to = drawn(cart).getBoundingClientRect();
     const copy = cart.cloneNode(true) as HTMLElement;
     copy.classList.add('shelf-flying');
     copy.setAttribute('aria-hidden', 'true');
@@ -284,23 +325,19 @@ export class CourseShelf {
       zIndex: String(level),
     });
     this.root.append(copy);
-    if (outOfSlot) cart.classList.add('shelf-awaited');
+    if (stops[0]?.inSlot) cart.classList.add('shelf-awaited');
     else cart.style.visibility = 'hidden';
 
-    const under = edge + 4;
-    const at = (left: number, top: number): string =>
-      `translate(${left - from.left}px, ${top - from.top}px)`;
-    // Nothing above the edge shows while the cartridge is in the slot.
-    const cut = (inSlot: boolean, top: number): string =>
-      `inset(${inSlot ? Math.max(0, edge - top) : 0}px -8px -8px -8px)`;
+    const duration = stops[stops.length - 1]?.at ?? 0;
     const run = copy.animate(
-      [
-        { offset: 0, transform: at(from.left, from.top), clipPath: cut(outOfSlot, from.top) },
-        { offset: 0.28, transform: at(from.left, under), clipPath: cut(false, under) },
-        { offset: 0.72, transform: at(to.left, under), clipPath: cut(false, under) },
-        { offset: 1, transform: at(to.left, to.top), clipPath: cut(!outOfSlot, to.top) },
-      ],
-      { duration: PLUG_MS, delay: wait, easing: 'ease-in-out', fill: 'backwards' },
+      stops.map((stop) => ({
+        offset: duration > 0 ? stop.at / duration : 0,
+        transform: `translate(${stop.left - from.left}px, ${stop.top - from.top}px)`,
+        // Nothing above the edge shows while the cartridge is in the slot.
+        clipPath: `inset(${stop.inSlot ? Math.max(0, edge - stop.top) : 0}px -8px -8px -8px)`,
+        easing: 'ease-in-out',
+      })),
+      { duration },
     );
     const flight = { cart, copy, run };
     this.flights.push(flight);
