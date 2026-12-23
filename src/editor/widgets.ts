@@ -33,19 +33,6 @@ export function sizeInput(name: string): HTMLInputElement {
   return input;
 }
 
-/** Which side of a room to resize it at. The first side is the one chosen. */
-export function sideSelect(name: string, sides: readonly string[]): HTMLSelectElement {
-  const select = el('select', 'field');
-  select.title = name;
-  select.setAttribute('aria-label', name);
-  for (const side of sides) {
-    const option = el('option', undefined, `at the ${side}`);
-    option.value = side;
-    select.append(option);
-  }
-  return select;
-}
-
 /** Shows `value` in a field, unless it is being typed in: that would move the caret. */
 export function followField(input: HTMLInputElement | null, value: string): void {
   if (input && input !== document.activeElement) input.value = value;

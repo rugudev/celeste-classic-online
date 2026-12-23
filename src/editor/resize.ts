@@ -5,12 +5,6 @@ import { SCREEN_TILES } from '../game/course.ts';
 import { retile } from './autotile.ts';
 import type { DraftLevel } from './draft.ts';
 
-/** Which sides tiles are added to or taken from. */
-export interface ResizeSides {
-  readonly x: 'left' | 'right';
-  readonly y: 'top' | 'bottom';
-}
-
 /**
  * The nearest size a room may have along one side, when it is `other` tiles
  * along the other: from the screen's, to what the course file's limits allow.
@@ -21,43 +15,35 @@ export function allowedSide(tiles: number, other: number): number {
 }
 
 /**
- * Resizes `level` in place, keeping everything that still fits. Its messages
- * move with their tiles, and the ground along a side that moved gets its edges
- * picked again. Returns how far what was there moved, in tiles.
+ * Resizes `level` in place, keeping everything that still fits. Columns are
+ * added or taken at the right and rows at the top, so that its floor, and the
+ * start on it, stay where they are. Messages move with their tiles, and the
+ * ground along a side that moved gets its edges picked again. Returns how many
+ * tiles down what was there moved.
  */
-export function resizeLevel(
-  level: DraftLevel,
-  width: number,
-  height: number,
-  sides: ResizeSides,
-): { x: number; y: number } {
+export function resizeLevel(level: DraftLevel, width: number, height: number): number {
   const old = { tiles: level.tiles, width: level.width, height: level.height };
-  const dx = sides.x === 'left' ? width - old.width : 0;
-  const dy = sides.y === 'top' ? height - old.height : 0;
+  const down = height - old.height;
   const tiles = new Uint8Array(width * height);
-  const inside = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < width && y < height;
+  const inside = (x: number, y: number): boolean => y >= 0 && x < width;
   for (let y = 0; y < old.height; y++) {
     for (let x = 0; x < old.width; x++) {
-      if (inside(x + dx, y + dy)) {
-        tiles[(y + dy) * width + x + dx] = old.tiles[y * old.width + x];
-      }
+      if (inside(x, y + down)) tiles[(y + down) * width + x] = old.tiles[y * old.width + x];
     }
   }
   const messages = new Map<string, string>();
   for (const [key, text] of level.messages) {
     const [x, y] = key.split(',').map(Number);
-    if (inside(x + dx, y + dy)) messages.set(`${x + dx},${y + dy}`, text);
+    if (inside(x, y + down)) messages.set(`${x},${y + down}`, text);
   }
   Object.assign(level, { tiles, width, height, messages });
 
   // The outermost cells of what was kept, on the sides that moved.
   if (width !== old.width) {
-    const x = sides.x === 'right' ? Math.min(width, old.width) - 1 : Math.max(0, dx);
-    for (let y = 0; y < height; y++) retile(level, x, y);
+    for (let y = 0; y < height; y++) retile(level, Math.min(width, old.width) - 1, y);
   }
   if (height !== old.height) {
-    const y = sides.y === 'bottom' ? Math.min(height, old.height) - 1 : Math.max(0, dy);
-    for (let x = 0; x < width; x++) retile(level, x, y);
+    for (let x = 0; x < width; x++) retile(level, x, Math.max(0, down));
   }
-  return { x: dx, y: dy };
+  return down;
 }

@@ -957,19 +957,6 @@ body {
   gap: 6px;
 }
 
-.ed-level-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.ed-level-name {
-  overflow: hidden;
-  color: var(--fg);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .ed-text-list {
   display: flex;
   flex-direction: column;

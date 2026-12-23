@@ -198,16 +198,14 @@ describe('saved course files', () => {
 });
 
 describe('rooms larger than the screen', () => {
-  const right = { x: 'right', y: 'top' } as const;
-  const left = { x: 'left', y: 'bottom' } as const;
   const at = (l: ReturnType<typeof blankLevel>, x: number, y: number): number =>
     l.tiles[y * l.width + x];
 
-  it('grow at the sides asked, taking the floor, the spawn and messages along', () => {
+  it('grow to the right and upwards, taking the floor, the spawn and messages along', () => {
     const level = blankLevel();
     level.tiles[13 * N + 5] = Message.tile;
     level.messages.set('5,13', 'hello');
-    expect(resizeLevel(level, 40, 30, right)).toEqual({ x: 0, y: 14 });
+    expect(resizeLevel(level, 40, 30)).toBe(14);
     expect([level.width, level.height, level.tiles.length]).toEqual([40, 30, 1200]);
     expect(at(level, 2, 27)).toBe(PlayerSpawn.tile);
     expect([...level.messages]).toEqual([['5,27', 'hello']]);
@@ -215,19 +213,15 @@ describe('rooms larger than the screen', () => {
     expect([...level.messages]).toEqual([['5,27', 'hello']]);
     // The floor used to run off the room's side. Now it ends in the open.
     expect(at(level, 15, 28)).toBe(groundTile(false, true, true, false));
-
-    expect(resizeLevel(level, 50, 32, left)).toEqual({ x: 10, y: 0 });
-    expect(at(level, 12, 27)).toBe(PlayerSpawn.tile);
-    expect([...level.messages.keys()]).toEqual(['15,27']);
   });
 
   it('shrink back to what they were, dropping what no longer fits', () => {
     const level = blankLevel();
     const before = level.tiles.slice();
-    resizeLevel(level, 40, 40, right);
+    resizeLevel(level, 40, 40);
     level.tiles[3 * 40 + 30] = Message.tile;
     syncMessages(level);
-    resizeLevel(level, 16, 16, right);
+    resizeLevel(level, 16, 16);
     expect(level.messages.size).toBe(0);
     // Its floor runs off the sides again, so its ends are drawn without an edge.
     const spots = [...before.keys()].filter((i) => !GROUND_TILES.has(before[i]));
@@ -244,7 +238,7 @@ describe('rooms larger than the screen', () => {
 
   it('are painted to their own edges', () => {
     const level = blankLevel();
-    resizeLevel(level, 40, 20, right);
+    resizeLevel(level, 40, 20);
     paintTiles(level, { kind: 'tile', name: 'x', tile: 64, size: 2 }, 39, 19, false);
     expect(at(level, 39, 19)).toBe(64);
     expect(level.tiles).toHaveLength(800);
@@ -256,7 +250,7 @@ describe('rooms larger than the screen', () => {
 
   it('are kept in drafts and files, and drafts from before them still read', () => {
     const draft = newDraft();
-    resizeLevel(draft.levels[0], 40, 20, right);
+    resizeLevel(draft.levels[0], 40, 20);
     const again = draftFromJson(JSON.parse(JSON.stringify(draftToJson(draft))));
     expect(again).toEqual(draft);
     const course = parseCourse(draftFileJson(draft));
@@ -278,7 +272,7 @@ describe('rooms larger than the screen', () => {
   it('say when a room holds too much to be played', () => {
     const draft = newDraft();
     const level = draft.levels[0];
-    resizeLevel(level, 64, 64, right);
+    resizeLevel(level, 64, 64);
     level.tiles.fill(22, 0, 300);
     expect(problems(draft)).toEqual(['Level 1 has more than 256 objects.']);
   });

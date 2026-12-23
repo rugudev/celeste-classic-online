@@ -60,7 +60,7 @@ import { paintTiles } from './paint.ts';
 import { GROUND, PALETTE, type Brush } from './palette.ts';
 import { playRoom, watchClears, type Run, type RunMode } from './playtest.ts';
 import { LINE_H, ROOM_SCALE } from './room-size.ts';
-import { allowedSide, resizeLevel, type ResizeSides } from './resize.ts';
+import { allowedSide, resizeLevel } from './resize.ts';
 import { RunBar } from './run-bar.ts';
 import { deleteDraft, loadDrafts, saveDraft } from './saved.ts';
 import {
@@ -68,7 +68,6 @@ import {
   field,
   followField,
   iconButton,
-  sideSelect,
   sizeInput,
   textInput,
   tileIcon,
@@ -155,13 +154,10 @@ export class Editor {
   private readonly courseTitle = textInput(MAX_COURSE_TITLE, (v) =>
     this.change(() => (this.draft.title = v), false),
   );
-  private readonly levelName = el('strong', 'ed-level-name');
   private readonly levelTitle = textInput(MAX_LEVEL_TITLE, (v) => this.nameLevel(v));
   private readonly music = el('select', 'field');
   private readonly widthField = sizeInput('Width in tiles');
   private readonly heightField = sizeInput('Height in tiles');
-  private readonly sideX = sideSelect('Add or remove columns at the', ['right', 'left']);
-  private readonly sideY = sideSelect('Add or remove rows at the', ['top', 'bottom']);
   private readonly textList = el('div', 'ed-text-list');
   private readonly saveButton = toolButton('save', 'SAVE', () => void this.saveToFile(false));
   /**
@@ -341,23 +337,20 @@ export class Editor {
         () => (this.level.music = this.music.value === '' ? null : Number(this.music.value)),
       ),
     );
-    const named = el('div', 'ed-level-head');
-    named.append(this.levelName);
     this.levelTitle.setAttribute('aria-label', 'Title of this level (blank: the altitude)');
     const size = el('div', 'ed-field');
     const sizes = el('div', 'ed-size');
-    sizes.append(this.widthField, this.heightField, this.sideX, this.sideY);
+    sizes.append(this.widthField, this.heightField);
     this.widthField.addEventListener('change', () => this.resize('width'));
     this.heightField.addEventListener('change', () => this.resize('height'));
     size.append(
       el('span', 'ed-label', 'size in tiles: wide, high'),
       sizes,
-      el('span', 'ed-help', 'Grows and shrinks at the sides chosen. 16 by 16 is one screen.'),
+      el('span', 'ed-help', '16 by 16 is one screen. A room grows to the right and upwards.'),
     );
     const text = el('div', 'ed-field');
     text.append(el('span', 'ed-label', 'text in this room'), this.textList);
     level.append(
-      named,
       field('title', this.levelTitle, 'Blank shows the altitude. Also typed on its square.'),
       size,
       field('music on arrival', this.music, 'Squares that change the music show a note.'),
@@ -640,14 +633,12 @@ export class Editor {
       this.status.textContent = `A room ${other} tiles ${typed === 'width' ? 'high' : 'wide'} can be 16 to ${allowedSide(Infinity, other)} ${typed === 'width' ? 'wide' : 'high'}.`;
     }
     if (size[typed] === level[typed]) return;
-    // Cast: the selects are filled with just these values.
-    const sides = { x: this.sideX.value, y: this.sideY.value } as ResizeSides;
     this.message.close();
     this.change(() => {
-      const moved = resizeLevel(level, size.width, size.height, sides);
+      const down = resizeLevel(level, size.width, size.height);
       // A clear of the room as it was proves nothing about it now.
       level.routes = [];
-      this.view = { x: this.view.x + moved.x * 8, y: this.view.y + moved.y * 8 };
+      this.view = { x: this.view.x, y: this.view.y + down * 8 };
     });
   }
 
@@ -758,7 +749,6 @@ export class Editor {
       this.squares.update(level, rooms[current], current);
     }
     this.levelTitle.placeholder = altitude(current);
-    this.levelName.textContent = `${current + 1}. ${level.title || altitude(current)}`;
     this.showFile();
     this.runBar.showChecks(draft);
     this.showRun();
