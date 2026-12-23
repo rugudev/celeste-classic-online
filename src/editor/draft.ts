@@ -8,7 +8,6 @@
  */
 
 import {
-  LEVEL_TILES,
   MAX_LEVELS,
   hexToTiles,
   isCourseId,
@@ -16,7 +15,13 @@ import {
   serializeCourse,
   tilesToHex,
 } from '../game/course-file.ts';
-import { COURSE_FORMAT, type Course, type LevelHint, type LevelProp } from '../game/course.ts';
+import {
+  COURSE_FORMAT,
+  SCREEN_TILES,
+  type Course,
+  type LevelHint,
+  type LevelProp,
+} from '../game/course.ts';
 import { Message, PlayerSpawn } from '../game/objects/index.ts';
 import {
   MAX_ROUTES_PER_ROOM,
@@ -25,7 +30,7 @@ import {
   type EncodedRoute,
 } from '../ui/routes.ts';
 
-const N = LEVEL_TILES;
+const N = SCREEN_TILES;
 /** Where a room's hint sits until it is moved, in pixels from the top. */
 const HINT_Y = 12;
 

@@ -26,6 +26,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { format, resolveConfig } from 'prettier';
 import { parseCourse } from '../src/game/course-file.ts';
+import { SCREEN_TILES } from '../src/game/course.ts';
 import { CART_TYPES } from '../src/game/objects/index.ts';
 import type { Player } from '../src/game/objects/player.ts';
 import type { GameData } from '../src/game/types.ts';
@@ -44,7 +45,7 @@ export interface CourseRoutes {
   routes: Record<string, EncodedRoute>;
 }
 
-/** Give up on a room after this many moves. */
+/** Give up on a room of one screen after this many moves; a larger one gets more, by its size. */
 const MAX_DEPTH = 200;
 
 /** The seed every checked room is built with, so a route replays exactly. */
@@ -82,7 +83,9 @@ function solve(
   moves: readonly number[],
   moveLength: number,
 ): number[] | null {
-  return searchRoom(levelWorld(game, level), { moves, moveLength, maxDepth: MAX_DEPTH, stateKey });
+  const { width, height } = game.course.levels[level];
+  const maxDepth = Math.ceil((MAX_DEPTH * (width * height)) / (SCREEN_TILES * SCREEN_TILES));
+  return searchRoom(levelWorld(game, level), { moves, moveLength, maxDepth, stateKey });
 }
 
 /** Plays a route in a fresh room: whether it leaves through the top alive. */

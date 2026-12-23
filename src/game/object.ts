@@ -125,6 +125,11 @@ export abstract class GameObject {
   /** Lets `_draw`'s summit letterboxing find the player without an import. */
   readonly isPlayer: boolean = false;
 
+  /** Not from the cart: whether the camera of a larger room follows this, as the player. */
+  get cameraFollows(): boolean {
+    return this.isPlayer;
+  }
+
   constructor(world: World, x: number, y: number) {
     this.world = world;
     this.x = x;

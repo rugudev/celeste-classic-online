@@ -1,10 +1,10 @@
 /** What one dab of a brush does to a room. Our own code (MIT). */
 
-import { LEVEL_TILES } from '../game/course-file.ts';
+import { SCREEN_TILES } from '../game/course.ts';
 import { GROUND_TILES, paintGround, retileAround } from './autotile.ts';
 import type { Brush } from './palette.ts';
 
-const N = LEVEL_TILES;
+const N = SCREEN_TILES;
 
 /** Paints or erases at a cell, fixing the ground's edges around it. */
 export function paintTiles(

@@ -18,12 +18,12 @@ import type { Pico8Audio } from '../engine/audio.ts';
 import { Input, isEditableTarget } from '../engine/input.ts';
 import type { CartAssets } from '../assets.ts';
 import {
-  LEVEL_TILES,
   MAX_COURSE_TITLE,
   MAX_LEVEL_TITLE,
   CourseError,
   parseCourse,
 } from '../game/course-file.ts';
+import { SCREEN_TILES } from '../game/course.ts';
 import type { World } from '../game/world.ts';
 import { drawRoomPicture } from '../ui/course-picture.ts';
 import { button, el } from '../ui/dom.ts';
@@ -73,7 +73,7 @@ import {
   toolButton,
 } from './widgets.ts';
 
-const N = LEVEL_TILES;
+const N = SCREEN_TILES;
 /** Songs the cart's own rooms start, and "stop". */
 const SONGS: readonly { value: number | null; label: string }[] = [
   { value: null, label: 'keep playing' },

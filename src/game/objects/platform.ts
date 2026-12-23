@@ -51,8 +51,7 @@ export class Platform extends GameObject {
   // port of: platform.update
   override update(): void {
     this.spd.x = mul(this.dir, fx(0.65));
-    if (this.x < -16) this.x = 128;
-    else if (this.x > 128) this.x = -16;
+    this.wrap();
 
     if (!this.check(Player, 0, 0)) {
       const hit = this.collide(Player, 0, -1);
@@ -60,6 +59,13 @@ export class Platform extends GameObject {
       if (hit !== null) hit.moveX(this.x - this.last, 1);
     }
     this.last = this.x;
+  }
+
+  /** port of: the wrap in platform.update. The cart's 128 is its rooms' width. */
+  private wrap(): void {
+    const { roomWidth } = this.world;
+    if (this.x < -16) this.x = roomWidth;
+    else if (this.x > roomWidth) this.x = -16;
   }
 
   /**
@@ -98,8 +104,7 @@ export class Platform extends GameObject {
     // catch-up that starts moving straight away ends up a pixel ahead.
     this.move(this.spd.x, 0);
     this.spd.x = mul(this.dir, fx(0.65));
-    if (this.x < -16) this.x = 128;
-    else if (this.x > 128) this.x = -16;
+    this.wrap();
     this.last = this.x;
   }
 

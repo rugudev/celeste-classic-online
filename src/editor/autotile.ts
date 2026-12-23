@@ -7,9 +7,9 @@
  * edge there; above it is the exit, which is air.
  */
 
-import { LEVEL_TILES } from '../game/course-file.ts';
+import { SCREEN_TILES } from '../game/course.ts';
 
-const N = LEVEL_TILES;
+const N = SCREEN_TILES;
 
 /** The cart's snow ground tiles, which the brush owns: it may retile these. */
 export const GROUND_TILES: ReadonlySet<number> = new Set([

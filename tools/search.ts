@@ -10,6 +10,7 @@
  */
 
 import { K_DASH, K_DOWN, K_JUMP, K_LEFT, K_RIGHT, K_UP } from '../src/game/constants.ts';
+import { fitsScreen } from '../src/game/course.ts';
 import type { Player } from '../src/game/objects/player.ts';
 import type { World } from '../src/game/world.ts';
 import { BitsInput } from '../src/ui/routes.ts';
@@ -38,6 +39,8 @@ export const ALL_MOVES: readonly number[] = [
 
 /** Most states kept per search layer, best first. */
 const LAYER_CAP = 4000;
+/** The same in a room larger than the screen, where `exitDistance` knows better which are best. */
+const LARGE_LAYER_CAP = 500;
 /** Ticks to wait for the player to land from the spawn. */
 const MAX_LEAD = 120;
 
@@ -113,6 +116,43 @@ export function playerKey(p: Player): string {
   ].join(',');
 }
 
+/**
+ * How far each spot of a room is from its way out, in tiles walked through
+ * open cells: a guide for the search, which knows nothing of jumping. Blocks
+ * that break or crumble count as open. A cell with no way out is infinitely far.
+ */
+export function exitDistance(world: World): (x: number, y: number) => number {
+  const { width, height } = world.currentLevel;
+  const dist = new Array<number>(width * height).fill(Infinity);
+  const queue: number[] = [];
+  const reach = (x: number, y: number, d: number): void => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    const i = y * width + x;
+    if (dist[i] !== Infinity || world.solidAt(x * 8, y * 8, 8, 8)) return;
+    dist[i] = d;
+    queue.push(i);
+  };
+  for (let x = 0; x < width; x++) reach(x, 0, 0);
+  for (let at = 0; at < queue.length; at++) {
+    const i = queue[at];
+    const x = i % width;
+    const y = Math.floor(i / width);
+    for (const [dx, dy] of [
+      [0, 1],
+      [0, -1],
+      [1, 0],
+      [-1, 0],
+    ]) {
+      reach(x + dx, y + dy, dist[i] + 1);
+    }
+  }
+  return (x, y) => {
+    const cx = Math.max(0, Math.min(width - 1, Math.floor((x + 4) / 8)));
+    const cy = Math.max(0, Math.min(height - 1, Math.floor((y + 4) / 8)));
+    return dist[cy * width + cx];
+  };
+}
+
 export interface SearchOptions {
   readonly moves: readonly number[];
   /** Frames each move is held. */
@@ -138,6 +178,17 @@ export function searchRoom(start: World, options: SearchOptions): number[] | nul
     if (++lead > MAX_LEAD) return null;
   }
 
+  // Keep the highest when there are too many: every exit is at the top. In a
+  // room larger than the screen the way there can lead sideways, or down.
+  const large = !fitsScreen(start.currentLevel);
+  const cap = large ? LARGE_LAYER_CAP : LAYER_CAP;
+  const distance = large ? exitDistance(start) : null;
+  const rank = ({ world }: Node): number => {
+    const p = playerOf(world);
+    if (!p) return 0;
+    return distance ? distance(p.x, p.y) * 8 + (p.y % 8) : p.y;
+  };
+
   let layer: Node[] = [{ world: start, parent: null, bits: 0, frames: lead }];
   const visited = new Set<string>();
 
@@ -162,10 +213,9 @@ export function searchRoom(start: World, options: SearchOptions): number[] | nul
         next.push(step);
       }
     }
-    // Keep the highest when there are too many: every exit is at the top.
-    if (next.length > LAYER_CAP) {
-      next.sort((a, b) => (playerOf(a.world)?.y ?? 0) - (playerOf(b.world)?.y ?? 0));
-      next.length = LAYER_CAP;
+    if (next.length > cap) {
+      next.sort((a, b) => rank(a) - rank(b));
+      next.length = cap;
     }
     layer = next;
   }

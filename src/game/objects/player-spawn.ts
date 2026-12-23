@@ -4,7 +4,9 @@
  */
 
 import type { Gfx } from '../../engine/gfx.ts';
+import { min } from '../../engine/p8math.ts';
 import { K_DOWN } from '../constants.ts';
+import { fitsScreen } from '../course.ts';
 import {
   createHair,
   drawHair,
@@ -26,12 +28,20 @@ export class PlayerSpawn extends GameObject {
   delay = 0;
   hair: HairNode[] = [];
 
+  override get cameraFollows(): boolean {
+    return true;
+  }
+
   // port of: player_spawn.init
   override init(): void {
     this.world.audio.sfx(4);
     this.spr = 3;
     this.target = { x: this.x, y: this.y };
-    this.y = 128;
+    // Not from the cart, whose rooms are all one screen: in a larger one the
+    // bottom can be far below, so she starts 48px down, as in Evercore, and
+    // the camera with her.
+    this.y = fitsScreen(this.world.currentLevel) ? 128 : min(this.y + 48, this.world.roomHeight);
+    this.world.placeCamera(this);
     this.spd.y = -4;
     this.state = 0;
     this.delay = 0;

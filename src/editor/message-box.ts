@@ -1,10 +1,11 @@
 /** The box a message tile's text is typed in, beside the tile on the room. Our own code (MIT). */
 
-import { LEVEL_TILES, MAX_PROP_TEXT } from '../game/course-file.ts';
+import { MAX_PROP_TEXT } from '../game/course-file.ts';
+import { SCREEN_TILES } from '../game/course.ts';
 import { button, el } from '../ui/dom.ts';
 import { ROOM_SCALE } from './room-size.ts';
 
-const N = LEVEL_TILES;
+const N = SCREEN_TILES;
 /** The box's width with a margin, in on-screen pixels. */
 const BOX_W = 264;
 

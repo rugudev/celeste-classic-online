@@ -7,17 +7,34 @@
  * any game state.
  */
 
-import { Gfx } from '../engine/gfx.ts';
+import { Gfx, SCREEN_W } from '../engine/gfx.ts';
 import type { Level } from '../game/course.ts';
+import { PlayerSpawn } from '../game/objects/index.ts';
 import { drawHint } from '../game/text.ts';
 import type { GameData } from '../game/types.ts';
 
-/** A room as placed: its tiles and its hint. */
-export function drawRoomPicture(g: Gfx, level: Level): void {
+/** Where a view of `level` centred on a spot has its top left, held to the room's edges. */
+export function clampView(level: Level, x: number, y: number): { x: number; y: number } {
+  const fit = (v: number, tiles: number): number =>
+    Math.round(Math.max(0, Math.min(tiles * 8 - SCREEN_W, v - SCREEN_W / 2)));
+  return { x: fit(x, level.width), y: fit(y, level.height) };
+}
+
+/** The part of a room you start in: the screen around its spawn. */
+export function spawnView(level: Level): { x: number; y: number } {
+  const at = level.tiles.indexOf(PlayerSpawn.tile);
+  if (at < 0) return clampView(level, 0, level.height * 8);
+  return clampView(level, (at % level.width) * 8 + 4, Math.floor(at / level.width) * 8 + 4);
+}
+
+/** A room as placed: its tiles and its hint, seen from `view` or else from its spawn. */
+export function drawRoomPicture(g: Gfx, level: Level, view = spawnView(level)): void {
   g.pal();
   g.camera(0, 0);
   g.rectfill(0, 0, 127, 127, 0);
+  g.camera(view.x, view.y);
   g.map(level, 0, 0, 0, 0, level.width, level.height);
+  g.camera(0, 0);
   if (level.hint) drawHint(g, level.hint);
 }
 
