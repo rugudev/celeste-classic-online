@@ -13,6 +13,7 @@ import { cssColour } from './engine/palette.ts';
 import { createLayout } from './ui/layout.ts';
 import { Input, isEditableTarget } from './engine/input.ts';
 import { startLoop } from './engine/loop.ts';
+import { strawberryCount } from './game/strawberries.ts';
 import { hairColour } from './game/hair.ts';
 import type { Player } from './game/objects/player.ts';
 import { CART_TYPES } from './game/objects/index.ts';
@@ -45,7 +46,7 @@ import { RecordsSheet } from './ui/records-sheet.ts';
 import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
 import { finishingRoutes, loadRoutes, preferRoutes } from './ui/routes.ts';
 import type { PeerClimber } from './ui/height-bar.ts';
-import { loadProgress, recordFinish } from './ui/bests.ts';
+import { formatTime, loadProgress, recordFinish } from './ui/bests.ts';
 import { clockTicks, loadBestLevel, SoloRun } from './ui/runs.ts';
 import {
   loadSettings,
@@ -129,7 +130,7 @@ async function boot(): Promise<void> {
       ? preferRoutes(searchedRoutes, recordedRoutes)
       : preferRoutes(recordedRoutes, searchedRoutes);
   const gfx = new Gfx(assets);
-  const { ctx, heightBar, clock, layoutStage } = createLayout(
+  const { ctx, heightBar, clock, bestNotice, layoutStage } = createLayout(
     stage,
     canvas,
     gameArea,
@@ -249,6 +250,7 @@ async function boot(): Promise<void> {
     world = makeWorld(entry.game, audio);
     world.beginGame();
     climbFinished = false;
+    bestNotice.hide();
     tickCount = 0;
     resetControls();
   }
@@ -275,7 +277,16 @@ async function boot(): Promise<void> {
     if (climbFinished || summitLevel === 0 || world.levelIndex() !== summitLevel) return;
     climbFinished = true;
     if (!courses.includes(playing)) return;
-    recordFinish(playing.game.course, clockTicks(world), world.fruitCount());
+    const { course } = playing.game;
+    const ticks = clockTicks(world);
+    const berries = world.fruitCount();
+    if (recordFinish(course, ticks, berries))
+      bestNotice.show({
+        time: formatTime({ ticks }),
+        berries,
+        strawberries: strawberryCount(course),
+        deaths: world.deaths,
+      });
     bestEverLevel = summitLevel;
     showBestAltitude(bestEverLevel);
     overlay.cards.setCourses(courseCards(), selectedCourse().game.course.id);
@@ -289,6 +300,7 @@ async function boot(): Promise<void> {
     tearDownSession();
     menu.close();
     closeCourseSheet();
+    bestNotice.hide();
     resetControls();
     world.titleScreen();
   }

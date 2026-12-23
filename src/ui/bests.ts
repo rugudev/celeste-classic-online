@@ -132,12 +132,17 @@ export function loadProgress(course: Course): CourseProgress {
   };
 }
 
-/** Files a finish, alone or in a room: the summit reached, and a best if it is one. */
-export function recordFinish(course: Course, ticks: number, berries: number): void {
+/**
+ * Files a finish, alone or in a room: the summit reached, and a best if it is
+ * one, any% or 100%. Returns whether it is; a first finish always is.
+ */
+export function recordFinish(course: Course, ticks: number, berries: number): boolean {
   const strawberries = strawberryCount(course);
   const bests = loadBests(course, strawberries);
-  writeStored(key(course), withFinish(bests, { ticks }, berries, strawberries));
+  const next = withFinish(bests, { ticks }, berries, strawberries);
+  writeStored(key(course), next);
   saveBestLevel(course, course.summitLevel);
+  return next.any !== bests.any || next.full !== bests.full;
 }
 
 /** `1:02.33`, `1:00:02.33`, or `1:02` where only the second is known. */

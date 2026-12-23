@@ -378,6 +378,47 @@ button.topbar-icon:focus-visible {
   margin-inline: 2px;
 }
 
+/* Low on the picture: the summit's flag opens its own score at the top. */
+.best-notice {
+  position: absolute;
+  bottom: 8%;
+  left: 50%;
+  translate: -50% 0;
+}
+
+.best-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: #000;
+  border: 2px solid var(--fg);
+}
+
+.best-card > .pixel-text {
+  color: #ffec27;
+}
+
+.best-time {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.best-counts {
+  display: flex;
+  gap: 18px;
+}
+
+.best-count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* -- climb gauge ---------------------------------------------------------- */
 
 .heightbar {

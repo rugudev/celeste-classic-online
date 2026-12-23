@@ -1,5 +1,6 @@
 import { SCREEN_W, createDisplay } from '../engine/gfx.ts';
 import { BackdropCanvas, type Box } from './backdrop.ts';
+import { BestNotice } from './best-notice.ts';
 import { ClimbClock } from './climb-clock.ts';
 import { HeightBar } from './height-bar.ts';
 import type { Overlay } from './overlay.ts';
@@ -110,7 +111,8 @@ export function createLayout(
   const overGame = document.createElement('div');
   const placeOverGame = screenLayer(stage, 'over-game', undefined, overGame);
   const clock = new ClimbClock();
-  overGame.append(clock.root);
+  const bestNotice = new BestNotice();
+  overGame.append(clock.root, bestNotice.root);
   const heightBar = new HeightBar(stage, gameArea, topbar, sprites, clock);
   /**
    * Keeps landing and gameplay layouts in step with the window and screen:
@@ -197,5 +199,5 @@ export function createLayout(
     return wideLand;
   };
 
-  return { ctx, heightBar, clock, layoutStage };
+  return { ctx, heightBar, clock, bestNotice, layoutStage };
 }

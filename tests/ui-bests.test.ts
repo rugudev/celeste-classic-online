@@ -58,6 +58,15 @@ describe('strawberryCount', () => {
 });
 
 describe('bests', () => {
+  it('says whether a finish is a new best, any% or 100%', () => {
+    expect(recordFinish(TWO, 300, 0)).toBe(true);
+    expect(recordFinish(TWO, 300, 0)).toBe(false);
+    expect(recordFinish(TWO, 400, 1)).toBe(false);
+    expect(recordFinish(TWO, 500, 2)).toBe(true);
+    expect(recordFinish(TWO, 600, 2)).toBe(false);
+    expect(recordFinish(TWO, 200, 0)).toBe(true);
+  });
+
   it('has nothing before a finish', () => {
     expect(loadProgress(TWO)).toEqual({ finished: false, strawberries: 2, any: null, full: null });
   });
