@@ -109,11 +109,14 @@ export function serializeCourse(course: Course): CourseJson {
 
 /**
  * A short fingerprint of a course's content. Peers compare it to be sure they
- * are playing the same rooms, not just courses with the same name. Not a
- * security measure: cyrb53, a fast 53-bit string hash.
+ * are playing the same rooms, not just courses with the same name.
  */
 export function courseHash(course: Course): string {
-  const text = JSON.stringify(serializeCourse(course));
+  return textHash(JSON.stringify(serializeCourse(course)));
+}
+
+/** A short fingerprint of `text`. Not a security measure: cyrb53, a fast 53-bit string hash. */
+export function textHash(text: string): string {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) {

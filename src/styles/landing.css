@@ -121,8 +121,9 @@
   /* The name and size at the top left, the call at the bottom right. */
   align-items: flex-start;
   gap: 8px;
-  height: 80px;
-  padding: 9px 10px 0 12px;
+  /* Taller only for a long name with times under it. */
+  min-height: 80px;
+  padding: 9px 10px 4px 12px;
   overflow: hidden;
   text-align: left;
   background: #000;
@@ -203,6 +204,13 @@
   align-items: center;
   gap: 4px;
   color: #c2c3c7;
+  font-size: 11px;
+}
+
+/* Your best times, one under the other so they stay clear of the call to action. */
+.course-choice-bests {
+  display: flex;
+  flex-direction: column;
   font-size: 11px;
 }
 
@@ -347,21 +355,52 @@
   background: rgba(0, 0, 0, 0.8);
 }
 
-/* Carries recorded clears: picking it puts its race behind the card. */
-.course-raced {
+/* Finished: a tick in the picture's corner, or a strawberry with every one collected. */
+.course-done {
   position: absolute;
   top: 3px;
   right: 3px;
   display: grid;
   place-items: center;
-  width: 14px;
-  height: 14px;
-  font-size: 9px;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1;
   color: #000;
   background: #00e436;
   border: 1px solid #000;
+}
+
+.course-done-full {
+  width: 20px;
+  height: 20px;
+  background: rgba(0, 0, 0, 0.8);
+  border: 0;
+}
+
+/* Your best times on the chosen course, under the squares. Its height is kept
+   without any, so the card stays one size. */
+.course-bests {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  gap: 14px;
+  height: 14px;
+  margin: 0;
+  font-size: 11px;
+  line-height: 14px;
+}
+
+.course-best {
+  white-space: nowrap;
+  color: var(--fg);
+  font-weight: 700;
+}
+
+.course-best-label {
+  color: var(--muted);
 }
 
 /* Making a course: a dashed strip under the squares, like the slot the next one goes in. */

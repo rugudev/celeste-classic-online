@@ -292,6 +292,27 @@
   box-shadow: 0 0 6px var(--fg);
 }
 
+/* Your best times on the chosen one, on a strip over it. */
+.shelf-bests {
+  position: absolute;
+  z-index: 9;
+  left: 50%;
+  top: calc(var(--shelf-over) - var(--cart-half) - 30px);
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 3px 7px;
+  font-size: 11px;
+  line-height: 14px;
+  background: rgba(0, 0, 0, 0.8);
+  translate: -50% 0;
+  pointer-events: none;
+}
+
+.shelf-bests:empty {
+  display: none;
+}
+
 /* < and >, either side of the chosen one, below the edge. */
 button.shelf-step {
   position: absolute;

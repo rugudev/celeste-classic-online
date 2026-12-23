@@ -203,6 +203,24 @@ export function flagIcon(scale = 2, className = 'px'): SVGSVGElement {
   return node;
 }
 
+/** A strawberry, for a course finished with every one. */
+const STRAWBERRY: readonly string[] = [
+  '..g.g..',
+  '.ggggg.',
+  'rrgggrr',
+  'rryrrrr',
+  'rrrrryr',
+  '.rryrr.',
+  '..rrr..',
+];
+
+export function strawberryIcon(scale = 2, className = 'px'): SVGSVGElement {
+  const node = pixelSvg(7, 7, scale, className);
+  const ink = { g: { fill: cssColour(11) }, r: { fill: cssColour(8) }, y: { fill: cssColour(10) } };
+  paint(node, STRAWBERRY, ink);
+  return node;
+}
+
 /** A strip of terrain, and an outlined tile above it where the next one goes: building rooms. */
 const BLOCKS: readonly string[] = [
   '....oooo',

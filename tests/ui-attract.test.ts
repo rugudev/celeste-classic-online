@@ -92,11 +92,6 @@ describe('Attract', () => {
     expect(attract.world.deaths).toBe(0);
   });
 
-  it('says whether there are routes to race', () => {
-    expect(Attract.hasRoutes(new Map(), map)).toBe(false);
-    expect(Attract.hasRoutes(book, map)).toBe(true);
-  });
-
   it('climbs: the screen follows you up through the rooms', () => {
     const attract = new Attract(map, book, seeded(1));
     const seen: number[] = [attract.player.level];

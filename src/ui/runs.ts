@@ -25,12 +25,14 @@ export interface RunCourse {
  * Each course keeps its own history. Classic's keys are the ones from before
  * there were other courses, so nobody's history moves.
  */
-function keys(course: RunCourse): { runs: string; best: string } {
-  const runs =
-    course.id === 'classic'
-      ? 'celeste-classic-online.runs'
-      : `celeste-classic-online.course.${course.id}.runs`;
-  return { runs, best: runs + '.best' };
+export function runsKey(course: RunCourse): string {
+  return course.id === 'classic'
+    ? 'celeste-classic-online.runs'
+    : `celeste-classic-online.course.${course.id}.runs`;
+}
+
+function bestKey(course: RunCourse): string {
+  return `${runsKey(course)}.best`;
 }
 
 /** Keep the history short: it is a progress log, not an archive. */
@@ -44,6 +46,8 @@ export interface RunRecord {
    * summit, so for a finished run this is the time that counts.
    */
   seconds: number;
+  /** The same time in the clock's 30ths of a second. Runs from before it was saved have none. */
+  ticks?: number;
   deaths: number;
   /** Strawberries collected: at most one per level below the summit. */
   berries: number;
@@ -63,7 +67,8 @@ function clamp(v: number, lo: number, hi: number): number {
 /** Rejects anything that is not a plausible run, rather than trusting the store. */
 function parseRun(value: unknown, summit: number): RunRecord | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { startedAt, seconds, deaths, berries, level, completed } = value as Partial<RunRecord>;
+  const { startedAt, seconds, ticks, deaths, berries, level, completed } =
+    value as Partial<RunRecord>;
   if (
     !isFiniteNumber(startedAt) ||
     !isFiniteNumber(seconds) ||
@@ -76,6 +81,7 @@ function parseRun(value: unknown, summit: number): RunRecord | null {
   return {
     startedAt,
     seconds: Math.max(0, Math.floor(seconds)),
+    ...(isFiniteNumber(ticks) ? { ticks: Math.max(0, Math.floor(ticks)) } : {}),
     deaths: Math.max(0, Math.floor(deaths)),
     berries: clamp(berries, 0, summit),
     level: clamp(level, 0, summit),
@@ -85,7 +91,7 @@ function parseRun(value: unknown, summit: number): RunRecord | null {
 
 /** Most recent first. */
 export function loadRuns(course: RunCourse): RunRecord[] {
-  const parsed = readStored(keys(course).runs);
+  const parsed = readStored(runsKey(course));
   if (!Array.isArray(parsed)) return [];
 
   const runs = parsed
@@ -97,17 +103,21 @@ export function loadRuns(course: RunCourse): RunRecord[] {
 
 // Include older saves before the rolling history can evict their best run.
 export function loadBestLevel(course: RunCourse, runs = loadRuns(course)): number {
-  const stored = readStored(keys(course).best);
+  const stored = readStored(bestKey(course));
   const summit = course.summitLevel;
   return Math.max(bestLevel(runs, summit), isFiniteNumber(stored) ? clamp(stored, 0, summit) : 0);
 }
 
+/** Remembers `level` as reached, if it is the highest yet. */
+export function saveBestLevel(course: RunCourse, level: number, runs = loadRuns(course)): void {
+  writeStored(bestKey(course), Math.max(level, loadBestLevel(course, runs)));
+}
+
 export function saveRun(course: RunCourse, run: RunRecord): RunRecord[] {
   const history = [run, ...loadRuns(course)];
-  const { runs: runsKey, best } = keys(course);
-  writeStored(best, loadBestLevel(course, history));
+  saveBestLevel(course, 0, history);
   const runs = history.slice(0, MAX_RUNS);
-  writeStored(runsKey, runs);
+  writeStored(runsKey(course), runs);
   return runs;
 }
 
@@ -127,6 +137,11 @@ export function formatAltitude(level: number, summit: number, completed = false)
   return `${(clamp(level, 0, summit) + 1) * 100} m`;
 }
 
+/** The game's clock in ticks. Past the summit only its seconds stop, so read it on arriving. */
+export function clockTicks(world: World): number {
+  return (world.minutes * 60 + world.seconds) * 30 + world.frames;
+}
+
 export class SoloRun {
   private readonly startedAt = Date.now();
   level = 0;
@@ -140,11 +155,13 @@ export class SoloRun {
   }
 
   finish(world: World): void {
+    const ticks = clockTicks(world);
     const seconds = world.minutes * 60 + world.seconds;
     if (!this.level && !world.deaths && !seconds) return;
     saveRun(this.course, {
       startedAt: this.startedAt,
       seconds,
+      ticks,
       deaths: world.deaths,
       berries: world.fruitCount(),
       level: this.level,

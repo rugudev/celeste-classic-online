@@ -3,7 +3,9 @@
  * sheet over a climb. Our own code (MIT).
  */
 
+import { bestTimes, type CourseProgress } from './bests.ts';
 import { el } from './dom.ts';
+import { strawberryIcon } from './icons.ts';
 
 /** What the course picker shows of one course. */
 export interface CourseCard {
@@ -11,8 +13,8 @@ export interface CourseCard {
   title: string;
   /** Rooms up to and including the summit. */
   rooms: number;
-  /** Whether it carries recorded clears: the title race plays them when it is picked. */
-  raced: boolean;
+  /** Whether you have finished it, and your best times. */
+  progress: CourseProgress;
   /** Made in this browser's editor, rather than shipped with the game. */
   mine: boolean;
   /** Its first room, as a picture (a data URL), or '' for none. */
@@ -46,8 +48,37 @@ export function roomCount(rooms: number): string {
 export function describeCourse(b: HTMLButtonElement, course: CourseCard): void {
   const rooms = roomCount(course.rooms);
   b.dataset.id = course.id;
-  b.title = `${course.title} · ${rooms}`;
-  b.setAttribute('aria-label', `${course.title}, ${rooms}${course.raced ? ', race recorded' : ''}`);
+  const { finished, full } = course.progress;
+  const state = full ? ['finished with every strawberry'] : finished ? ['finished'] : [];
+  const times = bestTimes(course.progress).map(
+    ({ label, time }) => `${label.toLowerCase()} ${time}`,
+  );
+  const parts = [course.title, rooms, ...state, ...times];
+  b.title = parts.join(' · ');
+  b.setAttribute('aria-label', parts.join(', '));
+}
+
+/** Marks a course's picture as finished: a tick, or a strawberry with every one collected. */
+export function markFinished(frame: HTMLElement, { progress }: CourseCard): void {
+  if (progress.full) {
+    const mark = el('span', 'course-done course-done-full');
+    mark.append(strawberryIcon(2));
+    frame.append(mark);
+  } else if (progress.finished) {
+    frame.append(el('span', 'course-done', '✓'));
+  }
+}
+
+/** Fills `line` with your best times on `course`, or leaves it empty if there are none. */
+export function showBests(line: HTMLElement, course: CourseCard | undefined): void {
+  const times = course ? bestTimes(course.progress) : [];
+  line.replaceChildren(
+    ...times.map(({ label, time }) => {
+      const best = el('span', 'course-best');
+      best.append(el('span', 'course-best-label', label), ` ${time}`);
+      return best;
+    }),
+  );
 }
 
 /** A frame around the course's first room, empty if it has no picture. */

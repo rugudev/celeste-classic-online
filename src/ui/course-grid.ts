@@ -9,6 +9,8 @@ import {
   courseFrame,
   describeCourse,
   inFilter,
+  markFinished,
+  showBests,
   type CourseCard,
   type CourseFilter,
 } from './course-card.ts';
@@ -26,6 +28,8 @@ export class CourseGrid {
   readonly search = el('input', 'field course-search');
   /** The squares, in an area of their own that scrolls. */
   readonly scroll = el('div', 'course-scroll');
+  /** Your best times on the chosen course: a line that keeps its height without any. */
+  readonly bests = el('p', 'course-bests');
   private readonly grid = el('div', 'course-grid');
   private readonly none = el('p', 'hint', 'No course matches.');
   private courses: readonly CourseCard[] = [];
@@ -135,7 +139,7 @@ export class CourseGrid {
         const b = button('course-square', undefined, () => this.pick(course.id));
         describeCourse(b, course);
         const pic = courseFrame(course, 'course-square-pic', 'course-square-art');
-        if (course.raced) pic.append(el('span', 'course-raced', '✓'));
+        markFinished(pic, course);
         // How long a climb it is: the summit flag and the number of rooms.
         const size = el('span', 'course-rooms');
         size.append(flagIcon(2), String(course.rooms));
@@ -149,6 +153,7 @@ export class CourseGrid {
   }
 
   private markChosen(): void {
+    showBests(this.bests, this.selectedCard);
     for (const b of this.squares()) {
       b.setAttribute('aria-pressed', String(b.dataset.id === this.chosen));
     }

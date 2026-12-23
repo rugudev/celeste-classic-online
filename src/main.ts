@@ -44,7 +44,8 @@ import { CourseSheet } from './ui/course-sheet.ts';
 import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
 import { finishingRoutes, loadRoutes, preferRoutes } from './ui/routes.ts';
 import type { PeerClimber } from './ui/height-bar.ts';
-import { loadBestLevel, SoloRun } from './ui/runs.ts';
+import { loadProgress, recordFinish } from './ui/bests.ts';
+import { clockTicks, loadBestLevel, SoloRun } from './ui/runs.ts';
 import {
   loadSettings,
   saveSettings,
@@ -208,6 +209,9 @@ async function boot(): Promise<void> {
   /** The solo run in progress, if any. Null in multiplayer and on the title. */
   let soloRun: SoloRun | null = null;
 
+  /** Whether this climb has reached the summit, so its finish is filed once. */
+  let climbFinished = false;
+
   let bestEverLevel = loadBestLevel(playing.game.course);
 
   /** Shows the best altitude on the course being played. */
@@ -243,6 +247,7 @@ async function boot(): Promise<void> {
     if (entry !== playing) setPlaying(entry);
     world = makeWorld(entry.game, audio);
     world.beginGame();
+    climbFinished = false;
     tickCount = 0;
     resetControls();
   }
@@ -258,6 +263,21 @@ async function boot(): Promise<void> {
     bestEverLevel = Math.max(bestEverLevel, soloRun.level, loadBestLevel(playing.game.course));
     soloRun = null;
     showBestAltitude(bestEverLevel);
+  }
+
+  /**
+   * Files a finish on reaching the summit, alone or in a room. Not on a course
+   * the host sent: it is not in the picker, and its id may be one of yours.
+   */
+  function noteFinish(): void {
+    const { summitLevel } = world.course;
+    if (climbFinished || summitLevel === 0 || world.levelIndex() !== summitLevel) return;
+    climbFinished = true;
+    if (!courses.includes(playing)) return;
+    recordFinish(playing.game.course, clockTicks(world), world.fruitCount());
+    bestEverLevel = summitLevel;
+    showBestAltitude(bestEverLevel);
+    overlay.cards.setCourses(courseCards(), selectedCourse().game.course.id);
   }
 
   function exitPlay(): void {
@@ -315,7 +335,7 @@ async function boot(): Promise<void> {
     finishSoloRun();
     chooseCourse(id);
     // The title card shows the course picked here too.
-    overlay.cards.setCourses(courseCards, id);
+    overlay.cards.setCourses(courseCards(), id);
     beginSoloRun();
   }
 
@@ -492,15 +512,18 @@ async function boot(): Promise<void> {
   showSoundState();
   overlay.syncPreferences(settings);
   showBestAltitude(bestEverLevel);
-  const courseCards: readonly CourseCard[] = courses.map((entry) => ({
-    id: entry.game.course.id,
-    title: entry.game.course.title,
-    rooms: entry.game.course.summitLevel + 1,
-    raced: Attract.hasRoutes(entry.routes, entry.game),
-    mine: !entry.shared,
-    picture: coursePicture(entry.game, assets.sprites),
-  }));
-  overlay.cards.setCourses(courseCards, selectedCourse().game.course.id);
+  /** Every course for the pickers, with your progress on each as it is now. */
+  function courseCards(): CourseCard[] {
+    return courses.map((entry) => ({
+      id: entry.game.course.id,
+      title: entry.game.course.title,
+      rooms: entry.game.course.summitLevel + 1,
+      progress: loadProgress(entry.game.course),
+      mine: !entry.shared,
+      picture: coursePicture(entry.game, assets.sprites),
+    }));
+  }
+  overlay.cards.setCourses(courseCards(), selectedCourse().game.course.id);
 
   /** The sheet for switching course mid-climb: a room's host's, or a solo climber's. */
   const courseSheet = new CourseSheet(stage, {
@@ -522,7 +545,7 @@ async function boot(): Promise<void> {
     menu.close();
     resetControls();
     courseSheet.open(
-      courseCards,
+      courseCards(),
       playing.game.course.id,
       solo
         ? 'switching starts your climb again at the first room'
@@ -677,6 +700,7 @@ async function boot(): Promise<void> {
         if (phase !== null) world.syncPlatforms(phase);
         tickCount++;
 
+        noteFinish();
         if (soloRun?.advance(world.levelIndex())) {
           showBestAltitude(Math.max(bestEverLevel, soloRun.level));
           if (soloRun.level === world.course.summitLevel) finishSoloRun();

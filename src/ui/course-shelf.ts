@@ -15,6 +15,8 @@ import {
   describeCourse,
   editorLink,
   inFilter,
+  markFinished,
+  showBests,
   type CourseCard,
   type CourseFilter,
 } from './course-card.ts';
@@ -63,6 +65,8 @@ export class CourseShelf {
   /** The console rail under the row, with a light under the chosen one. */
   private readonly rail = el('span', 'shelf-rail');
   private readonly light = el('span', 'shelf-rail-light');
+  /** Your best times on the chosen one, over it. */
+  private readonly bests = el('p', 'shelf-bests');
   /**
    * The categories, as tags hanging from the screen's bottom edge at its left
    * end, the last below the others on a longer string that comes down between
@@ -106,7 +110,16 @@ export class CourseShelf {
     board.append(blocksIcon(2), el('span', 'shelf-maker-text', 'COURSE EDITOR'));
     this.maker.append(board);
     this.rail.append(this.light);
-    this.root.append(this.row, this.rail, this.prev, this.next, this.tags, this.all, this.maker);
+    this.root.append(
+      this.row,
+      this.rail,
+      this.bests,
+      this.prev,
+      this.next,
+      this.tags,
+      this.all,
+      this.maker,
+    );
     // How many fit beside the chosen one depends on the screen's width.
     new ResizeObserver(() => this.place(false)).observe(this.root);
   }
@@ -194,6 +207,7 @@ export class CourseShelf {
     const size = el('span', 'shelf-cart-rooms');
     size.append(flagIcon(1), String(course.rooms));
     picture.append(size);
+    markFinished(picture, course);
     const name = el('span', 'shelf-cart-name');
     // A second copy follows the first, a gap behind, for a long name going round.
     const text = el('span', 'shelf-cart-name-text', course.title);
@@ -279,6 +293,7 @@ export class CourseShelf {
     const at = list.findIndex((c) => c.id === this.chosen);
     const browse = this.courses.length >= BROWSE_FROM;
     this.all.hidden = !browse;
+    showBests(this.bests, list[at]);
 
     // The chosen one is under the middle of the screen, the rest stacked either
     // side as deep as there is room for between the tags, at the edge's left
