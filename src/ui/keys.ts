@@ -42,8 +42,20 @@ export const ACTION_NAMES: Readonly<Record<KeyAction, string>> = {
 /** Each action's keys. Every action has at least one, and no key is in two. */
 export type KeyBindings = Readonly<Record<KeyAction, readonly string[]>>;
 
-/** Keys one action can have: as many as jump has by default. */
-export const MAX_KEYS = 3;
+/** Keys an action can have. Jump has three by default, as in the cart. */
+const MAX_KEYS: Readonly<Record<KeyAction, number>> = {
+  left: 1,
+  right: 1,
+  up: 1,
+  down: 1,
+  jump: 3,
+  dash: 2,
+};
+
+/** Keys an action has room for in the settings. */
+export function keySlots(action: KeyAction): number {
+  return Math.min(MAX_KEYS[action], 2);
+}
 
 function perAction(keysOf: (action: KeyAction) => readonly string[]): KeyBindings {
   return Object.fromEntries(KEY_ACTIONS.map((a) => [a, keysOf(a)])) as Record<
@@ -129,13 +141,23 @@ export function bindKey(
     replacing !== null && own.includes(replacing)
       ? own.map((c) => (c === replacing ? code : c))
       : [...own, code];
-  if (keys.length > MAX_KEYS) return { bindings, movedFrom: null };
+  if (keys.length > MAX_KEYS[action]) return { bindings, movedFrom: null };
   return {
     bindings: perAction((a) =>
       a === action ? keys : a === holder ? bindings[a].filter((c) => c !== code) : bindings[a],
     ),
     movedFrom: holder,
   };
+}
+
+/**
+ * The bindings with only the keys of `action` that the settings show. Changing
+ * its keys starts from these, so that none it still has is out of sight.
+ */
+export function onlyShownKeys(bindings: KeyBindings, action: KeyAction): KeyBindings {
+  const slots = keySlots(action);
+  if (bindings[action].length <= slots) return bindings;
+  return perAction((a) => (a === action ? bindings[a].slice(0, slots) : bindings[a]));
 }
 
 /** Takes a key off an action, or null if it is the only one it has. */
@@ -158,10 +180,10 @@ export function parseKeys(stored: unknown): KeyBindings {
   if (typeof stored !== 'object' || stored === null) return DEFAULT_KEYS;
   const raw = stored as Partial<Record<KeyAction, unknown>>;
   const used = new Set<string>();
-  const claim = (codes: readonly unknown[]): string[] => {
+  const claim = (action: KeyAction, codes: readonly unknown[]): string[] => {
     const kept: string[] = [];
     for (const code of codes) {
-      if (kept.length === MAX_KEYS) break;
+      if (kept.length === MAX_KEYS[action]) break;
       if (typeof code !== 'string' || !BINDABLE.test(code) || used.has(code)) continue;
       used.add(code);
       kept.push(code);
@@ -170,9 +192,9 @@ export function parseKeys(stored: unknown): KeyBindings {
   };
   const saved = perAction((a) => {
     const codes = raw[a];
-    return Array.isArray(codes) ? claim(codes as unknown[]) : [];
+    return Array.isArray(codes) ? claim(a, codes as unknown[]) : [];
   });
-  const filled = perAction((a) => (saved[a].length > 0 ? saved[a] : claim(DEFAULT_KEYS[a])));
+  const filled = perAction((a) => (saved[a].length > 0 ? saved[a] : claim(a, DEFAULT_KEYS[a])));
   return KEY_ACTIONS.every((a) => filled[a].length > 0) ? filled : DEFAULT_KEYS;
 }
 

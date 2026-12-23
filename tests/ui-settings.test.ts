@@ -120,7 +120,7 @@ describe('preferences', () => {
 
 describe('keyboard controls', () => {
   it('remembers changed keys across a reload', () => {
-    const keys = { ...DEFAULT_KEYS, jump: ['Space'], left: ['KeyA', 'ArrowLeft'] };
+    const keys = { ...DEFAULT_KEYS, jump: ['Space'], left: ['KeyA'] };
     saveSettings({ ...loadSettings(), keys });
     expect(loadSettings().keys).toEqual(keys);
   });

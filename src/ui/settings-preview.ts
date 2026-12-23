@@ -157,7 +157,7 @@ export class SettingsPreviewBank {
     return built;
   }
 
-  /** What a control does, for its card in the settings. */
+  /** What a control does, to play over its keys in the settings. */
   move(action: KeyAction): MovePreview {
     const cached = this.moves.get(action);
     if (cached) return cached;

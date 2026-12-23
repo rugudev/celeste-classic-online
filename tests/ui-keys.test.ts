@@ -7,6 +7,7 @@ import {
   buttonMap,
   isDefaultKeys,
   keyLabel,
+  onlyShownKeys,
   parseKeys,
   refusal,
   shortcutFor,
@@ -34,8 +35,8 @@ describe('bindKey', () => {
       'Space',
       'KeyN',
     ]);
-    const added = bound(bindKey(DEFAULT_KEYS, 'left', 'KeyA'));
-    expect(added.left).toEqual(['ArrowLeft', 'KeyA']);
+    const added = bound(bindKey({ ...DEFAULT_KEYS, dash: ['KeyX'] }, 'dash', 'Space'));
+    expect(added.dash).toEqual(['KeyX', 'Space']);
     expect(isDefaultKeys(added)).toBe(false);
   });
 
@@ -54,6 +55,7 @@ describe('bindKey', () => {
   it('changes nothing for a key the action already has, or past the most it can hold', () => {
     expect(bound(bindKey(DEFAULT_KEYS, 'jump', 'KeyC', 'KeyZ'))).toBe(DEFAULT_KEYS);
     expect(bound(bindKey(DEFAULT_KEYS, 'jump', 'KeyX'))).toBe(DEFAULT_KEYS);
+    expect(bound(bindKey(DEFAULT_KEYS, 'left', 'KeyA'))).toBe(DEFAULT_KEYS);
   });
 });
 
@@ -61,6 +63,16 @@ describe('unbindKey', () => {
   it('removes a key, but never the last', () => {
     expect(unbindKey(DEFAULT_KEYS, 'dash', 'KeyX')?.dash).toEqual(['KeyV']);
     expect(unbindKey(DEFAULT_KEYS, 'left', 'ArrowLeft')).toBeNull();
+  });
+});
+
+describe('onlyShownKeys', () => {
+  it('drops the keys past those the settings have room for', () => {
+    const shown = onlyShownKeys(DEFAULT_KEYS, 'jump');
+    expect(shown).toEqual({ ...DEFAULT_KEYS, jump: ['KeyZ', 'KeyC'] });
+    expect(onlyShownKeys(shown, 'jump')).toBe(shown);
+    // N, no longer shown, can then be put in a slot.
+    expect(bound(bindKey(shown, 'jump', 'KeyN', 'KeyZ')).jump).toEqual(['KeyN', 'KeyC']);
   });
 });
 
@@ -100,6 +112,11 @@ describe('parseKeys', () => {
   it('fills in actions that are missing, empty or unusable', () => {
     const keys = parseKeys({ jump: ['Space'], dash: [], left: 'KeyA', right: ['Escape', 4, 'Hm'] });
     expect(keys).toEqual({ ...DEFAULT_KEYS, jump: ['Space'] });
+  });
+
+  it('drops keys past the most an action can hold', () => {
+    const keys = parseKeys({ ...DEFAULT_KEYS, left: ['KeyA', 'ArrowLeft'] });
+    expect(keys).toEqual({ ...DEFAULT_KEYS, left: ['KeyA'] });
   });
 
   it('keeps a repeated key once, for the first action with it', () => {

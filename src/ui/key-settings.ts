@@ -1,44 +1,39 @@
 /**
- * The keyboard controls in the settings: a card for each action, with the move
- * it makes and its keys. Click a key, then press the one to have instead. What
- * the action is for shows beside the card under the pointer. Our own code (MIT).
+ * The keyboard controls in the settings: each action's keys, with the climber
+ * standing on them and making the move over and over. Click a key, then press
+ * the one to have instead. Our own code (MIT).
  */
 
 import { button, el, releaseOnClick } from './dom.ts';
-import { MOVE_H, MOVE_W } from './key-previews.ts';
 import {
   ACTION_NAMES,
   DEFAULT_KEYS,
-  MAX_KEYS,
   bindKey,
   isDefaultKeys,
   keyLabel,
+  keySlots,
+  onlyShownKeys,
   refusal,
   unbindKey,
   type KeyAction,
   type KeyBindings,
 } from './keys.ts';
-import { placePopover } from './popover.ts';
 import { blitPreviewFrame, type SettingsPreviewBank } from './settings-preview.ts';
 
-/** The cards in order, three to a row: the moves, then the dash and its aim. */
-const CARDS: Readonly<Record<KeyAction, string>> = {
-  left: 'Runs left. Held as you dash, it aims the dash left.',
-  right: 'Runs right. Held as you dash, it aims the dash right.',
-  jump: 'Jumps, or kicks off a wall you are next to.',
-  dash: 'A burst of speed the way you hold, or face. Land to get it back.',
-  up: 'Aims your dash up. With left or right, it goes diagonally.',
-  down: 'Aims your dash down. With left or right, it goes diagonally.',
-};
+const ROWS: readonly (readonly KeyAction[])[] = [
+  ['left', 'up', 'down', 'right'],
+  ['jump', 'dash'],
+];
 
 const IDLE_NOTE = 'click a key to change it';
 /** The game's own speed. */
 const FRAME_MS = 1000 / 30;
+/** Screen pixels to one of the game's. */
+const SCALE = 3;
 
-interface Card {
-  readonly root: HTMLElement;
+interface Move {
   readonly canvas: HTMLCanvasElement;
-  readonly slots: HTMLElement;
+  readonly keys: HTMLElement;
 }
 
 /** The key waiting to be replaced, or the + (`code` null) waiting for one more. */
@@ -52,22 +47,15 @@ interface Waiting {
 
 export class KeySettings {
   readonly root = el('div', 'key-settings');
-  private readonly cards = new Map<KeyAction, Card>();
+  private readonly moves = new Map<KeyAction, Move>();
   private readonly resetButton = button('tiny', 'RESET', () => {
     this.stop();
     this.onChange(DEFAULT_KEYS);
   });
-  /** On the body, so that no scrolling panel clips it. */
-  private readonly popover = el('div', 'settings-popover key-popover');
-  private readonly popTitle = el('div', 'pop-title');
-  private readonly popText = el('p', 'pop-desc');
-  private readonly popNote = el('p', 'pop-note', IDLE_NOTE);
+  /** What to do next, or why a key was refused. */
+  private readonly note = el('p', 'key-note', IDLE_NOTE);
   private bindings: KeyBindings | null = null;
   private waiting: Waiting | null = null;
-  /** The card under the pointer, or with the focus. */
-  private pointed: KeyAction | null = null;
-  /** The card explained and playing: the one waiting for a key, else `pointed`. */
-  private shown: KeyAction | null = null;
   private timer: ReturnType<typeof setInterval> | undefined;
 
   constructor(
@@ -81,117 +69,74 @@ export class KeySettings {
     if (blurOnPointer) releaseOnClick(this.resetButton);
     heading.append(this.resetButton);
 
-    const grid = el('div', 'key-cards');
-    for (const action of Object.keys(CARDS) as KeyAction[]) {
-      const card = this.buildCard(action);
-      this.cards.set(action, card);
-      grid.append(card.root);
-    }
-    this.root.append(heading, grid);
+    this.note.setAttribute('aria-live', 'polite');
+    const rows = ROWS.map((row) => this.buildRow(row));
+    rows[rows.length - 1].append(this.note);
+    this.root.append(heading, ...rows);
 
-    this.popNote.setAttribute('aria-live', 'polite');
-    this.popover.append(this.popTitle, this.popText, this.popNote);
-    document.body.append(this.popover);
-
-    // Filmed the first time the cards are seen, not as the page loads.
-    const seen = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      seen.disconnect();
-      for (const a of this.cards.keys()) this.paint(a);
-    });
-    seen.observe(this.root);
+    // The climbers move only while they can be seen.
+    new IntersectionObserver((entries) => {
+      if (entries[entries.length - 1].isIntersecting) this.play();
+      else {
+        clearInterval(this.timer);
+        this.stop();
+      }
+    }).observe(this.root);
   }
 
-  private buildCard(action: KeyAction): Card {
-    const root = el('div', `key-card ${action}`);
-    root.setAttribute('role', 'group');
-    root.setAttribute('aria-label', `${ACTION_NAMES[action]}: ${CARDS[action]}`);
-    const scene = el('div', 'key-scene');
-    const canvas = el('canvas');
-    canvas.width = MOVE_W;
-    canvas.height = MOVE_H;
-    scene.append(canvas, el('span', 'key-name', ACTION_NAMES[action]));
-    const slots = el('div', 'key-slots');
-    root.append(scene, slots);
-
-    const point = (): void => {
-      if (this.pointed !== action && !this.waiting) this.popNote.textContent = IDLE_NOTE;
-      this.pointed = action;
-      this.show();
-    };
-    const leave = (): void => {
-      // A key clicked and set loses the focus with the pointer still on it.
-      if (root.matches(':hover') || root.contains(document.activeElement)) return;
-      if (this.pointed === action) this.pointed = null;
-      this.show();
-    };
-    root.addEventListener('mouseenter', point);
-    root.addEventListener('mouseleave', leave);
-    root.addEventListener('focusin', point);
-    root.addEventListener('focusout', leave);
-    return { root, canvas, slots };
+  private buildRow(actions: readonly KeyAction[]): HTMLElement {
+    const row = el('div', 'key-row');
+    for (const action of actions) {
+      const move = el('div', `key-move ${action}`);
+      move.setAttribute('role', 'group');
+      move.setAttribute('aria-label', ACTION_NAMES[action]);
+      const canvas = el('canvas');
+      const keys = el('div', 'key-caps');
+      move.append(canvas, keys, el('span', 'key-name', ACTION_NAMES[action]));
+      this.moves.set(action, { canvas, keys });
+      row.append(move);
+    }
+    return row;
   }
 
   sync(bindings: KeyBindings): void {
     if (bindings === this.bindings) return;
     this.stop();
     this.bindings = bindings;
-    for (const [action, { slots }] of this.cards) {
-      const keys = bindings[action].map((code) => this.keyButton(action, code));
-      if (keys.length < MAX_KEYS) keys.push(this.keyButton(action, null));
-      slots.replaceChildren(...keys);
+    for (const [action, { keys }] of this.moves) {
+      const codes = onlyShownKeys(bindings, action)[action];
+      const nodes = codes.map((code) => this.keyButton(action, code));
+      // The spot stays, for the climber to land on.
+      if (nodes.length < keySlots(action)) nodes.push(this.keyButton(action, null));
+      keys.replaceChildren(...nodes);
     }
     this.resetButton.disabled = isDefaultKeys(bindings);
   }
 
-  /** Stops waiting for a key and hides the popover, as the settings are hidden. */
-  close(): void {
-    this.stop();
-    this.pointed = null;
-    this.show();
-  }
-
-  /** Paints a frame of an action's move, or its still. */
-  private paint(action: KeyAction, tick?: number): void {
-    const card = this.cards.get(action);
-    if (!card || !this.previews) return;
-    const { frames, still } = this.previews.move(action);
-    blitPreviewFrame(card.canvas, frames[(tick ?? still) % frames.length], MOVE_W, MOVE_H);
-  }
-
-  /** Explains and plays the card waiting for a key, or else the one pointed at. */
-  private show(): void {
-    const action = this.waiting?.action ?? this.pointed;
-    if (action === this.shown) {
-      this.place();
-      return;
-    }
-    if (this.shown) {
-      clearInterval(this.timer);
-      this.paint(this.shown);
-      this.cards.get(this.shown)?.root.classList.remove('playing');
-    }
-    this.shown = action;
-    this.popover.classList.toggle('visible', action !== null);
-    const card = action && this.cards.get(action);
-    if (!action || !card) return;
-    card.root.classList.add('playing');
-    this.popTitle.textContent = ACTION_NAMES[action];
-    this.popText.textContent = CARDS[action];
-    this.place();
+  private play(): void {
+    clearInterval(this.timer);
+    this.paint(null);
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     let tick = 0;
-    this.timer = setInterval(() => this.paint(action, tick++), FRAME_MS);
+    this.timer = setInterval(() => this.paint(tick++), FRAME_MS);
   }
 
-  private place(): void {
-    const card = this.shown && this.cards.get(this.shown);
-    if (card) placePopover(this.popover, card.root, this.root);
+  /** Paints a frame of every move, or for null the one that shows it best. */
+  private paint(tick: number | null): void {
+    if (!this.previews) return;
+    for (const [action, { canvas }] of this.moves) {
+      const { frames, width, height, still } = this.previews.move(action);
+      canvas.style.width = `${width * SCALE}px`;
+      blitPreviewFrame(canvas, frames[(tick ?? still) % frames.length], width, height);
+    }
   }
 
   private keyButton(action: KeyAction, code: string | null): HTMLButtonElement {
     const label = code === null ? '+' : keyLabel(code);
-    const node = button(code === null ? 'key-slot add' : 'key-slot', label, () => {});
+    const node = button(code === null ? 'key-cap add' : 'key-cap', undefined, () => {});
+    // "l shift" takes two lines, to fit a key the size of the others.
+    node.append(...label.split(' ').map((word) => el('span', undefined, word)));
+    node.classList.toggle('long', label.length > 1);
     const name = ACTION_NAMES[action];
     node.setAttribute(
       'aria-label',
@@ -205,15 +150,20 @@ export class KeySettings {
     return node;
   }
 
+  private say(note: string): void {
+    this.note.textContent = note;
+    this.note.classList.toggle('busy', note !== IDLE_NOTE);
+  }
+
   private wait(waiting: Waiting): void {
     this.waiting = waiting;
     waiting.node.classList.add('waiting');
-    const { code } = waiting;
-    this.popNote.textContent =
+    const { action, code } = waiting;
+    this.say(
       code === null
-        ? 'press another key · esc cancels'
-        : `press a new key · backspace removes ${keyLabel(code)} · esc cancels`;
-    this.show();
+        ? `press another key for ${ACTION_NAMES[action]} · esc cancels`
+        : `press a new key for ${ACTION_NAMES[action]} · esc cancels`,
+    );
     // Captured, so the key reaches neither the game nor the shortcuts.
     window.addEventListener('keydown', this.onKeyDown, true);
     window.addEventListener('click', this.onClick, true);
@@ -227,8 +177,7 @@ export class KeySettings {
     window.removeEventListener('click', this.onClick, true);
     waiting.node.classList.remove('waiting');
     if (waiting.release) waiting.node.blur();
-    this.popNote.textContent = IDLE_NOTE;
-    this.show();
+    this.say(IDLE_NOTE);
   }
 
   private readonly onClick = (e: MouseEvent): void => {
@@ -236,9 +185,9 @@ export class KeySettings {
   };
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
-    const { waiting, bindings } = this;
+    const { waiting } = this;
     // The settings were closed under it: the key is not for us.
-    if (!waiting || !bindings || this.root.getClientRects().length === 0) {
+    if (!waiting || !this.bindings || this.root.getClientRects().length === 0) {
       this.stop();
       return;
     }
@@ -248,30 +197,31 @@ export class KeySettings {
     e.preventDefault();
     e.stopImmediatePropagation();
     if (e.repeat) return;
+    const bindings = onlyShownKeys(this.bindings, waiting.action);
 
-    if (e.key === 'Escape') this.finish(waiting, bindings, waiting.code);
+    if (e.key === 'Escape') this.finish(waiting, this.bindings, waiting.code);
     else if (e.code === 'Backspace' || e.code === 'Delete') {
       if (waiting.code === null) return;
       const next = unbindKey(bindings, waiting.action, waiting.code);
       if (next) this.finish(waiting, next, null);
-      else this.popNote.textContent = 'it needs a key: press a new one · esc cancels';
+      else this.say('it needs a key: press a new one · esc cancels');
     } else {
       const refused = refusal(e);
       if (refused) {
-        this.popNote.textContent = `${refused} · press another, or esc`;
+        this.say(`${refused} · press another, or esc`);
         return;
       }
       const result = bindKey(bindings, waiting.action, e.code, waiting.code);
       if ('onlyKeyOf' in result) {
         const other = ACTION_NAMES[result.onlyKeyOf];
-        this.popNote.textContent = `${keyLabel(e.code)} is the only key for ${other}: add another there first`;
+        this.say(`${keyLabel(e.code)} is the only key for ${other}: change that first`);
         return;
       }
       // Some browsers click a focused button as Space is let go.
       swallowKeyUp(e.code);
       this.finish(waiting, result.bindings, e.code);
       if (result.movedFrom) {
-        this.popNote.textContent = `${keyLabel(e.code)} moved here from ${ACTION_NAMES[result.movedFrom]}`;
+        this.say(`${keyLabel(e.code)} moved here from ${ACTION_NAMES[result.movedFrom]}`);
       }
     }
   };
@@ -282,7 +232,7 @@ export class KeySettings {
     if (next !== this.bindings) this.onChange(next);
     if (release) return;
     const index = code === null ? -1 : next[action].indexOf(code);
-    const nodes = this.cards.get(action)?.slots.querySelectorAll('button');
+    const nodes = this.moves.get(action)?.keys.querySelectorAll('button');
     nodes?.[index < 0 ? nodes.length - 1 : index]?.focus();
   }
 }
