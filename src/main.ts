@@ -21,6 +21,7 @@ import { loadPlayableCourses } from './editor/saved.ts';
 import {
   courseEntry,
   loadBundledCourses,
+  orderCourses,
   resolveRoomCourse,
   roomCourse,
   type CourseEntry,
@@ -165,8 +166,11 @@ async function boot(): Promise<void> {
       finishingRoutes({ course, flags: assets.flags }, clears),
     ),
   );
-  /** Every course this build can play: classic, the shipped ones, then your own. */
-  const courses: readonly CourseEntry[] = [classicEntry, ...bundled, ...made];
+  /**
+   * Every course this build can play, in the order they are offered: those
+   * COURSE_ORDER names (courses.ts), then classic, the shipped ones and your own.
+   */
+  const courses: readonly CourseEntry[] = orderCourses([classicEntry, ...bundled, ...made]);
   /** The course picked for solo play and hosting. */
   const selectedCourse = (): CourseEntry =>
     courses.find((c) => c.game.course.id === settings.course) ?? classicEntry;

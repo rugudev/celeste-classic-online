@@ -31,6 +31,37 @@ export interface CourseEntry {
   readonly routes: RouteBook;
 }
 
+/**
+ * The courses offered first, by id, in the order they are offered: on the
+ * shelf, on the course page and anywhere else courses are listed. Any course
+ * not named here comes after these, in the order it came.
+ */
+export const COURSE_ORDER: readonly string[] = ['tutorial', 'classic'];
+
+/** How far forward a course is offered: higher first. */
+export type CourseRank = (course: Course) => number;
+
+/** Ranks the courses `ids` names first, in that order, and every other course after them, all alike. */
+export function rankByIds(ids: readonly string[]): CourseRank {
+  const at = new Map(ids.map((id, i) => [id, ids.length - i]));
+  return (course) => at.get(course.id) ?? 0;
+}
+
+/**
+ * `entries` in the order they are offered: highest `rank` first, and those
+ * ranked alike in the order they came. By default the order of COURSE_ORDER;
+ * any other rule (by size, by what you played last) is a rank of its own.
+ */
+export function orderCourses<T extends { readonly game: { readonly course: Course } }>(
+  entries: readonly T[],
+  rank: CourseRank = rankByIds(COURSE_ORDER),
+): T[] {
+  return entries
+    .map((entry, i) => ({ entry, i, rank: rank(entry.game.course) }))
+    .sort((a, b) => b.rank - a.rank || a.i - b.i)
+    .map(({ entry }) => entry);
+}
+
 export function courseEntry(
   course: Course,
   flags: Uint8Array,
