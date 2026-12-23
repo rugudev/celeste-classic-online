@@ -1,9 +1,11 @@
 /**
  * The courses as cartridges on the wide landing page, in a row along the
- * screen's bottom edge, half over it and half below. The chosen one is in the
- * middle, lit, with < and > either side, and the courses before and after it
- * stacked beyond them, each behind the one nearer it; each step slides the
- * row one place. Only the few in view are in the page. Tags hanging from the edge's right end
+ * screen's bottom edge, half over it and half below, over a console rail. The
+ * chosen one is in the middle, plugged into the rail and lit, with < and >
+ * either side, and the courses before and after it stacked beyond them, each
+ * behind the one nearer it and leaning out, loose; each step slides the row
+ * one place. Built-in courses wear a printed sticker, your own a label taped
+ * on, the tape saying YOURS. Only the few in view are in the page. Tags hanging from the edge's right end
  * filter what the row goes through. Our own code (MIT).
  */
 
@@ -28,6 +30,13 @@ const TAG_GAP = 3;
 /** How many there can be in view either side of the chosen one. */
 const MOST_BESIDE = 4;
 
+/** A taped label's tilt (degrees): a little askew, the same each time for a course. */
+function tiltOf(id: string): number {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) | 0;
+  return [-2, -1, 1, 2][Math.abs(hash) % 4] ?? 0;
+}
+
 type ShelfTag = 'all' | 'builtin' | 'mine';
 const TAGS: readonly [ShelfTag, string][] = [
   ['all', 'ALL'],
@@ -41,6 +50,9 @@ export class CourseShelf {
   private readonly row = el('div', 'shelf-row');
   private readonly prev = button('shelf-step', '<', () => this.step(-1));
   private readonly next = button('shelf-step', '>', () => this.step(1));
+  /** The console rail under the row, with a light under the chosen one. */
+  private readonly rail = el('span', 'shelf-rail');
+  private readonly light = el('span', 'shelf-rail-light');
   /**
    * The categories, as tags hanging from the screen's bottom edge at its left
    * end, the last below the others on a longer string that comes down between
@@ -87,7 +99,8 @@ export class CourseShelf {
     const board = el('span', 'shelf-maker-board');
     board.append(blocksIcon(2), el('span', 'shelf-maker-text', 'COURSE EDITOR'));
     this.maker.append(board);
-    this.root.append(this.row, this.prev, this.next, this.tags, this.all, this.maker);
+    this.rail.append(this.light);
+    this.root.append(this.row, this.rail, this.prev, this.next, this.tags, this.all, this.maker);
     // How many fit beside the chosen one depends on the screen's width.
     new ResizeObserver(() => this.place(false)).observe(this.root);
   }
@@ -181,19 +194,29 @@ export class CourseShelf {
       `${course.title}, ${rooms}${course.raced ? ', race recorded' : ''}`,
     );
     const body = el('span', 'shelf-cart-body');
-    const label = el('span', 'shelf-cart-label');
+    const picture = el('span', 'shelf-cart-pic');
     if (course.picture) {
       const art = el('img', 'shelf-cart-art');
       art.src = course.picture;
       art.alt = '';
-      label.append(art);
+      picture.append(art);
     }
     const size = el('span', 'shelf-cart-rooms');
     size.append(flagIcon(1), String(course.rooms));
-    label.append(size);
+    picture.append(size);
     const name = el('span', 'shelf-cart-name');
     name.append(el('span', 'shelf-cart-name-text', course.title));
-    body.append(label, name);
+    const label = el('span', 'shelf-cart-label');
+    if (course.mine) {
+      // Yours: a paper label taped on by hand, a little askew, the tape saying whose.
+      label.classList.add('shelf-cart-taped');
+      label.style.setProperty('--tilt', `${tiltOf(course.id)}deg`);
+      label.append(el('span', 'shelf-cart-tape', 'YOURS'), picture, name);
+    } else {
+      // Built in: a printed sticker, the name along its top.
+      label.append(name, picture);
+    }
+    body.append(el('span', 'shelf-cart-grip'), label);
     cart.append(body);
     return cart;
   }
@@ -314,8 +337,9 @@ export class CourseShelf {
       cart.style.setProperty('--x', `${xAt(d)}px`);
       cart.style.setProperty('--z', String(MOST_BESIDE + 2 - Math.abs(d)));
       cart.classList.toggle('shelf-far', far);
-      // Dimmer the further off.
+      // Dimmer the further off, and leaning away from the chosen one.
       cart.style.setProperty('--dim', String(d === 0 ? 1 : 0.8 - 0.1 * (Math.abs(d) - 1)));
+      cart.style.setProperty('--lean', String(Math.sign(d)));
       cart.setAttribute('aria-pressed', String(d === 0));
       if (!cart.isConnected) this.row.append(cart);
     }
@@ -324,6 +348,13 @@ export class CourseShelf {
       void this.row.offsetWidth; // so they take their places before moving on
       for (const cart of still) cart.classList.remove('shelf-still');
     }
+
+    // The rail runs under the cartridges in view, and its light under the middle.
+    const railHalf = reach(beside) + 2 * SPACE;
+    this.rail.style.left = `${mid - railHalf}px`;
+    this.rail.style.width = `${2 * railHalf}px`;
+    this.light.style.left = `${railHalf}px`;
+    this.rail.hidden = at < 0;
 
     const stepX = CART_W / 2 + SPACE + STEP_W / 2;
     this.prev.style.setProperty('--x', `${mid - stepX}px`);

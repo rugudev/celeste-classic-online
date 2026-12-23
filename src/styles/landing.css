@@ -606,8 +606,8 @@
   --shelf-under: 60px;
   /* A cartridge's size, and half its height: the deck straddles the edge. */
   --cart-w: 90px;
-  --cart-h: 110px;
-  --cart-half: 55px;
+  --cart-h: 116px;
+  --cart-half: 58px;
   position: absolute;
   z-index: 2;
   left: 50%;
@@ -760,8 +760,9 @@
   border-radius: 0;
   cursor: pointer;
   translate: calc(var(--x, 0px) - 50%) 0;
-  /* Room round it for the chosen one's outline and shadow. */
-  clip-path: inset(-12px);
+  /* Room round it for the chosen one's outline and shadow, but not below its
+     foot, which is in the rail. */
+  clip-path: inset(-12px -12px 0);
   transition:
     translate 320ms cubic-bezier(0.3, 0.7, 0.3, 1),
     clip-path 320ms cubic-bezier(0.3, 0.7, 0.3, 1),
@@ -779,20 +780,38 @@
   pointer-events: none;
 }
 
-/* The button stays put; the cartridge drawn in it is what lifts. */
+/* The button stays put; the cartridge drawn in it is what lifts. Out of the
+   rail it stands a little up, leaning away from the chosen one by --lean (-1,
+   0 or 1, from course-shelf.ts). A black outline, its top edge lit and its
+   foot shaded. */
 .shelf-cart-body {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   height: 100%;
-  padding: 5px 5px 6px;
+  padding: 4px 7px 0;
   background: #5f574f;
+  border-radius: 4px 4px 0 0;
+  box-shadow:
+    inset 0 3px 0 rgba(255, 241, 232, 0.22),
+    inset 0 -4px 0 rgba(0, 0, 0, 0.35),
+    0 0 0 2px #000;
   filter: brightness(var(--dim, 0.75));
-  /* A cartridge's cut corner. */
-  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  translate: 0 -6px;
+  rotate: calc(var(--lean, 0) * 3deg);
+  transform-origin: 50% 100%;
   transition:
     translate 160ms,
+    rotate 320ms cubic-bezier(0.3, 0.7, 0.3, 1),
     filter 160ms;
+}
+
+/* The grip ridges along its top. */
+.shelf-cart-grip {
+  flex: none;
+  height: 10px;
+  margin: 0 8px 2px;
+  background: repeating-linear-gradient(to bottom, #83769c 0 2px, transparent 2px 4px);
 }
 
 .shelf-cart:hover,
@@ -802,9 +821,9 @@
   background: none;
 }
 
-/* Another one, under the mouse, rises a little, lit. */
+/* Another one, under the mouse, rises a little more, lit. */
 .shelf-cart:not([aria-pressed='true']):hover .shelf-cart-body {
-  translate: 0 -10px;
+  translate: 0 -12px;
   filter: none;
 }
 
@@ -812,19 +831,52 @@
   outline: none;
 }
 
-/* The chosen one: lit, its label light, the accent round it. */
+/* The chosen one: upright and plugged into the rail, lit, a light ring round
+   it and a hard shadow under it. */
 .shelf-cart[aria-pressed='true'],
 .shelf-cart[aria-pressed='true']:hover {
   color: #000;
 }
 
 .shelf-cart[aria-pressed='true'] .shelf-cart-body {
-  background: #c2c3c7;
   filter: none;
-  outline: 3px solid var(--accent);
+  translate: 0 0;
+  rotate: 0deg;
+  outline: 2px solid var(--fg);
   outline-offset: 2px;
-  box-shadow: 4px 4px 0 var(--accent-deep);
-  clip-path: none;
+  box-shadow:
+    inset 0 3px 0 rgba(255, 241, 232, 0.22),
+    inset 0 -4px 0 rgba(0, 0, 0, 0.35),
+    0 0 0 2px #000,
+    5px 7px 0 2px #000;
+}
+
+/* The console rail the chosen one is plugged into, over the cartridges' feet;
+   placed from course-shelf.ts. */
+.shelf-rail {
+  position: absolute;
+  z-index: 8;
+  top: calc(var(--shelf-over) + var(--cart-half) - 8px);
+  box-sizing: border-box;
+  height: 10px;
+  background: #1d2030;
+  border: 2px solid #000;
+  box-shadow: inset 0 2px 0 rgba(255, 241, 232, 0.18);
+  pointer-events: none;
+}
+
+.shelf-rail[hidden] {
+  display: none;
+}
+
+.shelf-rail-light {
+  position: absolute;
+  top: 2px;
+  width: 8px;
+  height: 4px;
+  margin-left: -4px;
+  background: var(--fg);
+  box-shadow: 0 0 6px var(--fg);
 }
 
 /* < and >, either side of the chosen one, below the edge. */
@@ -865,12 +917,70 @@ button.shelf-step[aria-disabled='true']:focus-visible {
   outline-offset: 2px;
 }
 
+/* A built-in course's printed sticker: its name along the top, in a band. */
 .shelf-cart-label {
+  display: flex;
+  flex-direction: column;
+  color: #000;
+  background: #fff1e8;
+  border: 2px solid #000;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
+}
+
+.shelf-cart-label > .shelf-cart-name {
+  padding: 1px 3px;
+  background: #c2c3c7;
+}
+
+/* Yours: a paper label taped on, a little askew (--tilt from course-shelf.ts),
+   its name under the picture. */
+.shelf-cart-label.shelf-cart-taped {
+  position: relative;
+  margin-top: 2px;
+  padding: 3px;
+  border: 0;
+  box-shadow:
+    0 0 0 1px #000,
+    2px 3px 0 rgba(0, 0, 0, 0.55);
+  rotate: var(--tilt, 0deg);
+}
+
+.shelf-cart-taped > .shelf-cart-name {
+  padding: 1px 0 0;
+  color: #1d2b53;
+  background: none;
+}
+
+.shelf-cart-tape {
+  position: absolute;
+  z-index: 1;
+  top: -6px;
+  left: 50%;
+  width: 44px;
+  height: 11px;
+  margin-left: -22px;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 11px;
+  letter-spacing: 0.06em;
+  color: #000;
+  background: #ffa300;
+  box-shadow:
+    inset 0 -2px 0 rgba(0, 0, 0, 0.28),
+    0 1px 0 rgba(0, 0, 0, 0.4);
+  rotate: calc(var(--tilt, 0deg) * -1.5);
+}
+
+.shelf-cart-pic {
   position: relative;
   display: block;
   aspect-ratio: 1;
+  margin: 1px;
   background: #000;
-  border: 2px solid #000;
+}
+
+.shelf-cart-taped > .shelf-cart-pic {
+  margin: 0;
 }
 
 .shelf-cart-art {
@@ -896,8 +1006,7 @@ button.shelf-step[aria-disabled='true']:focus-visible {
 }
 
 .shelf-cart-name {
-  padding: 3px 1px 2px;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
@@ -1089,6 +1198,13 @@ button.shelf-tag:disabled:hover {
   .shelf-cart:hover .shelf-cart-long .shelf-cart-name-text {
     display: inline;
     animation: none;
+  }
+
+  /* Nothing caught mid-motion: the loose ones and the taped labels stand straight. */
+  .shelf-cart-body,
+  .shelf-cart-label.shelf-cart-taped,
+  .shelf-cart-tape {
+    rotate: none;
   }
 
   .shelf-cart,
