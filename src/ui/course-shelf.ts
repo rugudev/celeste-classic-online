@@ -29,6 +29,10 @@ const LEAST_PEEK = 6;
 const TAG_GAP = 3;
 /** How many there can be in view either side of the chosen one. */
 const MOST_BESIDE = 4;
+/** Between a long name going round and its copy following it (px; as in the CSS). */
+const NAME_GAP = 24;
+/** How much of each turn a long name rests at its start (as in the CSS's keyframes). */
+const NAME_REST = 0.15;
 
 /** A taped label's tilt (degrees): a little askew, the same each time for a course. */
 function tiltOf(id: string): number {
@@ -205,7 +209,12 @@ export class CourseShelf {
     size.append(flagIcon(1), String(course.rooms));
     picture.append(size);
     const name = el('span', 'shelf-cart-name');
-    name.append(el('span', 'shelf-cart-name-text', course.title));
+    // A second copy follows the first, a gap behind, for a long name going round.
+    const text = el('span', 'shelf-cart-name-text', course.title);
+    const copy = el('span', 'shelf-cart-name-copy', course.title);
+    copy.setAttribute('aria-hidden', 'true');
+    text.append(copy);
+    name.append(text);
     const label = el('span', 'shelf-cart-label');
     if (course.mine) {
       // Yours: a paper label taped on by hand, a little askew, the tape saying whose.
@@ -223,8 +232,9 @@ export class CourseShelf {
 
   /**
    * A name too long for its cartridge ends in "..." and, on the chosen one and
-   * the one under the mouse, slides along to its end and back (in the CSS).
-   * Measured once, as it comes into the page.
+   * the one under the mouse, goes round instead: it moves along one way, its
+   * copy following it in from the other side (in the CSS). Measured once, as it
+   * comes into the page.
    */
   private fitName(cart: HTMLButtonElement): void {
     const name = cart.querySelector<HTMLElement>('.shelf-cart-name');
@@ -235,10 +245,14 @@ export class CourseShelf {
     // The box's own overflow: its text is inline, which has no width to read.
     const over = name.scrollWidth - name.clientWidth;
     if (over <= 0) return;
+    // One turn: the name's own width and the gap before the copy, measured
+    // while the copy is still hidden, before it is marked as long.
+    const text = name.querySelector<HTMLElement>('.shelf-cart-name-text');
+    const turn = (text?.offsetWidth ?? 0) + NAME_GAP;
     name.classList.add('shelf-cart-long');
-    name.style.setProperty('--slide', `${-over}px`);
-    // About 20px a second, with a pause at each end.
-    name.style.setProperty('--slide-time', `${(2 + over / 20).toFixed(1)}s`);
+    name.style.setProperty('--turn', `${turn}px`);
+    // About 24px a second, with a rest each time the name is back at its start.
+    name.style.setProperty('--turn-time', `${(turn / 24 / (1 - NAME_REST)).toFixed(1)}s`);
   }
 
   /** The tags with their counts; YOURS is greyed out until you have made a course. */

@@ -42,6 +42,8 @@ export function createLayout(
   let contentLeft = -1;
   /** Last published `--slot-right`, for the same reason. */
   let slotRight = -1;
+  /** Last published `--screen-top`, for the same reason. */
+  let screenTop = -1;
   const { ctx, resize } = createDisplay(canvas, stage, () => {
     if (!wide) return null;
     // One rule for both wide screens, and the console's column always counted,
@@ -116,6 +118,12 @@ export function createLayout(
     }
 
     if (wide) stage.style.setProperty('--game-size', canvas.style.width);
+    // Where the screen's top is in the stage: the landing card lines up with it (landing.css).
+    const top = Math.round(screenBox.top);
+    if (wide && top !== screenTop) {
+      screenTop = top;
+      stage.style.setProperty('--screen-top', `${top}px`);
+    }
     if (overlay.inGame || wideLand) {
       const margin = wide
         ? stage.clientWidth - SIDE_SPACE - screenBox.width - MOUNTAIN_GAP

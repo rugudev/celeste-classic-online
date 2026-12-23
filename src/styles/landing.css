@@ -36,6 +36,18 @@
     box-shadow: 8px 8px 0 var(--accent-deep);
   }
 
+  /* As tall as the screen and level with it, as the console is in a climb:
+     starting one changes what the card holds, not its size or place.
+     --screen-top comes from layout.ts. */
+  #stage.wide-landing .overlay.landing {
+    align-items: start;
+    padding-top: var(--screen-top, 16px);
+  }
+
+  #stage.wide-landing .overlay.landing .screen {
+    height: var(--game-size);
+  }
+
   .overlay.landing .lede {
     font-size: 14px;
   }
@@ -1014,9 +1026,17 @@ button.shelf-step[aria-disabled='true']:focus-visible {
   text-overflow: ellipsis;
 }
 
+/* A long name's copy, there only while it goes round. */
+.shelf-cart-name-copy {
+  display: none;
+  padding-left: 24px;
+}
+
 /* A name too long for its cartridge, on the chosen one and the one under the
-   mouse: it slides to its end and back, resting a moment at each, instead of
-   ending in "...". --slide and --slide-time come from course-shelf.ts. */
+   mouse: instead of ending in "...", it goes round, always the same way, its
+   copy coming in from the other side, and rests each time it is back at its
+   start. --turn (its width and the gap) and --turn-time come from
+   course-shelf.ts; the gap and the rest are as there. */
 .shelf-cart[aria-pressed='true'] .shelf-cart-long,
 .shelf-cart:hover .shelf-cart-long {
   text-overflow: clip;
@@ -1025,18 +1045,22 @@ button.shelf-step[aria-disabled='true']:focus-visible {
 .shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-name-text,
 .shelf-cart:hover .shelf-cart-long .shelf-cart-name-text {
   display: inline-block;
-  animation: shelf-name-slide var(--slide-time, 4s) ease-in-out infinite alternate;
+  animation: shelf-name-turn var(--turn-time, 6s) linear infinite;
 }
 
-@keyframes shelf-name-slide {
+.shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-name-copy,
+.shelf-cart:hover .shelf-cart-long .shelf-cart-name-copy {
+  display: inline;
+}
+
+@keyframes shelf-name-turn {
   0%,
-  20% {
+  15% {
     translate: 0;
   }
 
-  80%,
   100% {
-    translate: var(--slide, 0) 0;
+    translate: calc(-1 * var(--turn, 0px)) 0;
   }
 }
 
@@ -1198,6 +1222,11 @@ button.shelf-tag:disabled:hover {
   .shelf-cart:hover .shelf-cart-long .shelf-cart-name-text {
     display: inline;
     animation: none;
+  }
+
+  .shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-name-copy,
+  .shelf-cart:hover .shelf-cart-long .shelf-cart-name-copy {
+    display: none;
   }
 
   /* Nothing caught mid-motion: the loose ones and the taped labels stand straight. */
