@@ -116,7 +116,9 @@ button.topbar-icon:focus-visible {
   /* Nearest-neighbour upscaling: PICO-8 pixels must stay square and hard-edged. */
   image-rendering: pixelated;
   background: #000;
-  touch-action: none;
+  /* Pinching stays: in a game the screen is most of what is not the pad, so it
+     is where a player whose page is zoomed in can zoom back out. */
+  touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
 }

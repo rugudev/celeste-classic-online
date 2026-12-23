@@ -3,6 +3,12 @@ body.touch-mode .field {
   font-size: 16px;
 }
 
+/* A quick tap that misses the pad must not zoom the page. Pinching still does. */
+#stage.in-game,
+#stage.in-game ~ #hud {
+  touch-action: manipulation;
+}
+
 #touch {
   flex: none;
   display: flex;
