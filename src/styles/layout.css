@@ -338,6 +338,46 @@ button.topbar-icon:focus-visible {
   outline-offset: 4px;
 }
 
+/* -- over the game: what stands on it, or by its edge (ui/layout.ts) -------- */
+
+.over-game {
+  position: absolute;
+  z-index: 2;
+  /* Never steal a click from the game. */
+  pointer-events: none;
+}
+
+/* Level with the picture's top, just past its edge and clear of its shadow. */
+.climb-clock {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 20px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+/* The floating mountain stands closer to the game's edge. */
+#stage:not(.wide-game) .climb-clock {
+  left: calc(100% + 12px);
+}
+
+.climb-time,
+.climb-deaths {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The skull is narrower than the stopwatch: keep both numbers in line. */
+.climb-deaths .px {
+  margin-inline: 2px;
+}
+
 /* -- climb gauge ---------------------------------------------------------- */
 
 .heightbar {
@@ -420,6 +460,14 @@ button.topbar-icon:focus-visible {
   text-transform: none;
 }
 
+/* The time, after the height. */
+.hb-caption .climb-time {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: 2ch;
+  vertical-align: middle;
+}
+
 .hb-rank {
   margin-left: 2ch;
 }
@@ -472,6 +520,15 @@ button.topbar-icon:focus-visible {
   height: 30px;
 }
 
+#topbar .hb-caption .climb-time {
+  margin-left: 1ch;
+}
+
+#topbar .hb-caption .climb-time .px {
+  width: 9px;
+  height: 9px;
+}
+
 #topbar .hb-rank {
   display: block;
   margin: 3px 0 0;
@@ -484,6 +541,12 @@ button.topbar-icon:focus-visible {
 
   #topbar .hb-rank {
     display: none;
+  }
+
+  /* No room beside the height, so under it. */
+  #topbar .hb-caption .climb-time {
+    display: flex;
+    margin: 3px 0 0;
   }
 }
 
@@ -538,6 +601,11 @@ button.topbar-icon:focus-visible {
     transform: none;
     padding: 0;
     font-size: 12px;
+  }
+
+  #topbar .hb-caption .climb-time {
+    display: inline-flex;
+    margin: 0 0 0 1ch;
   }
 
   #topbar .hb-trail .hb-mountain {

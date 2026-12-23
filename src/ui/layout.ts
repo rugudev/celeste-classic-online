@@ -1,5 +1,6 @@
 import { SCREEN_W, createDisplay } from '../engine/gfx.ts';
 import { BackdropCanvas, type Box } from './backdrop.ts';
+import { ClimbClock } from './climb-clock.ts';
 import { HeightBar } from './height-bar.ts';
 import type { Overlay } from './overlay.ts';
 
@@ -35,16 +36,16 @@ function pixelProperty(node: HTMLElement, name: string): (px: number) => void {
 /**
  * A decoration laid over or behind the screen, hidden until it is placed.
  * Returns what places it, or hides it for null, touching the page only when it
- * moves. `style` is anything else that follows from its width.
+ * moves. `style` is anything else that follows from its width; `node` is the
+ * layer itself, when it holds something.
  */
 function screenLayer(
   stage: HTMLElement,
   className: string,
   style?: (width: number) => Partial<CSSStyleDeclaration>,
+  node = document.createElement('div'),
 ): (at: Box | null) => void {
-  const node = document.createElement('div');
   node.className = `${className} hidden`;
-  node.setAttribute('aria-hidden', 'true');
   stage.append(node);
   let last = '';
   return (at) => {
@@ -105,7 +106,12 @@ export function createLayout(
   }));
   /** Behind the wide landing page's screen: its rim, the rim's shadow and its light (layout.css). */
   const placeGlow = screenLayer(stage, 'screen-glow');
-  const heightBar = new HeightBar(stage, gameArea, topbar, sprites);
+  /** Exactly over the game: what stands on it, or by its edge, during a climb. */
+  const overGame = document.createElement('div');
+  const placeOverGame = screenLayer(stage, 'over-game', undefined, overGame);
+  const clock = new ClimbClock();
+  overGame.append(clock.root);
+  const heightBar = new HeightBar(stage, gameArea, topbar, sprites, clock);
   /**
    * Keeps landing and gameplay layouts in step with the window and screen:
    * integer canvas sizing, the desktop left console, anchored mountain gauge,
@@ -167,6 +173,7 @@ export function createLayout(
     const scanHeight = screenBox.height - (shelf ? SHELF_OVER : 0);
     placeScanlines(overlay.inGame ? null : { ...screenBox, height: scanHeight });
     placeGlow(wideLand ? screenBox : null);
+    placeOverGame(overlay.inGame ? screenBox : null);
 
     if (wideLand && overlay.cards.card) {
       backdrop.show({
@@ -190,5 +197,5 @@ export function createLayout(
     return wideLand;
   };
 
-  return { ctx, heightBar, layoutStage };
+  return { ctx, heightBar, clock, layoutStage };
 }

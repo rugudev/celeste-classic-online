@@ -129,7 +129,7 @@ async function boot(): Promise<void> {
       ? preferRoutes(searchedRoutes, recordedRoutes)
       : preferRoutes(recordedRoutes, searchedRoutes);
   const gfx = new Gfx(assets);
-  const { ctx, heightBar, layoutStage } = createLayout(
+  const { ctx, heightBar, clock, layoutStage } = createLayout(
     stage,
     canvas,
     gameArea,
@@ -741,6 +741,7 @@ async function boot(): Promise<void> {
         // there is no player, and it keeps the last colour.
         const player = world.objects.find((o) => o.isPlayer) as Player | undefined;
         if (player) touch.setHairColour(cssColour(hairColour(player.djump, world.frames)));
+        clock.set(world.minutes * 60 + world.seconds, world.deaths);
         heightBar.set(
           world.course,
           world.levelIndex(),

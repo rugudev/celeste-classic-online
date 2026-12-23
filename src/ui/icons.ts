@@ -238,6 +238,29 @@ export function trophyIcon(scale = 2, className = 'px'): SVGSVGElement {
   return node;
 }
 
+/** A stopwatch, for the time a climb has taken. */
+const STOPWATCH: readonly string[] = [
+  '...ww....',
+  '..wwwww..',
+  '.wwkkkww.',
+  'wwkkrkkww',
+  'wkkkrkkkw',
+  'wkkkrrrkw',
+  'wwkkkkkww',
+  '.wwkkkww.',
+  '..wwwww..',
+];
+
+export function stopwatchIcon(scale = 2, className = 'px'): SVGSVGElement {
+  const node = pixelSvg(9, 9, scale, className);
+  paint(node, STOPWATCH, {
+    w: { fill: cssColour(7) },
+    k: { fill: cssColour(0) },
+    r: { fill: cssColour(8) },
+  });
+  return node;
+}
+
 /** A skull, for deaths. */
 const SKULL: readonly string[] = [
   '.wwwww.',
