@@ -1021,7 +1021,7 @@ button.shelf-tag.shelf-tag-low {
 }
 
 /* The one in use hangs straight, in red. */
-button.shelf-tag:hover,
+button.shelf-tag:where(:not(:disabled)):hover,
 button.shelf-tag:focus-visible {
   rotate: 0deg;
   color: #000;
@@ -1041,6 +1041,15 @@ button.shelf-tag[aria-pressed='true'] .shelf-tag-count {
 button.shelf-tag:focus-visible {
   outline: 2px solid var(--fg);
   outline-offset: 2px;
+}
+
+/* YOURS before there is a course of your own: greyed out, and it stays
+   crooked and grey under the mouse. */
+button.shelf-tag:disabled,
+button.shelf-tag:disabled:hover {
+  color: #000;
+  background: #c2c3c7;
+  opacity: 0.45;
 }
 
 @media (prefers-reduced-motion: reduce) {

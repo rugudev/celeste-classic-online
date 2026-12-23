@@ -99,8 +99,8 @@ export class CourseShelf {
     for (const cart of this.carts.values()) cart.remove();
     this.carts.clear();
     this.chosen = courses.some((c) => c.id === selected) ? selected : (courses[0]?.id ?? '');
-    // Only once there are courses of your own is there anything to tell apart.
-    if (!courses.some((c) => c.mine)) this.tag = 'all';
+    // With no courses of your own, YOURS cannot be the one in use.
+    if (!courses.some((c) => c.mine) && this.tag === 'mine') this.tag = 'all';
     this.place(false);
   }
 
@@ -196,13 +196,9 @@ export class CourseShelf {
     return cart;
   }
 
-  /** The tags with their counts, only once there are courses of your own. */
+  /** The tags with their counts; YOURS is greyed out until you have made a course. */
   private fillTags(): HTMLButtonElement[] {
     const mine = this.courses.filter((c) => c.mine).length;
-    if (mine === 0) {
-      this.tags.replaceChildren();
-      return [];
-    }
     const counts: Record<ShelfTag, number> = {
       all: this.courses.length,
       builtin: this.courses.length - mine,
@@ -211,6 +207,10 @@ export class CourseShelf {
     const tags = TAGS.map(([tag, label]) => {
       const b = button('shelf-tag', undefined, () => this.show(tag));
       b.setAttribute('aria-pressed', String(tag === this.tag));
+      if (tag === 'mine' && mine === 0) {
+        b.disabled = true;
+        b.title = 'No courses of your own yet: make one in the course editor';
+      }
       b.append(label, el('span', 'shelf-tag-count', String(counts[tag])));
       return b;
     });
