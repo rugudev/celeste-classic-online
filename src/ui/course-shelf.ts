@@ -198,6 +198,8 @@ export class CourseShelf {
       }
     }
     const wasInSlot = this.slot.firstElementChild;
+    // The one lifted out of the deck under the mouse, in front of the rest.
+    const lifted = [...this.carts.values()].find((c) => c.matches(':hover, :focus-visible'));
 
     const inSlot = this.carts.get(this.chosen);
     this.slot.replaceChildren(...(inSlot ? [inSlot] : []));
@@ -210,6 +212,9 @@ export class CourseShelf {
     this.fillTags();
     const browse = this.courses.length >= BROWSE_FROM ? [this.all] : [];
     this.deck.replaceChildren(...dealt, ...browse);
+    // Two levels apart, so one on the move can go between neighbours (see fly).
+    [...dealt, ...browse].forEach((e, i) => e.style.setProperty('--z', String(2 * i + 2)));
+    inSlot?.style.removeProperty('--z');
     // How far each cartridge overlaps the last is worked out in CSS, from this.
     this.deck.style.setProperty('--gaps', String(Math.max(1, dealt.length + browse.length - 1)));
     for (const [id, cart] of this.carts) {
@@ -232,7 +237,11 @@ export class CourseShelf {
         const out = cart === wasInSlot;
         // The new one waits while the old one goes back, if there is one.
         const wait = !out && wasInSlot instanceof HTMLElement && wasInSlot !== inSlot;
-        this.fly(cart, from, edge, out, wait ? PLUG_MS : 0);
+        // In front of its place in the deck and the ones before it, behind the
+        // ones after it, as it lies there; or in front of all if it was lifted.
+        const place = out ? cart : this.gap;
+        const level = cart === lifted ? 1000 : Number(place.style.getPropertyValue('--z')) + 1;
+        this.fly(cart, from, edge, out, wait ? PLUG_MS : 0, level);
         continue;
       }
       const to = cart.getBoundingClientRect();
@@ -261,6 +270,7 @@ export class CourseShelf {
     edge: number,
     outOfSlot: boolean,
     wait: number,
+    level: number,
   ): void {
     const to = drawn(cart).getBoundingClientRect();
     const copy = cart.cloneNode(true) as HTMLElement;
@@ -271,6 +281,7 @@ export class CourseShelf {
       left: `${from.left}px`,
       top: `${from.top}px`,
       width: `${from.width}px`,
+      zIndex: String(level),
     });
     this.root.append(copy);
     if (outOfSlot) cart.classList.add('shelf-awaited');

@@ -663,9 +663,12 @@
 }
 
 /* The opening in the screen's bottom edge at its left end, opposite the tags.
-   It shows only what is below the edge, so the plugged cartridge is half in. */
+   It shows only what is below the edge, so the plugged cartridge is half in.
+   Above everything in the deck and on the move, so its mouth is in front of
+   whatever goes in or out of it. */
 .shelf-slot {
   position: absolute;
+  z-index: 999;
   top: var(--shelf-over);
   left: 24px;
   width: calc(var(--cart-w) + 16px);
@@ -691,7 +694,6 @@
 /* A cartridge on its way between the deck and the slot (course-shelf.ts). */
 .course-shelf > .shelf-flying {
   position: fixed;
-  z-index: 10;
   margin: 0 !important;
   pointer-events: none;
 }
@@ -822,14 +824,22 @@
   display: flex;
   justify-content: center;
   align-items: flex-end;
+  /* For --step, below: its width, as 100cqi. */
+  container-type: inline-size;
 }
 
 /* Each over the last, closer the more there are, but never so close that one
    shows less than a strip. `--gaps` is the count less one (course-shelf.ts). */
+/* Each one in front of the one before it, as dealt. Set as a number, from
+   course-shelf.ts, so a cartridge on the move can go between two of them. */
+.shelf-deck > * {
+  /* How far each starts from the last. */
+  --step: clamp(18px, (100cqi - var(--beside) - var(--cart-w)) / var(--gaps), 35px);
+  z-index: var(--z, auto);
+}
+
 .shelf-deck > :is(.shelf-cart, .shelf-gap, .shelf-all) + :is(.shelf-cart, .shelf-gap, .shelf-all) {
-  margin-left: calc(
-    clamp(18px, (100% - var(--beside) - var(--cart-w)) / var(--gaps), 35px) - var(--cart-w)
-  );
+  margin-left: calc(var(--step) - var(--cart-w));
 }
 
 .shelf-cart,
@@ -874,7 +884,11 @@
 
 /* The one under the mouse rises out of the deck, lit, and its neighbours step aside. */
 .shelf-deck > .shelf-cart:is(:hover, :focus-visible) {
-  z-index: 5;
+  z-index: 1000;
+  /* Only once the ones after it have stepped clear of it, so it never jumps
+     in front of one still over it. Going back, it drops behind at once,
+     while they are still clear. */
+  transition: z-index 0s 160ms;
 }
 
 .shelf-deck > .shelf-cart:is(:hover, :focus-visible) .shelf-cart-body {
@@ -884,7 +898,8 @@
 
 .shelf-deck > .shelf-cart:hover ~ :is(.shelf-cart, .shelf-gap, .shelf-all),
 .shelf-deck > .shelf-cart:focus-visible ~ :is(.shelf-cart, .shelf-gap, .shelf-all) {
-  translate: 38px 0;
+  /* Clear of the lifted one, so it is seen whole. */
+  translate: calc(var(--cart-w) - var(--step) + 4px) 0;
 }
 
 .shelf-deck > :is(.shelf-cart, .shelf-gap):has(~ .shelf-cart:hover),
