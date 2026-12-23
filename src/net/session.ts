@@ -32,7 +32,6 @@ import {
   sanitiseChat,
   sanitiseName,
   versionMismatchReason,
-  type CourseMessage,
   type CourseRef,
   type Device,
   type JsonValue,
@@ -170,6 +169,19 @@ export interface RoomCourse {
 
 function sameCourse(a: CourseRef | undefined, b: CourseRef): boolean {
   return a !== undefined && a.id === b.id && a.hash === b.hash;
+}
+
+/** A course as messages carry it: named, with its JSON if it has any. */
+function courseFields(course: RoomCourse): { course: CourseRef; courseData?: JsonValue } {
+  return {
+    course: course.ref,
+    ...(course.data === undefined ? {} : { courseData: course.data }),
+  };
+}
+
+/** The other way. The JSON is untrusted: see `resolveRoomCourse`. */
+function readCourse(course: CourseRef, data: JsonValue | undefined): RoomCourse {
+  return { ref: course, ...(data === undefined ? {} : { data }) };
 }
 
 interface PeerState {
@@ -477,7 +489,8 @@ export class Session {
       return false;
     }
     this.roomCourse = course;
-    if (this.transport.connected) this.transport.send(ALL, this.courseMessage());
+    if (this.transport.connected)
+      this.transport.send(ALL, { t: 'course', ...courseFields(course) });
     this.switchedCourse(this.self.id);
     return true;
   }
@@ -577,23 +590,8 @@ export class Session {
       hostId: this.self.id,
       players: [...this.players.values()],
       epoch: this.epoch ?? this.now(),
-      ...this.courseRef(),
+      ...(this.roomCourse ? { course: this.roomCourse.ref } : {}),
     });
-  }
-
-  private courseRef(): { course?: CourseRef } {
-    return this.roomCourse ? { course: this.roomCourse.ref } : {};
-  }
-
-  /** The room's course, with its JSON if it has any: only call with a course. */
-  private courseMessage(): CourseMessage {
-    const course = this.roomCourse;
-    if (!course) throw new Error('the room has no course to send');
-    return {
-      t: 'course',
-      course: course.ref,
-      ...(course.data === undefined ? {} : { courseData: course.data }),
-    };
   }
 
   /**
@@ -619,14 +617,8 @@ export class Session {
     if (!msg.course) return false;
     const before = this.roomCourse;
     const changed = !sameCourse(before?.ref, msg.course);
-    if (msg.t === 'welcome') {
-      this.roomCourse = {
-        ref: msg.course,
-        ...(msg.courseData === undefined ? {} : { data: msg.courseData }),
-      };
-    } else if (changed) {
-      this.roomCourse = { ref: msg.course };
-    }
+    if (msg.t === 'welcome') this.roomCourse = readCourse(msg.course, msg.courseData);
+    else if (changed) this.roomCourse = { ref: msg.course };
     return changed;
   }
 
@@ -741,7 +733,9 @@ export class Session {
     for (const id of followers) {
       if (id === msg.hostId) continue;
       // A course they may not have goes ahead of the lobby that names it.
-      if (courseChanged && this.roomCourse) this.transport.send(id, this.courseMessage());
+      if (courseChanged && this.roomCourse) {
+        this.transport.send(id, { t: 'course', ...courseFields(this.roomCourse) });
+      }
       const { hostId, players, epoch, course } = msg;
       this.transport.send(id, {
         t: 'lobby',
@@ -824,8 +818,7 @@ export class Session {
           hostId: this.self.id,
           players: [...this.players.values()],
           epoch: this.epoch ?? this.now(),
-          ...this.courseRef(),
-          ...(this.roomCourse?.data === undefined ? {} : { courseData: this.roomCourse.data }),
+          ...(this.roomCourse ? courseFields(this.roomCourse) : {}),
         });
         // After the welcome, so the newcomer knows us when it arrives.
         if (added) this.sendLastSnapshot(from);
@@ -844,10 +837,7 @@ export class Session {
         // Only our host picks the course, and only for a room we are in.
         if (!this.hasJoined || from !== this.hostId || this.isHost) return;
         if (sameCourse(this.roomCourse?.ref, msg.course)) return;
-        this.roomCourse = {
-          ref: msg.course,
-          ...(msg.courseData === undefined ? {} : { data: msg.courseData }),
-        };
+        this.roomCourse = readCourse(msg.course, msg.courseData);
         this.switchedCourse(from);
         break;
       }

@@ -42,9 +42,6 @@ function makeAssets(): GfxAssets {
   return {
     sprites,
     flags: new Uint8Array(256),
-    tiles: new Uint8Array(8 * 4),
-    mapWidth: 8,
-    mapHeight: 4,
   };
 }
 

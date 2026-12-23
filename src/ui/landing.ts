@@ -2,7 +2,8 @@ import type { OverlayCallbacks, ScreenName } from './overlay.ts';
 import type { ConnectionError } from '../net/connection.ts';
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
-import { CourseGrid, roomCount, type CourseCard } from './course-grid.ts';
+import { editorLink, roomCount, type CourseCard } from './course-card.ts';
+import { CourseGrid } from './course-grid.ts';
 import { CourseShelf } from './course-shelf.ts';
 import { button, el } from './dom.ts';
 import {
@@ -36,8 +37,6 @@ export interface Invite {
   /** The host's name, or '' if the link did not carry one. */
   from: string;
 }
-
-export type { CourseCard } from './course-grid.ts';
 
 type TitleStep = 'choose' | 'together' | 'courses';
 
@@ -76,21 +75,13 @@ export class Landing {
   private readonly choiceName = el('span', 'course-choice-name');
   private readonly choiceRooms = el('span');
   /** The course page: every course as a square of its first room, the chosen one lit. */
-  private readonly courseGrid = new CourseGrid((id) => {
-    this.shelf.select(id);
-    this.showCourse();
-    this.callbacks.onCourseChange?.(id);
-  });
+  private readonly courseGrid = new CourseGrid((id) => this.pickCourse(id));
   /**
    * The courses as cartridges across the screen's foot, on the wide landing
    * page in place of the banner. The overlay puts it in the canvas's column.
    */
   readonly shelf = new CourseShelf(
-    (id) => {
-      this.courseGrid.select(id);
-      this.showCourse();
-      this.callbacks.onCourseChange?.(id);
-    },
+    (id) => this.pickCourse(id),
     () => this.setTitleStep('courses'),
   );
 
@@ -294,15 +285,19 @@ export class Landing {
     // The squares scroll in an area of their own, so the card keeps its size
     // and the way to make a course stays put however many there are.
     const grid = this.courseGrid;
-    const make = el('a', 'course-make');
-    make.href = './editor.html';
-    // Its own tab, so the game (and any room it is in) stays open beside it.
-    make.target = '_blank';
-    make.rel = 'noopener';
+    const make = editorLink('course-make');
     // The editor both makes courses and changes them, so the strip names the place.
     make.append(blocksIcon(2), 'OPEN THE COURSE EDITOR >');
     this.titleCourses.setAttribute('aria-label', 'Choose a course');
     this.titleCourses.append(grid.tabs, grid.search, grid.scroll, make);
+  }
+
+  /** A course picked on the course page or the shelf: the other follows. */
+  private pickCourse(id: string): void {
+    this.courseGrid.select(id);
+    this.shelf.select(id);
+    this.showCourse();
+    this.callbacks.onPickCourse(id);
   }
 
   /** The chosen course, on the title step's button and lit among the course page's squares. */

@@ -6,7 +6,8 @@
  * up when clicked: SWITCH is what does it, and a stray click costs nothing.
  */
 
-import { CourseGrid, type CourseCard } from './course-grid.ts';
+import type { CourseCard } from './course-card.ts';
+import { CourseGrid } from './course-grid.ts';
 import { button, el } from './dom.ts';
 import { pixelText } from './icons.ts';
 

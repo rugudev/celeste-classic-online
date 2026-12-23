@@ -20,14 +20,7 @@ function makeAssets(): GfxAssets {
   flags[1] = 2;
   flags[2] = 4;
 
-  const mapWidth = 8;
-  const mapHeight = 4;
-  const tiles = new Uint8Array(mapWidth * mapHeight);
-  tiles[0] = 1; // (0,0)
-  tiles[1] = 2; // (1,0)
-  tiles[2] = 0; // (2,0) empty
-
-  return { sprites, flags, tiles, mapWidth, mapHeight };
+  return { sprites, flags };
 }
 
 let gfx: Gfx;
@@ -226,49 +219,44 @@ describe('spr', () => {
 });
 
 describe('map', () => {
+  // Sprite 1, sprite 2, then an empty cell.
+  const source = { tiles: Uint8Array.of(1, 2, 0), width: 3, height: 1 };
+
   it('draws tiles and skips tile 0', () => {
-    gfx.map(0, 0, 0, 0, 3, 1, 0);
+    gfx.map(source, 0, 0, 0, 0, 3, 1, 0);
     expect(at(0, 0)).toBe(5); // tile 1 at cell (0,0)
     expect(at(8, 0)).toBe(3); // tile 2 at cell (1,0)
     expect(at(16, 0)).toBe(0); // cell (2,0) is tile 0, left blank
   });
 
   it('filters by layer mask', () => {
-    gfx.map(0, 0, 0, 0, 3, 1, 2); // only sprite 1 has flag bit 2
+    gfx.map(source, 0, 0, 0, 0, 3, 1, 2); // only sprite 1 has flag bit 2
     expect(at(0, 0)).toBe(5);
     expect(at(8, 0)).toBe(0);
 
     gfx.cls(0);
-    gfx.map(0, 0, 0, 0, 3, 1, 4); // only sprite 2 has flag bit 4
+    gfx.map(source, 0, 0, 0, 0, 3, 1, 4); // only sprite 2 has flag bit 4
     expect(at(0, 0)).toBe(0);
     expect(at(8, 0)).toBe(3);
   });
 
   it('offsets by the destination position', () => {
-    gfx.map(0, 0, 16, 24, 1, 1, 0);
+    gfx.map(source, 0, 0, 16, 24, 1, 1, 0);
     expect(at(16, 24)).toBe(5);
   });
 
   it('reads out of range cells as empty', () => {
-    gfx.map(100, 100, 0, 0, 4, 4, 0);
+    gfx.map(source, 100, 100, 0, 0, 4, 4, 0);
     expect(gfx.screen.every((v) => v === 0)).toBe(true);
   });
 });
 
-describe('fget / mget / mset', () => {
+describe('fget', () => {
   it('returns the whole flags byte, or one bit', () => {
     expect(gfx.fget(1)).toBe(2);
     expect(gfx.fget(1, 1)).toBe(true);
     expect(gfx.fget(1, 2)).toBe(false);
     expect(gfx.fget(2, 2)).toBe(true);
-  });
-
-  it('reads and writes map cells, clamping out of range reads to 0', () => {
-    expect(gfx.mget(0, 0)).toBe(1);
-    expect(gfx.mget(-1, 0)).toBe(0);
-    expect(gfx.mget(999, 999)).toBe(0);
-    gfx.mset(5, 2, 42);
-    expect(gfx.mget(5, 2)).toBe(42);
   });
 });
 

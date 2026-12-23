@@ -41,15 +41,10 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { K_DASH, K_DOWN, K_JUMP, K_LEFT, K_RIGHT, K_UP } from '../src/game/constants.ts';
-import { classicGame } from '../src/game/classic-course.ts';
 import type { GameData } from '../src/game/types.ts';
-import type { World } from '../src/game/world.ts';
-import type { Player } from '../src/game/objects/player.ts';
 import {
-  BitsInput,
   ROUTES_VERSION,
   decodeRoute,
   encodeRoute,
@@ -58,12 +53,12 @@ import {
   type EncodedRoute,
   type RouteFile,
 } from '../src/ui/routes.ts';
+import { ASSETS_DIR, loadCartGame } from './cart-assets.ts';
+import { ALL_MOVES, playerKey, searchRoom } from './search.ts';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const assets = resolve(root, 'public/assets');
 /** Where the search writes, and where recordings are imported to. */
-const searchedOut = resolve(assets, 'routes-searched.json');
-const recordedOut = resolve(assets, 'routes.json');
+const searchedOut = resolve(ASSETS_DIR, 'routes-searched.json');
+const recordedOut = resolve(ASSETS_DIR, 'routes.json');
 
 /** The summit has no exit, so there is nothing to find. */
 const LAST_LEVEL = 29;
@@ -78,182 +73,22 @@ const MOVE_LENGTHS = (process.env.ROUTE_MOVES ?? '3,4,5')
   .split(',')
   .map(Number)
   .filter((n) => Number.isInteger(n) && n > 0);
-/** Most states kept per search layer, best first. */
-const LAYER_CAP = 4000;
 /** Give up on a room after this many moves. */
 const MAX_DEPTH = 160;
 
-const L = 1 << K_LEFT;
-const R = 1 << K_RIGHT;
-const U = 1 << K_UP;
-const D = 1 << K_DOWN;
-const J = 1 << K_JUMP;
-const X = 1 << K_DASH;
-
-/** Walking, jumping (held, so it presses on the first frame), and dashing. */
-const MOVES: readonly number[] = [
-  0,
-  L,
-  R,
-  J,
-  J | L,
-  J | R,
-  X | L,
-  X | R,
-  X | U,
-  X | D,
-  X | U | L,
-  X | U | R,
-  X | D | L,
-  X | D | R,
-];
-
-function loadGame(): GameData {
-  const map = JSON.parse(readFileSync(resolve(assets, 'map.json'), 'utf8')) as {
-    width: number;
-    height: number;
-    tiles: number[];
-  };
-  const flags = JSON.parse(readFileSync(resolve(assets, 'flags.json'), 'utf8')) as number[];
-  return classicGame({
-    tiles: Uint8Array.from(map.tiles),
-    flags: Uint8Array.from(flags),
-    width: map.width,
-    height: map.height,
-  });
-}
-
-/** Fields shared between copies rather than copied: read-only, or stateless. */
-const SHARED = new Set([
-  'course',
-  'flags',
-  'audio',
-  'types',
-  'input',
-  'roomTitleType',
-  'platformType',
-]);
-
-/** A deep copy that keeps classes and cycles: every object points at its world. */
-function cloneWorld(world: World): World {
-  const seen = new Map<unknown, unknown>();
-  const copy = (value: unknown): unknown => {
-    if (value === null || typeof value !== 'object') return value;
-    const known = seen.get(value);
-    if (known !== undefined) return known;
-    if (ArrayBuffer.isView(value)) return value;
-    if (Array.isArray(value)) {
-      const list: unknown[] = [];
-      seen.set(value, list);
-      for (const item of value) list.push(copy(item));
-      return list;
-    }
-    const obj = Object.create(Object.getPrototypeOf(value) as object) as Record<string, unknown>;
-    seen.set(value, obj);
-    for (const [key, field] of Object.entries(value)) {
-      obj[key] = SHARED.has(key) ? field : copy(field);
-    }
-    return obj;
-  };
-  return copy(world) as World;
-}
-
-function playerOf(world: World): Player | undefined {
-  return world.objects.find((o) => o.isPlayer) as Player | undefined;
-}
-
-/** A state in the search. Inputs are kept as a chain back to the start. */
-interface Node {
-  world: World;
-  parent: Node | null;
-  /** The buttons held for this move, and for how many frames. */
-  bits: number;
-  frames: number;
-}
-
-/** The whole input list that reaches a node. */
-function framesOf(node: Node | null): number[] {
-  const moves: Node[] = [];
-  for (let n = node; n; n = n.parent) moves.push(n);
-  const out: number[] = [];
-  for (let i = moves.length - 1; i >= 0; i--) {
-    for (let f = 0; f < moves[i].frames; f++) out.push(moves[i].bits);
-  }
-  return out;
-}
-
-/** States that differ only in ways that cannot matter count as one. */
-function stateKey(world: World, p: Player): string {
-  return [
-    Math.floor(p.x / 2),
-    Math.floor(p.y / 2),
-    Math.round(p.spd.x * 2),
-    Math.round(p.spd.y * 2),
-    p.djump,
-    p.dashTime > 0 ? 1 : 0,
-    p.grace > 0 ? 1 : 0,
-    world.hasKey ? 1 : 0,
-  ].join(',');
-}
-
 /** Searches one room with one move length. Returns per-frame buttons, or null. */
 function solve(game: GameData, level: number, moveLength: number): number[] | null {
-  const start = roomWorld(game, level);
-  const input = new BitsInput();
-  let lead = 0;
-  // Nothing can be done until the player has landed from the spawn.
-  while (!playerOf(start)) {
-    start.update(input);
-    if (++lead > 120) return null;
-  }
-
-  let layer: Node[] = [{ world: start, parent: null, bits: 0, frames: lead }];
-  const visited = new Set<string>();
-
-  for (let depth = 0; depth < MAX_DEPTH && layer.length > 0; depth++) {
-    const next: Node[] = [];
-    for (const node of layer) {
-      for (const bits of MOVES) {
-        const world = cloneWorld(node.world);
-        const step: Node = { world, parent: node, bits, frames: 0 };
-        input.bits = bits;
-        let left = false;
-        let died = false;
-        for (let f = 0; f < moveLength; f++) {
-          world.update(input);
-          step.frames++;
-          if (world.levelIndex() !== level) {
-            left = true;
-            break;
-          }
-          if (world.deaths > 0) {
-            died = true;
-            break;
-          }
-        }
-        if (left) return framesOf(step);
-        if (died) continue;
-        const p = playerOf(world);
-        if (!p) continue;
-        const key = stateKey(world, p);
-        if (visited.has(key)) continue;
-        visited.add(key);
-        next.push(step);
-      }
-    }
-    // Keep the highest when there are too many: every exit is at the top.
-    if (next.length > LAYER_CAP) {
-      next.sort((a, b) => (playerOf(a.world)?.y ?? 0) - (playerOf(b.world)?.y ?? 0));
-      next.length = LAYER_CAP;
-    }
-    layer = next;
-  }
-  return null;
+  return searchRoom(roomWorld(game, level), {
+    moves: ALL_MOVES,
+    moveLength,
+    maxDepth: MAX_DEPTH,
+    stateKey: (world, p) => `${playerKey(p)},${world.hasKey ? 1 : 0}`,
+  });
 }
 
 /** Solves some rooms; returns their routes, fastest first. */
 function solveLevels(levels: readonly number[]): Record<string, EncodedRoute[]> {
-  const game = loadGame();
+  const game = loadCartGame();
   const found: Record<string, EncodedRoute[]> = {};
   for (const level of levels) {
     const routes: { frames: number[]; exit: number }[] = [];
@@ -308,7 +143,7 @@ function writeRoutes(out: string, levels: Record<string, EncodedRoute[]>): void 
  * and kept only if it still leaves the room alive.
  */
 function importRoutes(files: readonly string[], replace: boolean): void {
-  const game = loadGame();
+  const game = loadCartGame();
   const levels: Record<string, EncodedRoute[]> = {};
   if (existsSync(recordedOut)) {
     const current = JSON.parse(readFileSync(recordedOut, 'utf8')) as RouteFile;

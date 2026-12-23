@@ -73,10 +73,6 @@ const START_STAGGER = 40;
  */
 const SPAWN_LIMIT = 120;
 
-/** Frames into a room before a still frame is worth showing, and the limit. */
-const PREROLL_MIN = 45;
-const MAX_PREROLL = 20 * TICK_HZ;
-
 /** What a fumble presses: a wrong direction, a jump or dash at the wrong time. */
 const SLIP_INPUTS: readonly number[] = [
   0,
@@ -87,6 +83,11 @@ const SLIP_INPUTS: readonly number[] = [
   (1 << K_DASH) | (1 << K_LEFT),
   (1 << K_DASH) | (1 << K_RIGHT),
 ];
+
+/** The levels below `game`'s summit that `book` has a way through, lowest first. */
+function racedLevels(book: RouteBook, game: GameData): number[] {
+  return [...book.keys()].filter((l) => l < game.course.summitLevel).sort((a, b) => a - b);
+}
 
 /** One climber: a world of their own, and where they are in the route. */
 export class Racer {
@@ -276,8 +277,6 @@ export class Attract {
   readonly player: Racer;
   readonly racers: Racer[];
   private readonly ghosts: Ghost[];
-  /** Set by `holdStill`: the race stays on one frame. */
-  private still = false;
   /** Set by `showHints`: whether the room marks what it is hiding. */
   private hints = true;
   private readonly levels: number[];
@@ -296,7 +295,7 @@ export class Attract {
   constructor(game: GameData, book: RouteBook, random: () => number = Math.random) {
     this.random = random;
     this.summit = game.course.summitLevel;
-    const raced = [...book.keys()].filter((l) => l < this.summit).sort((a, b) => a - b);
+    const raced = racedLevels(book, game);
     this.levels = raced.length > 0 ? raced : [0];
     // Done once here rather than per room entry: the trim is the same every
     // time, and checking it costs a replay.
@@ -325,7 +324,7 @@ export class Attract {
 
   /** Whether a route book has anything in it to race through, below `game`'s summit. */
   static hasRoutes(book: RouteBook, game: GameData): boolean {
-    return [...book.keys()].some((l) => l < game.course.summitLevel);
+    return racedLevels(book, game).length > 0;
   }
 
   /** The world on screen. */
@@ -334,38 +333,11 @@ export class Attract {
   }
 
   /**
-   * For players who turn the race off in the settings menu: it stops on one
-   * frame. Not
-   * its first, which is an empty room with everyone still on their way in,
-   * but a moment a little way into a room with you and others in it.
-   */
-  /**
    * Whether the race marks what a room is hiding, as the game does. Off, the
    * title screen shows the climb and nothing drawn over it.
    */
   showHints(on: boolean): void {
     this.hints = on;
-  }
-
-  holdStill(still: boolean): void {
-    if (still && !this.still) {
-      for (let i = 0; i < MAX_PREROLL && !this.picture(); i++) this.tick();
-    }
-    this.still = still;
-  }
-
-  /** Whether this frame shows a race: you, and at least two others, in play. */
-  private picture(): boolean {
-    const you = this.player.world.objects.find((o) => o.isPlayer);
-    if (this.player.frame < PREROLL_MIN || !you) return false;
-    const apart = this.racers.filter((r) => {
-      const them =
-        r.inPlay && r.level === this.player.level
-          ? r.world.objects.find((o) => o.isPlayer)
-          : undefined;
-      return them !== undefined && Math.abs(them.x - you.x) + Math.abs(them.y - you.y) >= 12;
-    });
-    return apart.length >= 2;
   }
 
   /** Everyone back to the bottom of the mountain. */
@@ -382,7 +354,6 @@ export class Attract {
 
   /** One simulation tick of the whole race. */
   tick(): void {
-    if (this.still) return;
     this.raceTicks++;
 
     if (this.player.level === this.summit) {

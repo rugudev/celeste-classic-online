@@ -7,9 +7,7 @@
  *   ... --out <file>    write the routes there instead, to check rooms in
  *                       parallel and merge the files after
  *
- * Our own code (MIT). Like tools/solve-routes.ts, it searches the real
- * simulation breadth first over short moves, so nothing about the physics is
- * modelled here. For each room before the summit it asks three things:
+ * Our own code (MIT). It searches the real simulation: see tools/search.ts. For each room before the summit it asks three things:
  *
  *   - can it be finished at all? Its route is saved.
  *   - can it be finished with clumsy, eight-frame inputs? A room that only
@@ -27,13 +25,14 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { format, resolveConfig } from 'prettier';
-import { K_DASH, K_DOWN, K_JUMP, K_LEFT, K_RIGHT, K_UP } from '../src/game/constants.ts';
 import { parseCourse } from '../src/game/course-file.ts';
 import { CART_TYPES } from '../src/game/objects/index.ts';
 import type { Player } from '../src/game/objects/player.ts';
 import type { GameData } from '../src/game/types.ts';
 import { World } from '../src/game/world.ts';
 import { BitsInput, encodeRoute, type EncodedRoute } from '../src/ui/routes.ts';
+import { loadCartMap } from './cart-assets.ts';
+import { ALL_MOVES, playerKey, searchRoom, WALK_AND_JUMP } from './search.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -45,27 +44,7 @@ export interface CourseRoutes {
   routes: Record<string, EncodedRoute>;
 }
 
-const L = 1 << K_LEFT;
-const R = 1 << K_RIGHT;
-const U = 1 << K_UP;
-const D = 1 << K_DOWN;
-const J = 1 << K_JUMP;
-const X = 1 << K_DASH;
-
-const WALK_AND_JUMP: readonly number[] = [0, L, R, J, J | L, J | R];
-const EVERYTHING: readonly number[] = [
-  ...WALK_AND_JUMP,
-  X | L,
-  X | R,
-  X | U,
-  X | D,
-  X | U | L,
-  X | U | R,
-  X | D | L,
-  X | D | R,
-];
-
-const LAYER_CAP = 4000;
+/** Give up on a room after this many moves. */
 const MAX_DEPTH = 200;
 
 /** The seed every checked room is built with, so a route replays exactly. */
@@ -73,11 +52,8 @@ export const CHECK_SEED = 0x7e5;
 
 /** A course file, played with the cart's sprite flags. */
 export function loadCourseGame(path: string): GameData {
-  const flags = JSON.parse(
-    readFileSync(resolve(root, 'public/assets/flags.json'), 'utf8'),
-  ) as number[];
   const course = parseCourse(JSON.parse(readFileSync(path, 'utf8')));
-  return { course, flags: Uint8Array.from(flags) };
+  return { course, flags: loadCartMap().flags };
 }
 
 function levelWorld(game: GameData, level: number): World {
@@ -86,66 +62,9 @@ function levelWorld(game: GameData, level: number): World {
   return world;
 }
 
-/** Fields shared between copies rather than copied: read-only, or stateless. */
-const SHARED = new Set([
-  'course',
-  'flags',
-  'audio',
-  'types',
-  'input',
-  'roomTitleType',
-  'platformType',
-]);
-
-/** A deep copy that keeps classes and cycles, as in tools/solve-routes.ts. */
-function cloneWorld(world: World): World {
-  const seen = new Map<unknown, unknown>();
-  const copy = (value: unknown): unknown => {
-    if (value === null || typeof value !== 'object') return value;
-    const known = seen.get(value);
-    if (known !== undefined) return known;
-    if (ArrayBuffer.isView(value)) return value;
-    if (Array.isArray(value)) {
-      const list: unknown[] = [];
-      seen.set(value, list);
-      for (const item of value) list.push(copy(item));
-      return list;
-    }
-    const obj = Object.create(Object.getPrototypeOf(value) as object) as Record<string, unknown>;
-    seen.set(value, obj);
-    for (const [key, field] of Object.entries(value)) {
-      obj[key] = SHARED.has(key) ? field : copy(field);
-    }
-    return obj;
-  };
-  return copy(world) as World;
-}
-
-function playerOf(world: World): Player | undefined {
-  return world.objects.find((o) => o.isPlayer) as Player | undefined;
-}
-
-interface Node {
-  world: World;
-  parent: Node | null;
-  bits: number;
-  frames: number;
-}
-
-function framesOf(node: Node): number[] {
-  const moves: Node[] = [];
-  for (let n: Node | null = node; n; n = n.parent) moves.push(n);
-  const out: number[] = [];
-  for (let i = moves.length - 1; i >= 0; i--) {
-    for (let f = 0; f < moves[i].frames; f++) out.push(moves[i].bits);
-  }
-  return out;
-}
-
 /**
- * States that differ only in ways that cannot matter count as one. Unlike
- * the mountain's search, which things in the room are gone or going is part
- * of the state: a crumbling block that has started to shake, or a balloon
+ * Unlike the mountain's search, which things in the room are gone or going is
+ * part of the state: a crumbling block that has started to shake, or a balloon
  * that has been used, is not the same room as before.
  */
 function stateKey(world: World, p: Player): string {
@@ -153,16 +72,7 @@ function stateKey(world: World, p: Player): string {
     .filter((o) => o.isHiddenFromRoom || (o as { state?: number }).state)
     .map((o) => `${o.x},${o.y},${(o as { state?: number }).state ?? ''}`)
     .join(';');
-  return [
-    Math.floor(p.x / 2),
-    Math.floor(p.y / 2),
-    Math.round(p.spd.x * 2),
-    Math.round(p.spd.y * 2),
-    p.djump,
-    p.dashTime > 0 ? 1 : 0,
-    p.grace > 0 ? 1 : 0,
-    things,
-  ].join(',');
+  return `${playerKey(p)},${things}`;
 }
 
 /** Searches one room. Returns per-frame buttons that leave it alive, or null. */
@@ -172,55 +82,7 @@ function solve(
   moves: readonly number[],
   moveLength: number,
 ): number[] | null {
-  const start = levelWorld(game, level);
-  const input = new BitsInput();
-  let lead = 0;
-  while (!playerOf(start)) {
-    start.update(input);
-    if (++lead > 120) return null;
-  }
-
-  let layer: Node[] = [{ world: start, parent: null, bits: 0, frames: lead }];
-  const visited = new Set<string>();
-  for (let depth = 0; depth < MAX_DEPTH && layer.length > 0; depth++) {
-    const next: Node[] = [];
-    for (const node of layer) {
-      for (const bits of moves) {
-        const world = cloneWorld(node.world);
-        const step: Node = { world, parent: node, bits, frames: 0 };
-        input.bits = bits;
-        let left = false;
-        let died = false;
-        for (let f = 0; f < moveLength; f++) {
-          world.update(input);
-          step.frames++;
-          if (world.levelIndex() !== level) {
-            left = true;
-            break;
-          }
-          if (world.deaths > 0) {
-            died = true;
-            break;
-          }
-        }
-        if (left) return framesOf(step);
-        if (died) continue;
-        const p = playerOf(world);
-        if (!p) continue;
-        const key = stateKey(world, p);
-        if (visited.has(key)) continue;
-        visited.add(key);
-        next.push(step);
-      }
-    }
-    // Keep the highest when there are too many: every exit is at the top.
-    if (next.length > LAYER_CAP) {
-      next.sort((a, b) => (playerOf(a.world)?.y ?? 0) - (playerOf(b.world)?.y ?? 0));
-      next.length = LAYER_CAP;
-    }
-    layer = next;
-  }
-  return null;
+  return searchRoom(levelWorld(game, level), { moves, moveLength, maxDepth: MAX_DEPTH, stateKey });
 }
 
 /** Plays a route in a fresh room: whether it leaves through the top alive. */
@@ -263,8 +125,8 @@ async function main(): Promise<void> {
   for (const level of levels) {
     if (!climb.includes(level)) throw new Error(`level ${level} is not part of the climb`);
     const started = Date.now();
-    const route = solve(game, level, EVERYTHING, 4);
-    const clumsy = solve(game, level, EVERYTHING, 8) !== null;
+    const route = solve(game, level, ALL_MOVES, 4);
+    const clumsy = solve(game, level, ALL_MOVES, 8) !== null;
     const withoutDash = solve(game, level, WALK_AND_JUMP, 3) !== null;
     const took = ((Date.now() - started) / 1000).toFixed(1);
 

@@ -802,14 +802,14 @@ export class World {
     const level = this.currentLevel;
     const { width, height } = level;
 
-    g.mapFrom(level, 0, 0, 0, 0, width, height, LAYER_BG);
+    g.map(level, 0, 0, 0, 0, width, height, LAYER_BG);
 
     for (const obj of this.objects) {
       if (obj.drawsEarly) obj.draw(g);
     }
 
     const off = this.isTitle() ? -4 : 0;
-    g.mapFrom(level, 0, 0, off, 0, width, height, LAYER_MAIN);
+    g.map(level, 0, 0, off, 0, width, height, LAYER_MAIN);
 
     // Not from the cart, which has no hints: our courses' text for the level.
     if (level.hint) drawHint(g, level.hint);
@@ -820,7 +820,7 @@ export class World {
       if (!obj.drawsEarly) obj.draw(g);
     }
 
-    g.mapFrom(level, 0, 0, 0, 0, width, height, LAYER_FG);
+    g.map(level, 0, 0, 0, 0, width, height, LAYER_FG);
 
     for (const p of this.particles) {
       g.rectfill(p.x, p.y, p.x + p.s, p.y + p.s, p.c);

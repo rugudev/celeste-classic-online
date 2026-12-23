@@ -31,14 +31,15 @@ import { World } from './game/world.ts';
 import { GHOST_COLOURS, drawGhosts, ghostTerrain } from './ghosts/render.ts';
 import { RoomConnection } from './net/connection.ts';
 import type { Device } from './net/protocol.ts';
-import type { Session } from './net/session.ts';
+import type { PeerView, Session } from './net/session.ts';
 import { makeRoomCode } from './net/transport.ts';
 import { TrysteroTransport } from './net/trystero.ts';
 import { inviteFromHash } from './ui/landing.ts';
 import { Overlay } from './ui/overlay.ts';
 import { Attract, RACER_COLOURS } from './ui/attract.ts';
 import { coursePicture } from './ui/course-picture.ts';
-import type { CourseCard } from './ui/course-grid.ts';
+import { downloadJson } from './ui/dom.ts';
+import type { CourseCard } from './ui/course-card.ts';
 import { CourseSheet } from './ui/course-sheet.ts';
 import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
 import { finishingRoutes, loadRoutes, preferRoutes } from './ui/routes.ts';
@@ -77,6 +78,11 @@ function attractClimbers(attract: Attract): PeerClimber[] {
     // far worse than showing where they are about to land.
     level: racer.level,
   }));
+}
+
+/** Whether we host the room these players are in. */
+function isHosting(players: readonly PeerView[]): boolean {
+  return players.some((p) => p.isSelf && p.isHost);
 }
 
 function requireEl<T extends Element>(selector: string): T {
@@ -180,9 +186,9 @@ async function boot(): Promise<void> {
   /**
    * The race that plays itself behind the title screens, on the course
    * picked: on its recorded routes, or with only you in its first room if
-   * it came without any.
+   * it came without any. It shares the room-hint preference with live play.
    */
-  let attract = new Attract(playing.game, playing.routes);
+  let attract = titleRace();
 
   /**
    * Development only: `?record=21` plays rooms to record routes for the
@@ -192,8 +198,6 @@ async function boot(): Promise<void> {
     ? parseLevelList(new URLSearchParams(location.search).get('record') ?? '')
     : [];
   let recorder = recordList.length > 0 ? new RouteRecorder(classic, recordList) : null;
-  // The title race shares the room-hint preference with live play.
-  attract.showHints(settings.roomHints);
   let session: Session | null = null;
   /** What to tell the room we're playing on, for the device icon in the roster. */
   function deviceNow(): Device {
@@ -211,6 +215,19 @@ async function boot(): Promise<void> {
     overlay.side.setBestAltitude(level, playing.game.course.summitLevel);
   }
 
+  function titleRace(): Attract {
+    const race = new Attract(playing.game, playing.routes);
+    race.showHints(settings.roomHints);
+    return race;
+  }
+
+  /** Makes `entry` the course on screen, with your best on it. */
+  function setPlaying(entry: CourseEntry): void {
+    playing = entry;
+    bestEverLevel = loadBestLevel(entry.game.course);
+    showBestAltitude(bestEverLevel);
+  }
+
   function tearDownSession(): void {
     connection?.close();
     connection = null;
@@ -223,11 +240,7 @@ async function boot(): Promise<void> {
   }
 
   function beginClimb(entry: CourseEntry): void {
-    if (entry !== playing) {
-      playing = entry;
-      bestEverLevel = loadBestLevel(entry.game.course);
-      showBestAltitude(bestEverLevel);
-    }
+    if (entry !== playing) setPlaying(entry);
     world = makeWorld(entry.game, audio);
     world.beginGame();
     tickCount = 0;
@@ -278,21 +291,22 @@ async function boot(): Promise<void> {
   function chooseCourse(id: string): void {
     settings.course = id;
     saveSettings(settings);
-    playing = selectedCourse();
-    bestEverLevel = loadBestLevel(playing.game.course);
-    showBestAltitude(bestEverLevel);
-    attract = new Attract(playing.game, playing.routes);
-    attract.showHints(settings.roomHints);
+    setPlaying(selectedCourse());
+    attract = titleRace();
   }
 
   function startSolo(): void {
     tearDownSession();
     updateUrlHash(null);
 
+    overlay.show('solo');
+    beginSoloRun();
+  }
+
+  /** A climb of the course picked, timed as a run. */
+  function beginSoloRun(): void {
     beginClimb(selectedCourse());
     soloRun = new SoloRun(playing.game.course);
-
-    overlay.show('solo');
     overlay.side.setSoloCourse(playing.game.course.title);
   }
 
@@ -302,9 +316,7 @@ async function boot(): Promise<void> {
     chooseCourse(id);
     // The title card shows the course picked here too.
     overlay.cards.setCourses(courseCards, id);
-    beginClimb(selectedCourse());
-    soloRun = new SoloRun(playing.game.course);
-    overlay.side.setSoloCourse(playing.game.course.title);
+    beginSoloRun();
   }
 
   function enterRoom(code: string, rawName: string, isHost: boolean): void {
@@ -374,7 +386,7 @@ async function boot(): Promise<void> {
       roster: (players) => {
         overlay.side.setRoster(players);
         // Hosting can pass to someone else while the sheet is open.
-        if (!players.some((p) => p.isSelf && p.isHost)) closeCourseSheet();
+        if (!isHosting(players)) closeCourseSheet();
       },
       chat: (event) => overlay.side.chat.addChat(event),
     });
@@ -411,7 +423,7 @@ async function boot(): Promise<void> {
     resetControls();
   }
 
-  const settingsPreviews = new SettingsPreviewBank(assets);
+  const settingsPreviews = new SettingsPreviewBank(assets, classic);
 
   const overlay = new Overlay(
     stage,
@@ -421,8 +433,8 @@ async function boot(): Promise<void> {
     hud,
     {
       onSolo: () => startSolo(),
-      onChangeCourse: () => openCourseSheet(),
-      onCourseChange: (id) => chooseCourse(id),
+      onSwitchCourse: () => openCourseSheet(),
+      onPickCourse: (id) => chooseCourse(id),
       onHost: (name) => {
         // Reuse the last room: a host who reloads would otherwise come back
         // under a new code, silently killing every link they had already sent.
@@ -485,7 +497,7 @@ async function boot(): Promise<void> {
     title: entry.game.course.title,
     rooms: entry.game.course.summitLevel + 1,
     raced: Attract.hasRoutes(entry.routes, entry.game),
-    mine: made.includes(entry),
+    mine: !entry.shared,
     picture: coursePicture(entry.game, assets.sprites),
   }));
   overlay.cards.setCourses(courseCards, selectedCourse().game.course.id);
@@ -505,7 +517,7 @@ async function boot(): Promise<void> {
 
   function openCourseSheet(): void {
     const solo = overlay.current === 'solo' && !session;
-    const hosting = !!session?.roster().some((p) => p.isSelf && p.isHost);
+    const hosting = !!session && isHosting(session.roster());
     if (!solo && !hosting) return;
     menu.close();
     resetControls();
@@ -530,12 +542,7 @@ async function boot(): Promise<void> {
     if (!done) return;
     recorder = null;
     if (done.recorded === 0) return;
-    const blob = new Blob([`${JSON.stringify(done.toFile())}\n`], { type: 'application/json' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = 'routes-recorded.json';
-    link.click();
-    URL.revokeObjectURL(link.href);
+    downloadJson(`${JSON.stringify(done.toFile())}\n`, 'routes-recorded.json');
   }
 
   function recordingNotice(event: string): void {
@@ -715,7 +722,7 @@ async function boot(): Promise<void> {
 
       if (!overlay.inGame) attract.draw(gfx);
       else {
-        const ghosts = overlay.inGame && session && settings.showGhosts ? session : null;
+        const ghosts = session && settings.showGhosts ? session : null;
         // Under your own character: you are the one being played.
         world.draw(gfx, (g) => {
           if (!ghosts) return;

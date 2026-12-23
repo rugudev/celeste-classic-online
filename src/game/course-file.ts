@@ -33,8 +33,10 @@ const HINT_LINE_HEIGHT = 8;
 /** PICO-8 has 64 music patterns; -1 stops the music. */
 const MUSIC_RANGE = [-1, 63] as const;
 
-/** A course id: lowercase letters, digits and dashes, as used in file names. */
-const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
+/** Whether `id` can name a course: lowercase letters, digits and dashes, as used in file names. */
+export function isCourseId(id: unknown): id is string {
+  return typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(id);
+}
 
 export interface LevelJson {
   width: number;
@@ -61,10 +63,17 @@ export class CourseError extends Error {
   override readonly name = 'CourseError';
 }
 
-function hexTiles(tiles: Uint8Array): string {
+/** Tiles as text: two hex digits each. */
+export function tilesToHex(tiles: Uint8Array): string {
   let out = '';
   for (const t of tiles) out += t.toString(16).padStart(2, '0');
   return out;
+}
+
+/** The other way: `count` tiles, or null if `hex` is not that many. */
+export function hexToTiles(hex: unknown, count: number): Uint8Array | null {
+  if (typeof hex !== 'string' || hex.length !== count * 2 || !/^[0-9a-f]*$/i.test(hex)) return null;
+  return Uint8Array.from({ length: count }, (_, i) => parseInt(hex.slice(i * 2, i * 2 + 2), 16));
 }
 
 /** A course as JSON, in a fixed key order so that equal courses serialise equally. */
@@ -76,7 +85,7 @@ export function serializeCourse(course: Course): CourseJson {
     levels: course.levels.map((level) => ({
       width: level.width,
       height: level.height,
-      tiles: hexTiles(level.tiles),
+      tiles: tilesToHex(level.tiles),
       ...(level.title === undefined ? {} : { title: level.title }),
       ...(level.music === undefined ? {} : { music: level.music }),
       ...(level.props === undefined
@@ -137,11 +146,8 @@ function cleanText(v: unknown, max: number, what: string): string {
 }
 
 function parseTiles(v: unknown, width: number, height: number, what: string): Uint8Array {
-  if (typeof v !== 'string' || v.length !== width * height * 2 || !/^[0-9a-f]*$/i.test(v)) {
-    throw new CourseError(`${what} should be ${width * height} tiles as hex`);
-  }
-  const tiles = new Uint8Array(width * height);
-  for (let i = 0; i < tiles.length; i++) tiles[i] = parseInt(v.slice(i * 2, i * 2 + 2), 16);
+  const tiles = hexToTiles(v, width * height);
+  if (!tiles) throw new CourseError(`${what} should be ${width * height} tiles as hex`);
   return tiles;
 }
 
@@ -207,7 +213,7 @@ export function parseCourse(json: unknown): Course {
         : 'this is not a course file the game can read',
     );
   }
-  if (typeof json.id !== 'string' || !ID_PATTERN.test(json.id)) {
+  if (!isCourseId(json.id)) {
     throw new CourseError('the course id should be lowercase letters, digits and dashes');
   }
   const title = cleanText(json.title, MAX_COURSE_TITLE, 'the course title');

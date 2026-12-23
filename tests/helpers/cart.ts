@@ -1,34 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { classicGame } from '../../src/game/classic-course.ts';
-import type { GameData, MapData } from '../../src/game/types.ts';
+import type { GameData } from '../../src/game/types.ts';
 import type { World } from '../../src/game/world.ts';
-import { parseRoutes, preferRoutes, type RouteBook } from '../../src/ui/routes.ts';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-
-/** The real extracted cart map, for tests that need the actual rooms. */
-export function loadCartMap(): MapData {
-  const assets = resolve(root, 'public/assets');
-  const map = JSON.parse(readFileSync(resolve(assets, 'map.json'), 'utf8')) as {
-    width: number;
-    height: number;
-    tiles: number[];
-  };
-  const flags = JSON.parse(readFileSync(resolve(assets, 'flags.json'), 'utf8')) as number[];
-  return {
-    tiles: Uint8Array.from(map.tiles),
-    flags: Uint8Array.from(flags),
-    width: map.width,
-    height: map.height,
-  };
-}
-
-/** The real cart's rooms as the classic course, for tests that play them. */
-export function loadCartGame(): GameData {
-  return classicGame(loadCartMap());
-}
+export {
+  loadCartGame,
+  loadCartMap,
+  loadRaceRoutes,
+  loadRouteFile,
+} from '../../tools/cart-assets.ts';
 
 /** A tile that is solid in the real cart, reused for synthetic rooms. */
 export const SOLID_TILE = 32;
@@ -111,14 +90,4 @@ export function digest(w: World): string {
   for (const p of w.deadParticles) parts.push(`dead ${n(p.x)} ${n(p.y)} ${p.t}`);
 
   return parts.join('|');
-}
-
-/** One of the shipped route files, parsed. */
-export function loadRouteFile(name: 'routes.json' | 'routes-searched.json'): RouteBook {
-  return parseRoutes(JSON.parse(readFileSync(resolve(root, 'public/assets', name), 'utf8')));
-}
-
-/** The routes the title screen's race runs on: recordings first, then the search's. */
-export function loadRaceRoutes(): RouteBook {
-  return preferRoutes(loadRouteFile('routes.json'), loadRouteFile('routes-searched.json'));
 }

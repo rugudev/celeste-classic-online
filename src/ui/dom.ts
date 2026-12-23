@@ -22,6 +22,15 @@ export function button(
   return node;
 }
 
+/** Hands the person `text` as a JSON file in their downloads. */
+export function downloadJson(text: string, name: string): void {
+  const link = el('a');
+  link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
 /** Pointer clicks release gameplay keys. Keyboard activation keeps focus. */
 export function releaseOnClick(...buttons: HTMLButtonElement[]): void {
   for (const button of buttons)

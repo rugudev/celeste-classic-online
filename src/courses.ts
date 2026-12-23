@@ -78,9 +78,7 @@ export function courseEntry(
  */
 export function courseEntryFromJson(json: unknown, flags: Uint8Array, shared = true): CourseEntry {
   const course = parseCourse(json);
-  const raw =
-    typeof json === 'object' && json !== null ? (json as { routes?: unknown }).routes : undefined;
-  const routes = finishingRoutes({ course, flags }, parseCourseRoutes(raw, course.levels.length));
+  const routes = finishingRoutes({ course, flags }, parseCourseRoutes(json, course.levels.length));
   return courseEntry(course, flags, shared, routes);
 }
 

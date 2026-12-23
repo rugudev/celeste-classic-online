@@ -19,24 +19,16 @@ import { World } from '../game/world.ts';
 /** Bump when the file format or `roomWorld` changes: old routes go stale. */
 export const ROUTES_VERSION = 1;
 
-/** The level whose big chest holds the orb that gives a second dash. */
-export const ORB_LEVEL = 21;
-
 /** The seed every replayed room is built with. */
 export const ROOM_SEED = 0x51de;
-
-/** How many dashes a run has by the time it reaches a level. */
-export function maxDjumpFor(level: number): number {
-  return level > ORB_LEVEL ? 2 : 1;
-}
 
 /** Where each course's orb is, found once: the first level with a big chest, or -1. */
 const orbLevels = new WeakMap<Course, number>();
 
 /**
  * How many dashes a climb of `course` has on reaching `level`: two once it
- * is past the room whose big chest holds the orb. For the cart this is
- * `maxDjumpFor`; other courses can put their chest anywhere, or have none.
+ * is past the room whose big chest holds the orb (level 21 in the cart).
+ * Other courses can put their chest anywhere, or have none.
  */
 export function startingDjump(course: Course, level: number): number {
   let orb = orbLevels.get(course);
@@ -120,21 +112,30 @@ export function parseEncodedRoute(value: unknown): EncodedRoute | null {
   return runs;
 }
 
+/** One room's stored routes, as many as a file may carry. Drops what it cannot read. */
+export function parseRouteList(value: unknown): EncodedRoute[] {
+  if (!Array.isArray(value)) return [];
+  return (value as unknown[])
+    .slice(0, MAX_ROUTES_PER_ROOM)
+    .map(parseEncodedRoute)
+    .filter((r): r is EncodedRoute => r !== null);
+}
+
 /**
- * A course file's `routes`: level (as a string) to a few routes through it.
- * Lenient, as routes are optional: anything unreadable is dropped, not an error.
+ * The `routes` of a course file: level (as a string) to a few routes through
+ * it. Lenient, as routes are optional: anything unreadable is dropped, not an
+ * error. `levels` is how many the course has.
  */
-export function parseCourseRoutes(value: unknown, levels: number): Map<number, EncodedRoute[]> {
+export function parseCourseRoutes(file: unknown, levels: number): Map<number, EncodedRoute[]> {
   const out = new Map<number, EncodedRoute[]>();
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return out;
-  for (const [key, list] of Object.entries(value)) {
+  if (typeof file !== 'object' || file === null) return out;
+  const { routes } = file as { routes?: unknown };
+  if (typeof routes !== 'object' || routes === null || Array.isArray(routes)) return out;
+  for (const [key, value] of Object.entries(routes)) {
     const level = Number(key);
-    if (!/^\d+$/.test(key) || level >= levels || !Array.isArray(list)) continue;
-    const routes = (list as unknown[])
-      .slice(0, MAX_ROUTES_PER_ROOM)
-      .map(parseEncodedRoute)
-      .filter((r): r is EncodedRoute => r !== null);
-    if (routes.length > 0) out.set(level, routes);
+    if (!/^\d+$/.test(key) || level >= levels) continue;
+    const list = parseRouteList(value);
+    if (list.length > 0) out.set(level, list);
   }
   return out;
 }

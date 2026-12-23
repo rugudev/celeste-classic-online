@@ -5,11 +5,19 @@
  * either side, and the courses before and after it stacked beyond them, each
  * behind the one nearer it and leaning out, loose; each step slides the row
  * one place. Built-in courses wear a printed sticker, your own a label taped
- * on, the tape saying YOURS. Only the few in view are in the page. Tags hanging from the edge's right end
- * filter what the row goes through. Our own code (MIT).
+ * on, the tape saying YOURS. Only the few in view are in the page. Tags hanging
+ * from the edge's left end filter what the row goes through. Our own code (MIT).
  */
 
-import { roomCount, type CourseCard } from './course-grid.ts';
+import {
+  courseFilters,
+  courseFrame,
+  describeCourse,
+  editorLink,
+  inFilter,
+  type CourseCard,
+  type CourseFilter,
+} from './course-card.ts';
 import { button, el } from './dom.ts';
 import { blocksIcon, flagIcon } from './icons.ts';
 
@@ -41,12 +49,10 @@ function tiltOf(id: string): number {
   return [-2, -1, 1, 2][Math.abs(hash) % 4] ?? 0;
 }
 
-type ShelfTag = 'all' | 'builtin' | 'mine';
-const TAGS: readonly [ShelfTag, string][] = [
-  ['all', 'ALL'],
-  ['builtin', 'BUILT-IN'],
-  ['mine', 'YOURS'],
-];
+/** Which way along the row a key goes: -1, 1, or 0 for neither. */
+function arrowStep(e: KeyboardEvent): number {
+  return e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+}
 
 export class CourseShelf {
   readonly root = el('div', 'course-shelf');
@@ -65,12 +71,12 @@ export class CourseShelf {
   private readonly tags = el('div', 'shelf-tags');
   private readonly all = button('shelf-all', undefined, () => this.onBrowse());
   /** The way to the course editor: a sign on two ropes from the edge's right end. */
-  private readonly maker = el('a', 'shelf-maker');
+  private readonly maker = editorLink('shelf-maker');
   /** The cartridges made so far, made as they come into view. */
   private readonly carts = new Map<string, HTMLButtonElement>();
   private courses: readonly CourseCard[] = [];
   private chosen = '';
-  private tag: ShelfTag = 'all';
+  private tag: CourseFilter = 'all';
 
   /**
    * `onPick` is called when the player chooses another course; `onBrowse`
@@ -90,15 +96,11 @@ export class CourseShelf {
     this.all.firstElementChild?.append(blocksIcon(2));
     this.all.title = 'Every course, and the course editor';
     this.root.addEventListener('keydown', (e) => {
-      const by = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+      const by = arrowStep(e);
       if (by === 0) return;
       e.preventDefault();
       this.step(by);
     });
-    this.maker.href = './editor.html';
-    // Its own tab, so the game (and any room it is in) stays open beside it.
-    this.maker.target = '_blank';
-    this.maker.rel = 'noopener';
     this.maker.title = 'Make or change a course, in a new tab';
     const board = el('span', 'shelf-maker-board');
     board.append(blocksIcon(2), el('span', 'shelf-maker-text', 'COURSE EDITOR'));
@@ -126,7 +128,7 @@ export class CourseShelf {
     const course = this.courses.find((c) => c.id === id);
     if (!course || id === this.chosen) return;
     this.chosen = id;
-    if (!this.shown(course)) this.tag = 'all';
+    if (!inFilter(course, this.tag)) this.tag = 'all';
     this.place(true);
   }
 
@@ -142,7 +144,7 @@ export class CourseShelf {
    * took the key. Not those pressed in the shelf, which it has already had.
    */
   arrowKey(e: KeyboardEvent): boolean {
-    const by = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+    const by = arrowStep(e);
     if (by === 0 || !this.root.checkVisibility()) return false;
     if (e.target instanceof Node && this.root.contains(e.target)) return false;
     e.preventDefault();
@@ -158,7 +160,7 @@ export class CourseShelf {
     if (to) this.pick(to.id);
   }
 
-  private show(tag: ShelfTag): void {
+  private show(tag: CourseFilter): void {
     if (tag === this.tag) return;
     this.tag = tag;
     const list = this.list();
@@ -168,12 +170,8 @@ export class CourseShelf {
     else this.place(true);
   }
 
-  private shown(course: CourseCard): boolean {
-    return this.tag === 'all' || course.mine === (this.tag === 'mine');
-  }
-
   private list(): CourseCard[] {
-    return this.courses.filter((c) => this.shown(c));
+    return this.courses.filter((c) => inFilter(c, this.tag));
   }
 
   private cartFor(course: CourseCard): HTMLButtonElement {
@@ -190,21 +188,9 @@ export class CourseShelf {
     // The button stays put and the cartridge drawn in it lifts, so the mouse
     // keeps its hold.
     const cart = button('shelf-cart', undefined, () => this.pick(course.id));
-    cart.dataset.id = course.id;
-    const rooms = roomCount(course.rooms);
-    cart.title = `${course.title} · ${rooms}`;
-    cart.setAttribute(
-      'aria-label',
-      `${course.title}, ${rooms}${course.raced ? ', race recorded' : ''}`,
-    );
+    describeCourse(cart, course);
     const body = el('span', 'shelf-cart-body');
-    const picture = el('span', 'shelf-cart-pic');
-    if (course.picture) {
-      const art = el('img', 'shelf-cart-art');
-      art.src = course.picture;
-      art.alt = '';
-      picture.append(art);
-    }
+    const picture = courseFrame(course, 'shelf-cart-pic', 'shelf-cart-art');
     const size = el('span', 'shelf-cart-rooms');
     size.append(flagIcon(1), String(course.rooms));
     picture.append(size);
@@ -255,32 +241,29 @@ export class CourseShelf {
     name.style.setProperty('--turn-time', `${(turn / 24 / (1 - NAME_REST)).toFixed(1)}s`);
   }
 
-  /** The tags with their counts; YOURS is greyed out until you have made a course. */
-  private fillTags(): HTMLButtonElement[] {
-    const mine = this.courses.filter((c) => c.mine).length;
-    const counts: Record<ShelfTag, number> = {
-      all: this.courses.length,
-      builtin: this.courses.length - mine,
-      mine,
-    };
-    const tags = TAGS.map(([tag, label]) => {
-      const b = button('shelf-tag', undefined, () => this.show(tag));
-      b.setAttribute('aria-pressed', String(tag === this.tag));
-      if (tag === 'mine' && mine === 0) {
+  /**
+   * The tags with their counts; YOURS is greyed out until you have made a
+   * course. Returns how much of the edge they take.
+   */
+  private fillTags(): number {
+    const tags = courseFilters(this.courses).map(({ filter, label, count }) => {
+      const b = button('shelf-tag', undefined, () => this.show(filter));
+      b.setAttribute('aria-pressed', String(filter === this.tag));
+      if (filter === 'mine' && count === 0) {
         b.disabled = true;
         b.title = 'No courses of your own yet: make one in the course editor';
       }
-      b.append(label, el('span', 'shelf-tag-count', String(counts[tag])));
+      b.append(label, el('span', 'shelf-tag-count', String(count)));
       return b;
     });
+    const last = tags[2];
+    last.classList.add('shelf-tag-low');
     this.tags.replaceChildren(...tags);
     // The last hangs below the others, its string coming down between the first two.
-    const [first, , last] = tags;
-    if (first && last) {
-      last.classList.add('shelf-tag-low');
-      last.style.left = `${first.offsetWidth + TAG_GAP / 2}px`;
-    }
-    return tags;
+    const [first, second, low] = tags.map((t) => t.offsetWidth);
+    const between = first + TAG_GAP / 2;
+    last.style.left = `${between}px`;
+    return Math.max(first + TAG_GAP + second, between + low / 2);
   }
 
   /**
@@ -291,7 +274,7 @@ export class CourseShelf {
    * behind or in front of one it was not already behind or in front of.
    */
   private place(animate: boolean): void {
-    const tags = this.fillTags();
+    const tagsWide = this.fillTags();
     const list = this.list();
     const at = list.findIndex((c) => c.id === this.chosen);
     const browse = this.courses.length >= BROWSE_FROM;
@@ -303,12 +286,7 @@ export class CourseShelf {
     const width = this.root.clientWidth;
     const mid = Math.round(width / 2);
     const near = CART_W + STEP_W + 2 * SPACE;
-    const [first, second, last] = tags.map((t) => t.offsetWidth);
-    const tagsWide = Math.max(
-      (first ?? 0) + TAG_GAP + (second ?? 0),
-      (first ?? 0) + TAG_GAP / 2 + (last ?? 0) / 2,
-    );
-    const leftEnd = 2 * SPACE + (tags.length > 0 ? tagsWide + 2 * SPACE : 0);
+    const leftEnd = 4 * SPACE + tagsWide;
     this.all.style.setProperty('--past-maker', `${3 * SPACE + this.maker.offsetWidth}px`);
     const rightEnd = width - 4 * SPACE - this.maker.offsetWidth - (browse ? CART_W + 2 * SPACE : 0);
     /** How far the row reaches from the middle with `beside` either side, packed tight. */
@@ -320,17 +298,16 @@ export class CourseShelf {
     // The stacks loosen into what is left of the room each side.
     const peekIn = (room: number): number =>
       beside > 1 ? Math.min(PEEK, (room - near - CART_W / 2) / (beside - 1)) : PEEK;
-    const before = { beside, peek: peekIn(mid - leftEnd) };
-    const after = { beside, peek: peekIn(rightEnd - mid) };
+    const peekBefore = peekIn(mid - leftEnd);
+    const peekAfter = peekIn(rightEnd - mid);
     const xAt = (d: number): number => {
       if (d === 0) return mid;
-      const { peek } = d < 0 ? before : after;
-      return mid + Math.sign(d) * (near + (Math.abs(d) - 1) * peek);
+      return mid + Math.sign(d) * (near + (Math.abs(d) - 1) * (d < 0 ? peekBefore : peekAfter));
     };
 
     const wanted = new Map<HTMLButtonElement, number>();
     if (at >= 0) {
-      for (let d = -before.beside - 1; d <= after.beside + 1; d++) {
+      for (let d = -beside - 1; d <= beside + 1; d++) {
         const course = list[at + d];
         if (course) wanted.set(this.cartFor(course), d);
       }
@@ -347,10 +324,9 @@ export class CourseShelf {
     const still = motion ? [...wanted.keys()].filter((c) => !c.isConnected) : [...wanted.keys()];
     for (const cart of still) cart.classList.add('shelf-still');
     for (const [cart, d] of wanted) {
-      const far = d < -before.beside || d > after.beside;
       cart.style.setProperty('--x', `${xAt(d)}px`);
       cart.style.setProperty('--z', String(MOST_BESIDE + 2 - Math.abs(d)));
-      cart.classList.toggle('shelf-far', far);
+      cart.classList.toggle('shelf-far', Math.abs(d) > beside);
       // Dimmer the further off, and leaning away from the chosen one.
       cart.style.setProperty('--dim', String(d === 0 ? 1 : 0.8 - 0.1 * (Math.abs(d) - 1)));
       cart.style.setProperty('--lean', String(Math.sign(d)));

@@ -33,11 +33,11 @@ import type { GameObject } from '../src/game/object.ts';
 import { classicGame } from '../src/game/classic-course.ts';
 import type { GameData } from '../src/game/types.ts';
 import { Attract, type Racer } from '../src/ui/attract.ts';
-import { parseRoutes, preferRoutes, type RouteBook } from '../src/ui/routes.ts';
+import { preferRoutes, type RouteBook } from '../src/ui/routes.ts';
+import { ASSETS_DIR, loadCartMap, loadRaceRoutes, loadRouteFile } from './cart-assets.ts';
 import { encodeGif, scalePixels, type GifColour, type GifFrame } from './gif.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const assets = resolve(root, 'public/assets');
 
 /** Whole pixels per game pixel in the GIFs. */
 const SCALE = 3;
@@ -81,35 +81,19 @@ function parseArgs(argv: readonly string[]): Options {
 }
 
 async function loadAssets(): Promise<{ gfxAssets: GfxAssets; game: GameData }> {
-  const sheet = readFileSync(resolve(assets, 'sprites.png'));
-  const mapJson = JSON.parse(readFileSync(resolve(assets, 'map.json'), 'utf8')) as {
-    width: number;
-    height: number;
-    tiles: number[];
-  };
-  const flags = Uint8Array.from(
-    JSON.parse(readFileSync(resolve(assets, 'flags.json'), 'utf8')) as number[],
-  );
-  const tiles = Uint8Array.from(mapJson.tiles);
+  const map = loadCartMap();
+  const sheet = readFileSync(resolve(ASSETS_DIR, 'sprites.png'));
   return {
-    gfxAssets: {
-      sprites: await decodeSpriteSheet(new Uint8Array(sheet)),
-      flags,
-      tiles,
-      mapWidth: mapJson.width,
-      mapHeight: mapJson.height,
-    },
-    game: classicGame({ tiles, flags, width: mapJson.width, height: mapJson.height }),
+    gfxAssets: { sprites: await decodeSpriteSheet(new Uint8Array(sheet)), flags: map.flags },
+    game: classicGame(map),
   };
 }
 
+/** Exactly what main.ts builds for the default race and for `?race=searched`. */
 function loadBook(which: Options['book']): RouteBook {
-  const read = (name: string): RouteBook =>
-    parseRoutes(JSON.parse(readFileSync(resolve(assets, name), 'utf8')));
-  const recorded = read('routes.json');
-  const searched = read('routes-searched.json');
-  // Exactly what main.ts builds for the default race and for `?race=searched`.
-  return which === 'searched' ? preferRoutes(searched, recorded) : preferRoutes(recorded, searched);
+  return which === 'searched'
+    ? preferRoutes(loadRouteFile('routes-searched.json'), loadRouteFile('routes.json'))
+    : loadRaceRoutes();
 }
 
 /** Deterministic, so a seed replays a race exactly. */

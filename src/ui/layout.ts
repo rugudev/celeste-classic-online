@@ -17,9 +17,53 @@ const MOUNTAIN_MIN_RESERVE = 136;
 const GAME_CHROME_H = 56;
 /**
  * How far up the wide title screen the course shelf (course-shelf.ts) lies
- * over it: the scanlines stop there. Matches `--shelf-over` in landing.css.
+ * over it: the scanlines stop there. Matches `--shelf-over` in course-shelf.css.
  */
 const SHELF_OVER = 104;
+
+/** Sets a CSS property in whole pixels, touching the page only when it changes. */
+function pixelProperty(node: HTMLElement, name: string): (px: number) => void {
+  let last: number | null = null;
+  return (px) => {
+    const value = Math.round(px);
+    if (value === last) return;
+    last = value;
+    node.style.setProperty(name, `${value}px`);
+  };
+}
+
+/**
+ * A decoration laid over or behind the screen, hidden until it is placed.
+ * Returns what places it, or hides it for null, touching the page only when it
+ * moves. `style` is anything else that follows from its width.
+ */
+function screenLayer(
+  stage: HTMLElement,
+  className: string,
+  style?: (width: number) => Partial<CSSStyleDeclaration>,
+): (at: Box | null) => void {
+  const node = document.createElement('div');
+  node.className = `${className} hidden`;
+  node.setAttribute('aria-hidden', 'true');
+  stage.append(node);
+  let last = '';
+  return (at) => {
+    const edges = at ? [at.left, at.top, at.width, at.height].map(Math.round) : [];
+    const key = edges.join(',');
+    if (key === last) return;
+    last = key;
+    node.classList.toggle('hidden', !at);
+    if (!at) return;
+    const [left, top, width, height] = edges;
+    Object.assign(node.style, {
+      left: `${left}px`,
+      top: `${top}px`,
+      width: `${width}px`,
+      height: `${height}px`,
+      ...style?.(width),
+    });
+  };
+}
 
 export function createLayout(
   stage: HTMLElement,
@@ -38,12 +82,9 @@ export function createLayout(
   // canvas yields an integer scale step if it would otherwise crowd its
   // companion card or the mountain beside it.
   let wide = false;
-  /** Last published `--content-left`, so the topbar is only restyled on change. */
-  let contentLeft = -1;
-  /** Last published `--slot-right`, for the same reason. */
-  let slotRight = -1;
-  /** Last published `--screen-top`, for the same reason. */
-  let screenTop = -1;
+  const setContentLeft = pixelProperty(topbar, '--content-left');
+  const setSlotRight = pixelProperty(stage, '--slot-right');
+  const setScreenTop = pixelProperty(stage, '--screen-top');
   const { ctx, resize } = createDisplay(canvas, stage, () => {
     if (!wide) return null;
     // One rule for both wide screens, and the console's column always counted,
@@ -59,17 +100,12 @@ export function createLayout(
    * Faint scanlines over the screen while the title race plays: with the
    * PREVIEW badge, it reads as a tape being played back. Never over a climb.
    */
-  const scanlines = document.createElement('div');
-  scanlines.className = 'screen-scanlines hidden';
-  scanlines.setAttribute('aria-hidden', 'true');
-  stage.append(scanlines);
-  let scanKey = '';
+  const placeScanlines = screenLayer(stage, 'screen-scanlines', (width) => ({
+    // One dark line per row of the screen's pixels, so they sit on its grid.
+    backgroundSize: `100% ${width / SCREEN_W}px`,
+  }));
   /** Behind the wide landing page's screen: its rim, the rim's shadow and its light (layout.css). */
-  const glow = document.createElement('div');
-  glow.className = 'screen-glow hidden';
-  glow.setAttribute('aria-hidden', 'true');
-  stage.append(glow);
-  let glowKey = '';
+  const placeGlow = screenLayer(stage, 'screen-glow');
   const heightBar = new HeightBar(stage, gameArea, topbar, sprites);
   /**
    * Keeps landing and gameplay layouts in step with the window and screen:
@@ -109,20 +145,12 @@ export function createLayout(
     // written as a rule, because most of those are centred and their edge
     // depends on the race's width and the console's presence.
     const lead = overlay.cards.card ?? overlay.consoleBox;
-    const leadLeft = Math.round(
-      lead ? lead.getBoundingClientRect().left : screenBox.left + origin.left,
-    );
-    if (leadLeft !== contentLeft) {
-      contentLeft = leadLeft;
-      topbar.style.setProperty('--content-left', `${leadLeft}px`);
-    }
+    setContentLeft(lead ? lead.getBoundingClientRect().left : screenBox.left + origin.left);
 
-    if (wide) stage.style.setProperty('--game-size', canvas.style.width);
-    // Where the screen's top is in the stage: the landing card lines up with it (landing.css).
-    const top = Math.round(screenBox.top);
-    if (wide && top !== screenTop) {
-      screenTop = top;
-      stage.style.setProperty('--screen-top', `${top}px`);
+    if (wide) {
+      stage.style.setProperty('--game-size', canvas.style.width);
+      // Where the screen's top is in the stage: the landing card lines up with it (landing.css).
+      setScreenTop(screenBox.top);
     }
     if (overlay.inGame || wideLand) {
       const margin = wide
@@ -137,50 +165,13 @@ export function createLayout(
       // the gauge moving. Published as a distance from the stage's right edge,
       // which is what the overlay's padding needs.
       const slotEdge = workspace.getBoundingClientRect().left - origin.left + CONSOLE_WIDTH;
-      const fromRight = Math.round(origin.width - slotEdge);
-      if (fromRight !== slotRight) {
-        slotRight = fromRight;
-        stage.style.setProperty('--slot-right', `${fromRight}px`);
-      }
+      setSlotRight(origin.width - slotEdge);
     }
 
-    // One dark line per row of the screen's pixels, so they sit on its grid.
     // Not over the course shelf, whose cartridges they would stripe.
     const scanHeight = screenBox.height - (shelf ? SHELF_OVER : 0);
-    const scan = overlay.inGame
-      ? ''
-      : [screenBox.left, screenBox.top, screenBox.width, scanHeight].map(Math.round).join(',');
-    if (scan !== scanKey) {
-      scanKey = scan;
-      scanlines.classList.toggle('hidden', scan === '');
-      if (scan !== '') {
-        const [left, top, width, height] = scan.split(',');
-        Object.assign(scanlines.style, {
-          left: `${left}px`,
-          top: `${top}px`,
-          width: `${width}px`,
-          height: `${height}px`,
-          backgroundSize: `100% ${Number(width) / SCREEN_W}px`,
-        });
-      }
-    }
-
-    const glowAt = wideLand
-      ? [screenBox.left, screenBox.top, screenBox.width, screenBox.height].map(Math.round).join(',')
-      : '';
-    if (glowAt !== glowKey) {
-      glowKey = glowAt;
-      glow.classList.toggle('hidden', glowAt === '');
-      if (glowAt !== '') {
-        const [left, top, width, height] = glowAt.split(',');
-        Object.assign(glow.style, {
-          left: `${left}px`,
-          top: `${top}px`,
-          width: `${width}px`,
-          height: `${height}px`,
-        });
-      }
-    }
+    placeScanlines(overlay.inGame ? null : { ...screenBox, height: scanHeight });
+    placeGlow(wideLand ? screenBox : null);
 
     if (wideLand && overlay.cards.card) {
       backdrop.show({

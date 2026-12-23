@@ -7,6 +7,8 @@
  * (Firefox, Safari) opening reads a file you pick, and saving downloads one.
  */
 
+import { downloadJson } from '../ui/dom.ts';
+
 /** A file the editor can write back to. Lives as long as the page. */
 export type CourseFile = FileSystemFileHandle;
 
@@ -101,11 +103,6 @@ export async function saveFileAs(text: string, suggestedName: string): Promise<C
     await writeFile(file, text);
     return file;
   }
-  const blob = new Blob([text], { type: 'application/json' });
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = suggestedName;
-  link.click();
-  URL.revokeObjectURL(link.href);
+  downloadJson(text, suggestedName);
   return null;
 }

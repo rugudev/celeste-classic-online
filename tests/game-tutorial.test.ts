@@ -68,9 +68,6 @@ describe('the tutorial course', () => {
     const gfx = new Gfx({
       sprites: new Uint8Array(128 * 128),
       flags: game.flags,
-      tiles: new Uint8Array(0),
-      mapWidth: 0,
-      mapHeight: 0,
     });
     const drawn = new World(game, { ...CART_TYPES, seed: 3 });
     const plain = new World(game, { ...CART_TYPES, seed: 3 });

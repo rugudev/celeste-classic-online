@@ -10,8 +10,7 @@
 import { Gfx, SCREEN_H, SCREEN_W, type GfxAssets } from '../engine/gfx.ts';
 import { PICO8_PALETTE_ABGR } from '../engine/palette.ts';
 import { CART_TYPES, FallFloor, Fruit } from '../game/objects/index.ts';
-import { classicGame } from '../game/classic-course.ts';
-import type { GameData } from '../game/types.ts';
+import { NO_INPUT, type GameData } from '../game/types.ts';
 import { World } from '../game/world.ts';
 import {
   createGhost,
@@ -39,7 +38,6 @@ export interface SettingPreviewSpec {
   readonly offFrames: readonly Uint32Array[];
 }
 
-const NO_INPUT = { btn: () => false };
 const DASH_STEP_COUNT = 6;
 
 /** Room 0 crop showing sky, dark rock, snowy platform, and flowers. */
@@ -139,22 +137,14 @@ function findHintRoom(game: GameData): number {
  * setting, using the cart's own assets and drawing code.
  */
 export class SettingsPreviewBank {
-  private readonly assets: GfxAssets;
-  private readonly game: GameData;
   private readonly cache = new Map<SettingPreviewKey, SettingPreviewSpec>();
   private room0: World | null = null;
 
-  constructor(assets: GfxAssets) {
-    // Isolate a copy of tiles so preview worlds never perturb live map state.
-    const tiles = new Uint8Array(assets.tiles);
-    this.assets = { ...assets, tiles };
-    this.game = classicGame({
-      tiles,
-      flags: assets.flags,
-      width: assets.mapWidth,
-      height: assets.mapHeight,
-    });
-  }
+  /** `game` is the classic course: the previews show its rooms. */
+  constructor(
+    private readonly assets: GfxAssets,
+    private readonly game: GameData,
+  ) {}
 
   get(key: SettingPreviewKey): SettingPreviewSpec {
     const cached = this.cache.get(key);

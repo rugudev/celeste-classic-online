@@ -30,8 +30,6 @@ const LEVELS = 32;
 export const SUMMIT_LEVEL = 30;
 /** Room (7,3): the classic course's title screen. */
 export const TITLE_LEVEL = 31;
-/** Levels with a berry in the classic course: every one below the summit. */
-export const LEVEL_COUNT = 30;
 
 // port of: the titles in room_title.draw
 const TITLES: Readonly<Record<number, string>> = {

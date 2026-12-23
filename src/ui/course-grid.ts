@@ -4,33 +4,21 @@
  * switch it. Our own code (MIT).
  */
 
+import {
+  courseFilters,
+  courseFrame,
+  describeCourse,
+  inFilter,
+  type CourseCard,
+  type CourseFilter,
+} from './course-card.ts';
 import { button, el } from './dom.ts';
 import { flagIcon } from './icons.ts';
-
-/** What the course picker shows of one course. */
-export interface CourseCard {
-  id: string;
-  title: string;
-  /** Rooms up to and including the summit. */
-  rooms: number;
-  /** Whether it carries recorded clears: the title race plays them when it is picked. */
-  raced: boolean;
-  /** Made in this browser's editor, rather than shipped with the game. */
-  mine: boolean;
-  /** Its first room, as a picture (a data URL), or '' for none. */
-  picture: string;
-}
-
-type CourseTab = 'all' | 'builtin' | 'mine';
 
 /** Squares to a row; up and down move by this many. */
 const GRID_COLUMNS = 3;
 /** Past this many courses the picker offers a search field. */
 const SEARCH_FROM = 9;
-
-export function roomCount(rooms: number): string {
-  return `${rooms} ${rooms === 1 ? 'room' : 'rooms'}`;
-}
 
 export class CourseGrid {
   /** The tabs, the search and the squares, without the strip under them. */
@@ -42,7 +30,7 @@ export class CourseGrid {
   private readonly none = el('p', 'hint', 'No course matches.');
   private courses: readonly CourseCard[] = [];
   private chosen = '';
-  private tab: CourseTab = 'all';
+  private tab: CourseFilter = 'all';
 
   /** `onPick` is called for a square other than the chosen one. */
   constructor(private readonly onPick: (id: string) => void) {
@@ -119,22 +107,17 @@ export class CourseGrid {
 
   /** The tabs, only once there are courses of your own to tell apart. */
   private fillTabs(): void {
-    const mine = this.courses.filter((c) => c.mine).length;
-    const tabs: readonly [CourseTab, string, number][] = [
-      ['all', 'ALL', this.courses.length],
-      ['builtin', 'BUILT-IN', this.courses.length - mine],
-      ['mine', 'YOURS', mine],
-    ];
-    if (mine === 0) this.tab = 'all';
-    this.tabs.classList.toggle('hidden', mine === 0);
+    const anyMine = this.courses.some((c) => c.mine);
+    if (!anyMine) this.tab = 'all';
+    this.tabs.classList.toggle('hidden', !anyMine);
     this.tabs.replaceChildren(
-      ...tabs.map(([tab, label, count]) => {
+      ...courseFilters(this.courses).map(({ filter, label, count }) => {
         const b = button('course-tab', undefined, () => {
-          this.tab = tab;
+          this.tab = filter;
           this.fillTabs();
           this.fillGrid();
         });
-        b.setAttribute('aria-pressed', String(tab === this.tab));
+        b.setAttribute('aria-pressed', String(filter === this.tab));
         b.append(label, el('span', 'course-tab-count', ` ${count}`));
         return b;
       }),
@@ -145,27 +128,13 @@ export class CourseGrid {
   private fillGrid(): void {
     const query = this.search.value.trim().toLowerCase();
     const shown = this.courses.filter(
-      (c) =>
-        (this.tab === 'all' || c.mine === (this.tab === 'mine')) &&
-        c.title.toLowerCase().includes(query),
+      (c) => inFilter(c, this.tab) && c.title.toLowerCase().includes(query),
     );
     this.grid.replaceChildren(
       ...shown.map((course) => {
         const b = button('course-square', undefined, () => this.pick(course.id));
-        b.dataset.id = course.id;
-        const rooms = roomCount(course.rooms);
-        b.title = `${course.title} · ${rooms}`;
-        b.setAttribute(
-          'aria-label',
-          `${course.title}, ${rooms}${course.raced ? ', race recorded' : ''}`,
-        );
-        const pic = el('span', 'course-square-pic');
-        if (course.picture) {
-          const art = el('img', 'course-square-art');
-          art.src = course.picture;
-          art.alt = '';
-          pic.append(art);
-        }
+        describeCourse(b, course);
+        const pic = courseFrame(course, 'course-square-pic', 'course-square-art');
         if (course.raced) pic.append(el('span', 'course-raced', '✓'));
         // How long a climb it is: the summit flag and the number of rooms.
         const size = el('span', 'course-rooms');

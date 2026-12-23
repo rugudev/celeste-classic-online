@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { Gfx } from '../src/engine/gfx.ts';
 import { classicCourse, MEMORIAL_TEXT } from '../src/game/classic-course.ts';
 import { levelTile } from '../src/game/course.ts';
 import { CART_TYPES } from '../src/game/objects/index.ts';
@@ -58,30 +57,5 @@ describe('room titles', () => {
     expect(title(11)).toBe('old site');
     expect(title(29)).toBe('3000 m');
     expect(title(30)).toBe('summit');
-  });
-});
-
-describe('drawing a level', () => {
-  it("gives the same pixels as drawing that room off the cart's map", () => {
-    // Every sprite a different pattern, so any misplaced tile shows.
-    const sprites = Uint8Array.from({ length: 128 * 128 }, (_, i) => (i * 7 + (i >> 7) * 3) % 16);
-    const assets = {
-      sprites,
-      flags: map.flags,
-      tiles: map.tiles,
-      mapWidth: map.width,
-      mapHeight: map.height,
-    };
-    const fromMap = new Gfx(assets);
-    const fromLevel = new Gfx(assets);
-    for (let i = 0; i < course.levels.length; i++) {
-      for (const layer of [0, 2, 4, 8]) {
-        fromMap.cls(0);
-        fromLevel.cls(0);
-        fromMap.map((i % 8) * 16, Math.floor(i / 8) * 16, 0, 0, 16, 16, layer);
-        fromLevel.mapFrom(course.levels[i], 0, 0, 0, 0, 16, 16, layer);
-        expect(fromLevel.screen).toEqual(fromMap.screen);
-      }
-    }
   });
 });

@@ -21,9 +21,6 @@ const gfx = (): Gfx =>
   new Gfx({
     sprites: new Uint8Array(128 * 128),
     flags: map.flags,
-    tiles: new Uint8Array(0),
-    mapWidth: 0,
-    mapHeight: 0,
   });
 
 describe('Attract', () => {
@@ -146,24 +143,6 @@ describe('Attract', () => {
     for (let i = 0; i < SUMMIT_TICKS; i++) attract.tick();
     expect(attract.player.level).toBe(first);
     expect(attract.player.progress).toBe(0);
-  });
-
-  it('holds still when asked to, on a frame with racers in it', () => {
-    const attract = new Attract(map, book, seeded(3));
-    attract.holdStill(true);
-    const live = attract.racers.filter(
-      (r) => r.level === attract.player.level && r.world.objects.some((o) => o.isPlayer),
-    );
-    expect(attract.world.objects.some((o) => o.isPlayer)).toBe(true);
-    expect(live.length).toBeGreaterThanOrEqual(2);
-
-    const before = digest(attract.world);
-    for (let i = 0; i < 100; i++) attract.tick();
-    expect(digest(attract.world)).toBe(before);
-
-    attract.holdStill(false);
-    attract.tick();
-    expect(digest(attract.world)).not.toBe(before);
   });
 
   it('is not changed by drawing it', () => {

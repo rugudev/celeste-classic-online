@@ -8,7 +8,7 @@ import {
   MAX_RUNS,
   type RunRecord,
 } from '../src/ui/runs.ts';
-import { LEVEL_COUNT, SUMMIT_LEVEL } from '../src/game/classic-course.ts';
+import { SUMMIT_LEVEL } from '../src/game/classic-course.ts';
 import { MemoryStorage } from './helpers/storage.ts';
 
 const KEY = 'celeste-classic-online.runs';
@@ -40,7 +40,7 @@ describe('formatAltitude', () => {
   it('counts 100 m per room, as the cart does', () => {
     expect(formatAltitude(0, SUMMIT_LEVEL)).toBe('100 m');
     expect(formatAltitude(9, SUMMIT_LEVEL)).toBe('1000 m');
-    expect(formatAltitude(LEVEL_COUNT - 1, SUMMIT_LEVEL)).toBe('3000 m');
+    expect(formatAltitude(SUMMIT_LEVEL - 1, SUMMIT_LEVEL)).toBe('3000 m');
   });
 
   it('names the top instead of numbering it', () => {
@@ -93,7 +93,7 @@ describe('loadRuns', () => {
   it('clamps values that are out of range', () => {
     store.write(KEY, JSON.stringify([run({ berries: 999, level: 999, deaths: -3, seconds: -1 })]));
     const [loaded] = loadRuns(CLASSIC);
-    expect(loaded.berries).toBe(LEVEL_COUNT);
+    expect(loaded.berries).toBe(SUMMIT_LEVEL);
     expect(loaded.level).toBe(SUMMIT_LEVEL);
     expect(loaded.deaths).toBe(0);
     expect(loaded.seconds).toBe(0);

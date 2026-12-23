@@ -55,22 +55,13 @@ function retile(tiles: Uint8Array, x: number, y: number): void {
 
 /**
  * Sets a cell to ground (`true`) or clears it, then fixes the edges of it and
- * its four neighbours. Returns whether anything changed.
+ * its four neighbours.
  */
-export function paintGround(tiles: Uint8Array, x: number, y: number, ground: boolean): boolean {
-  if (x < 0 || y < 0 || x >= N || y >= N) return false;
-  const before = tiles.slice();
+export function paintGround(tiles: Uint8Array, x: number, y: number, ground: boolean): void {
+  if (x < 0 || y < 0 || x >= N || y >= N) return;
   tiles[y * N + x] = ground ? 32 : 0;
-  for (const [dx, dy] of [
-    [0, 0],
-    [0, -1],
-    [0, 1],
-    [-1, 0],
-    [1, 0],
-  ] as const) {
-    retile(tiles, x + dx, y + dy);
-  }
-  return tiles.some((t, i) => t !== before[i]);
+  retile(tiles, x, y);
+  retileAround(tiles, x, y);
 }
 
 /** Fixes the edges of the ground around (x, y), after something else was put there. */
@@ -79,9 +70,4 @@ export function retileAround(tiles: Uint8Array, x: number, y: number): void {
   retile(tiles, x, y + 1);
   retile(tiles, x - 1, y);
   retile(tiles, x + 1, y);
-}
-
-/** Fixes every ground cell's edges, as after pasting tiles in by hand. */
-export function retileAll(tiles: Uint8Array): void {
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) retile(tiles, x, y);
 }

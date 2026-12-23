@@ -80,7 +80,7 @@ export const SHEET_W = 128;
 export const SHEET_H = 128;
 const SPRITES_PER_ROW = 16;
 
-/** A grid of tile numbers, row-major, for `mapFrom`. */
+/** A grid of tile numbers, row-major, for `map`: a level of a course, say. */
 export interface TileSource {
   readonly tiles: Uint8Array;
   readonly width: number;
@@ -93,10 +93,6 @@ export interface GfxAssets {
   sprites: Uint8Array;
   /** One flags byte per sprite, 256 entries. */
   flags: Uint8Array;
-  /** Tile indices, row-major. */
-  tiles: Uint8Array;
-  mapWidth: number;
-  mapHeight: number;
 }
 
 export class Gfx {
@@ -422,40 +418,13 @@ export class Gfx {
     return f === undefined ? bits : (bits & (1 << f)) !== 0;
   }
 
-  mget(x: number, y: number): number {
-    const { tiles, mapWidth, mapHeight } = this.assets;
-    if (x < 0 || y < 0 || x >= mapWidth || y >= mapHeight) return 0;
-    return tiles[y * mapWidth + x];
-  }
-
-  mset(x: number, y: number, tile: number): void {
-    const { tiles, mapWidth, mapHeight } = this.assets;
-    if (x < 0 || y < 0 || x >= mapWidth || y >= mapHeight) return;
-    tiles[y * mapWidth + x] = tile & 0xff;
-  }
-
   /**
-   * Draws a `celw` x `celh` block of map cells. Tile 0 is always skipped;
-   * a non-zero `layer` additionally skips tiles whose flags miss the mask.
+   * Draws a `celw` x `celh` block of cells from `source`. PICO-8 always reads
+   * the cart's one map; here each level brings its own. Tile 0 and cells
+   * outside the source are skipped; a non-zero `layer` additionally skips
+   * tiles whose flags miss the mask.
    */
   map(
-    celx: number,
-    cely: number,
-    sx: number,
-    sy: number,
-    celw: number,
-    celh: number,
-    layer = 0,
-  ): void {
-    const { tiles, mapWidth: width, mapHeight: height } = this.assets;
-    this.mapFrom({ tiles, width, height }, celx, cely, sx, sy, celw, celh, layer);
-  }
-
-  /**
-   * `map`, reading cells from `source` instead of the cart's map: a level of
-   * a course, which is not cut from any one map. Cells outside it are 0.
-   */
-  mapFrom(
     source: TileSource,
     celx: number,
     cely: number,

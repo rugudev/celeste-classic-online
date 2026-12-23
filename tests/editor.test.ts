@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { GROUND_TILES, groundTile, paintGround, retileAll } from '../src/editor/autotile.ts';
+import { GROUND_TILES, groundTile, paintGround } from '../src/editor/autotile.ts';
 import {
   blankLevel,
   draftFileJson,
@@ -41,8 +41,9 @@ describe('the ground brush', () => {
     // Retiling a hand-checked course from scratch changes none of its ground.
     for (const level of tutorial.levels) {
       const tiles = level.tiles.slice();
-      for (let i = 0; i < tiles.length; i++) if (GROUND_TILES.has(tiles[i])) tiles[i] = 32;
-      retileAll(tiles);
+      const ground = [...tiles.keys()].filter((i) => GROUND_TILES.has(tiles[i]));
+      for (const i of ground) tiles[i] = 0;
+      for (const i of ground) paintGround(tiles, i % N, Math.floor(i / N), true);
       expect(Array.from(tiles), level.title).toEqual(Array.from(level.tiles));
     }
   });
@@ -188,10 +189,7 @@ describe('saved course files', () => {
       resolve(import.meta.dirname, '../public/courses/tutorial.json'),
       'utf8',
     );
-    const routes = parseCourseRoutes(
-      (JSON.parse(file) as { routes?: unknown }).routes,
-      tutorial.levels.length,
-    );
+    const routes = parseCourseRoutes(JSON.parse(file), tutorial.levels.length);
     expect(jsonText(draftFileJson(fromCourse(tutorial, Math.random, routes)))).toBe(file);
   });
 });

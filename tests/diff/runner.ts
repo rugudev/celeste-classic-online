@@ -5,12 +5,12 @@
 
 import { Rng } from '../../src/engine/p8math.ts';
 import { K_JUMP } from '../../src/game/constants.ts';
-import { SUMMIT_LEVEL } from '../../src/game/classic-course.ts';
+import { classicGame, SUMMIT_LEVEL } from '../../src/game/classic-course.ts';
+import type { Course } from '../../src/game/course.ts';
 import { CART_TYPES, Chest } from '../../src/game/objects/index.ts';
 import type { AudioSink, MapData } from '../../src/game/types.ts';
-import { classicGame } from '../../src/game/classic-course.ts';
 import { World } from '../../src/game/world.ts';
-import { BitsInput, maxDjumpFor, ROOM_SEED, type RouteBook } from '../../src/ui/routes.ts';
+import { BitsInput, ROOM_SEED, startingDjump, type RouteBook } from '../../src/ui/routes.ts';
 import { runZ8, type Z8Tick } from './oracle.ts';
 import { CHEST_SEED, seedChest } from './tas.ts';
 import {
@@ -88,7 +88,7 @@ function sameAudio(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /** Plays the whole case on the cart: its state after setup (index 0) and after every tick. */
-function cartTicks(map: MapData, c: DiffCase): Z8Tick[] {
+function cartTicks(map: MapData, course: Course, c: DiffCase): Z8Tick[] {
   const level = c.setup.kind === 'room' ? c.setup.level : undefined;
   const fields = new Map(
     [...(c.fields ?? [])].map(([t, fs]) => [
@@ -97,7 +97,7 @@ function cartTicks(map: MapData, c: DiffCase): Z8Tick[] {
     ]),
   );
   return runZ8(map, {
-    ...(level === undefined ? {} : { level, maxDjump: maxDjumpFor(level) }),
+    ...(level === undefined ? {} : { level, maxDjump: startingDjump(course, level) }),
     seed: c.seed,
     inputs: c.inputs,
     fields,
@@ -110,10 +110,10 @@ export function runDiff(map: MapData, c: DiffCase): DiffResult {
   const world = new World(classicGame(map), { ...CART_TYPES, seed: c.seed, audio });
   if (c.setup.kind === 'room') {
     const { level } = c.setup;
-    world.maxDjump = maxDjumpFor(level);
+    world.maxDjump = startingDjump(world.course, level);
     world.loadLevel(level);
   }
-  const cart = cartTicks(map, c);
+  const cart = cartTicks(map, world.course, c);
 
   const input = new BitsInput();
   const setFields = (tick: number): void => {

@@ -8,8 +8,18 @@
  */
 
 import { Gfx } from '../engine/gfx.ts';
+import type { Level } from '../game/course.ts';
 import { drawHint } from '../game/text.ts';
 import type { GameData } from '../game/types.ts';
+
+/** A room as placed: its tiles and its hint. */
+export function drawRoomPicture(g: Gfx, level: Level): void {
+  g.pal();
+  g.camera(0, 0);
+  g.rectfill(0, 0, 127, 127, 0);
+  g.map(level, 0, 0, 0, 0, level.width, level.height);
+  if (level.hint) drawHint(g, level.hint);
+}
 
 /** Every course's picture, made once: they never change while the page is open. */
 const pictures = new WeakMap<GameData, string>();
@@ -18,17 +28,8 @@ const pictures = new WeakMap<GameData, string>();
 export function coursePicture(game: GameData, sprites: Uint8Array): string {
   const known = pictures.get(game);
   if (known !== undefined) return known;
-  const level = game.course.levels[0];
-  const gfx = new Gfx({
-    sprites,
-    flags: game.flags,
-    tiles: new Uint8Array(0),
-    mapWidth: 0,
-    mapHeight: 0,
-  });
-  gfx.rectfill(0, 0, 127, 127, 0);
-  gfx.mapFrom(level, 0, 0, 0, 0, level.width, level.height);
-  if (level.hint) drawHint(gfx, level.hint);
+  const gfx = new Gfx({ sprites, flags: game.flags });
+  drawRoomPicture(gfx, game.course.levels[0]);
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;

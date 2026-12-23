@@ -177,14 +177,10 @@ describe('determinism', () => {
 });
 
 describe('drawing never changes simulation state', () => {
-  // The world draws its level's own tiles, so Gfx needs no map of its own.
   function gfxFor(game: GameData): Gfx {
     return new Gfx({
       sprites: new Uint8Array(128 * 128),
       flags: game.flags,
-      tiles: new Uint8Array(0),
-      mapWidth: 0,
-      mapHeight: 0,
     });
   }
 
@@ -238,15 +234,12 @@ describe('other players drawn into the room', () => {
     const g = new Gfx({
       sprites: new Uint8Array(128 * 128),
       flags: cartMap.flags,
-      tiles: new Uint8Array(0),
-      mapWidth: 0,
-      mapHeight: 0,
     });
     const calls: string[] = [];
-    const mapFrom = g.mapFrom.bind(g);
-    g.mapFrom = (...args: Parameters<Gfx['mapFrom']>): void => {
+    const map = g.map.bind(g);
+    g.map = (...args: Parameters<Gfx['map']>): void => {
       calls.push(`map ${args[7] ?? 0}`);
-      mapFrom(...args);
+      map(...args);
     };
     const draw = player!.draw.bind(player);
     player!.draw = (gfx: Gfx): void => {
@@ -485,9 +478,6 @@ describe('hiddenAt', () => {
     const assets = {
       sprites,
       flags: new Uint8Array(256),
-      tiles: new Uint8Array(16),
-      mapWidth: 4,
-      mapHeight: 4,
     };
     const drawn: number[] = [];
     for (let tick = 0; tick < 20; tick++) {
@@ -519,9 +509,6 @@ describe('hiddenAt', () => {
     const assets = {
       sprites,
       flags: new Uint8Array(256),
-      tiles: new Uint8Array(16),
-      mapWidth: 4,
-      mapHeight: 4,
     };
     /** Which rows the hint covers in the column through its middle. */
     const rows = (w: World, x: number, y: number): string => {
@@ -582,9 +569,6 @@ describe('hiddenAt', () => {
     const gfx = new Gfx({
       sprites: new Uint8Array(128 * 128).fill(7),
       flags: new Uint8Array(256),
-      tiles: new Uint8Array(16),
-      mapWidth: 4,
-      mapHeight: 4,
     });
     gfx.cls(0);
     hint.draw?.(gfx);
@@ -608,9 +592,6 @@ describe('hiddenAt', () => {
     const assets = {
       sprites: new Uint8Array(128 * 128).fill(7),
       flags: new Uint8Array(256),
-      tiles: new Uint8Array(16),
-      mapWidth: 4,
-      mapHeight: 4,
     };
     const rowsDrawn = (timer: number): string => {
       balloon.timer = timer;

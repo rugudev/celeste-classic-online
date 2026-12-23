@@ -8,9 +8,6 @@ function blankAssets(): GfxAssets {
   return {
     sprites: new Uint8Array(128 * 128),
     flags: new Uint8Array(256),
-    tiles: new Uint8Array(1),
-    mapWidth: 1,
-    mapHeight: 1,
   };
 }
 

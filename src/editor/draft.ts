@@ -7,17 +7,27 @@
  * format can say more (the cart's course does), the editor need not.
  */
 
-import { LEVEL_TILES, MAX_LEVELS, parseCourse, serializeCourse } from '../game/course-file.ts';
+import {
+  LEVEL_TILES,
+  MAX_LEVELS,
+  hexToTiles,
+  isCourseId,
+  parseCourse,
+  serializeCourse,
+  tilesToHex,
+} from '../game/course-file.ts';
 import { COURSE_FORMAT, type Course, type LevelHint, type LevelProp } from '../game/course.ts';
 import { Message, PlayerSpawn } from '../game/objects/index.ts';
 import {
   MAX_ROUTES_PER_ROOM,
   courseRoutesJson,
-  parseEncodedRoute,
+  parseRouteList,
   type EncodedRoute,
 } from '../ui/routes.ts';
 
 const N = LEVEL_TILES;
+/** Where a room's hint sits until it is moved, in pixels from the top. */
+const HINT_Y = 12;
 
 export interface DraftLevel {
   tiles: Uint8Array;
@@ -52,8 +62,12 @@ export interface Draft {
   levels: DraftLevel[];
 }
 
-/** An id no bundled course will have: editor courses start with `my-`. */
-export function newCourseId(random: () => number = Math.random): string {
+/** An id of ours, which no bundled course has: they all start with `my-`. */
+function isOwnId(id: unknown): id is string {
+  return typeof id === 'string' && /^my-[a-z0-9-]{1,36}$/.test(id);
+}
+
+function newCourseId(random: () => number = Math.random): string {
   const part = () =>
     Math.floor(random() * 36 ** 6)
       .toString(36)
@@ -74,7 +88,7 @@ export function blankLevel(): DraftLevel {
     title: '',
     music: null,
     hintLines: [],
-    hintY: 12,
+    hintY: HINT_Y,
     messages: new Map(),
     routes: [],
   };
@@ -95,22 +109,13 @@ export function newDraft(random: () => number = Math.random): Draft {
  * nothing worth keeping, so it is not stored or offered as a course.
  */
 export function isBlank(draft: Draft): boolean {
-  const fresh = newDraft();
-  if (draft.levels.length !== 1) return false;
-  const [level] = draft.levels;
-  const blank = fresh.levels[0];
-  return (
-    draft.fileId === fresh.fileId &&
-    draft.title === fresh.title &&
-    draft.levelLabel === fresh.levelLabel &&
-    level.tiles.every((t, i) => t === blank.tiles[i]) &&
-    level.title === blank.title &&
-    level.music === blank.music &&
-    level.hintLines.length === 0 &&
-    level.hintY === blank.hintY &&
-    level.messages.size === 0 &&
-    level.routes.length === 0
-  );
+  const content = (d: Draft): string => JSON.stringify({ ...draftToJson(d), id: '' });
+  return draft.levels.length === 1 && content(draft) === content(newDraft(() => 0));
+}
+
+/** What a level without a title is called: how high it is. `i` counts from 0. */
+export function altitude(i: number): string {
+  return `${(i + 1) * 100} m`;
 }
 
 export function cloneLevel(level: DraftLevel): DraftLevel {
@@ -197,7 +202,7 @@ export function fromCourse(
   random: () => number = Math.random,
   routes: ReadonlyMap<number, readonly EncodedRoute[]> = new Map(),
 ): Draft {
-  const ours = /^my-[a-z0-9-]{1,36}$/.test(course.id);
+  const ours = isOwnId(course.id);
   return {
     id: ours ? course.id : newCourseId(random),
     fileId: ours ? '' : course.id,
@@ -211,7 +216,7 @@ export function fromCourse(
         title: level.title ?? '',
         music: level.music ?? null,
         hintLines: [...(level.hint?.lines ?? [])],
-        hintY: level.hint?.y ?? 12,
+        hintY: level.hint?.y ?? HINT_Y,
         messages,
         routes: [...(routes.get(i) ?? [])],
       };
@@ -248,7 +253,7 @@ export function problems(draft: Draft): string[] {
 // -- storing drafts ------------------------------------------------------------
 
 /** A draft as stored: like a course file, but kept even while it is unplayable. */
-export interface DraftJson {
+interface DraftJson {
   id: string;
   fileId: string;
   title: string;
@@ -271,7 +276,7 @@ export function draftToJson(draft: Draft): DraftJson {
     title: draft.title,
     levelLabel: draft.levelLabel,
     levels: draft.levels.map((l) => ({
-      tiles: Array.from(l.tiles, (t) => t.toString(16).padStart(2, '0')).join(''),
+      tiles: tilesToHex(l.tiles),
       title: l.title,
       music: l.music,
       hintLines: [...l.hintLines],
@@ -288,17 +293,13 @@ const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : 
 export function draftFromJson(json: unknown): Draft | null {
   if (typeof json !== 'object' || json === null) return null;
   const j = json as Partial<Record<keyof DraftJson, unknown>>;
-  if (typeof j.id !== 'string' || !/^my-[a-z0-9-]{1,36}$/.test(j.id) || !Array.isArray(j.levels)) {
-    return null;
-  }
+  if (!isOwnId(j.id) || !Array.isArray(j.levels)) return null;
   const levels: DraftLevel[] = [];
   for (const raw of j.levels as unknown[]) {
     if (typeof raw !== 'object' || raw === null) return null;
     const l = raw as Record<string, unknown>;
-    const hex = str(l.tiles);
-    if (!/^[0-9a-f]*$/.test(hex) || hex.length !== N * N * 2) return null;
-    const tiles = new Uint8Array(N * N);
-    for (let i = 0; i < tiles.length; i++) tiles[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    const tiles = hexToTiles(l.tiles, N * N);
+    if (!tiles) return null;
     const messages = new Map<string, string>();
     if (typeof l.messages === 'object' && l.messages !== null) {
       for (const [k, v] of Object.entries(l.messages)) messages.set(k, str(v));
@@ -308,23 +309,17 @@ export function draftFromJson(json: unknown): Draft | null {
       title: str(l.title),
       music: typeof l.music === 'number' ? l.music : null,
       hintLines: Array.isArray(l.hintLines) ? l.hintLines.map((x) => str(x)) : [],
-      hintY: typeof l.hintY === 'number' ? l.hintY : 12,
+      hintY: typeof l.hintY === 'number' ? l.hintY : HINT_Y,
       messages,
-      routes: Array.isArray(l.routes)
-        ? (l.routes as unknown[])
-            .slice(0, MAX_ROUTES_PER_ROOM)
-            .map(parseEncodedRoute)
-            .filter((r): r is EncodedRoute => r !== null)
-        : [],
+      routes: parseRouteList(l.routes),
     };
     syncMessages(level);
     levels.push(level);
   }
   if (levels.length === 0) return null;
-  const fileId = str(j.fileId);
   return {
     id: j.id,
-    fileId: /^[a-z0-9][a-z0-9-]{0,39}$/.test(fileId) ? fileId : '',
+    fileId: isCourseId(j.fileId) ? j.fileId : '',
     title: str(j.title),
     levelLabel: str(j.levelLabel),
     levels,

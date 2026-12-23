@@ -95,12 +95,12 @@ export class GameConsole {
     this.copyFromCode(this.lineRoomLabel, 'ROOM', 'COPIED'),
   );
   /** The course played, in the head beside the room code or the best altitude. */
-  private readonly roomCourse = new CourseField(() => this.callbacks.onChangeCourse?.());
-  private readonly soloCourse = new CourseField(() => this.callbacks.onChangeCourse?.());
+  private readonly roomCourse = new CourseField(() => this.callbacks.onSwitchCourse());
+  private readonly soloCourse = new CourseField(() => this.callbacks.onSwitchCourse());
   /** The same in the narrow layout's room line. */
   private readonly lineCourseName = el('span', 'roomline-course');
   private readonly lineCourseBtn = button('tiny hidden', 'CHANGE', () =>
-    this.callbacks.onChangeCourse?.(),
+    this.callbacks.onSwitchCourse(),
   );
   private readonly consoleSoloHead = el('div', 'console-head hidden');
   private readonly soloBestValue = el('span', 'console-code', '100 M');
