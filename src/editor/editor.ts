@@ -1248,7 +1248,8 @@ export class Editor {
     const world = new World(game, {
       ...CART_TYPES,
       seed: Math.floor(Math.random() * 0x7fffffff),
-      audio: this.audio,
+      // The climb's sound effects, but no music: the editor stays quiet.
+      audio: { sfx: (n) => this.audio.sfx(n), music: () => {} },
     });
     world.beginGame();
     if (this.current > 0) {
@@ -1296,7 +1297,6 @@ export class Editor {
     if (!play) return;
     play.loop.stop();
     this.play = null;
-    this.audio.music(-1);
     // Back to the level a play ended on; a recording stays on its room.
     if (play.mode === 'play') {
       this.current = Math.min(play.world.levelIndex(), this.draft.levels.length - 1);
