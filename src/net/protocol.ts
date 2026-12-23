@@ -27,8 +27,10 @@ import type { PeerId } from './transport.ts';
  *   physics and place the moving platforms differently.
  * Version 7: rooms play a course. `welcome` and `lobby` say which, and
  *   `welcome` carries the course itself when it is not one every build has.
+ * Version 8: `course`, so a host can switch the room to another course while
+ *   everyone is in it.
  */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /** The longest name we will accept from a peer, in characters. */
 export const MAX_NAME_LENGTH = 10;
@@ -117,6 +119,18 @@ export interface LobbyMessage {
   course?: CourseRef;
 }
 
+/**
+ * The host switching the room to another course: everyone starts it again.
+ * Sent before the next `lobby` names it, so the JSON a course needs is here
+ * by the time anyone reads the name.
+ */
+export interface CourseMessage {
+  t: 'course';
+  course: CourseRef;
+  /** As in `welcome`: the course itself, when not every build has it. Untrusted. */
+  courseData?: JsonValue;
+}
+
 /** The host turning a joiner away, with a reason fit to show a human. */
 export interface RefusedMessage {
   t: 'refused';
@@ -156,6 +170,7 @@ export type ProtocolMessage =
   | HelloMessage
   | WelcomeMessage
   | LobbyMessage
+  | CourseMessage
   | RefusedMessage
   | PingMessage
   | PongMessage
@@ -250,6 +265,8 @@ export function isProtocolMessage(v: unknown): v is ProtocolMessage {
         isPlayerList(v.players) &&
         (v.course === undefined || isCourseRef(v.course))
       );
+    case 'course':
+      return isCourseRef(v.course);
     case 'refused':
       return typeof v.reason === 'string' && isFiniteNumber(v.version);
     case 'ping':

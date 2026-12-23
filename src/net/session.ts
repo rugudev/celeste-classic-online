@@ -32,6 +32,7 @@ import {
   sanitiseChat,
   sanitiseName,
   versionMismatchReason,
+  type CourseMessage,
   type CourseRef,
   type Device,
   type JsonValue,
@@ -167,6 +168,10 @@ export interface RoomCourse {
   readonly data?: JsonValue;
 }
 
+function sameCourse(a: CourseRef | undefined, b: CourseRef): boolean {
+  return a !== undefined && a.id === b.id && a.hash === b.hash;
+}
+
 interface PeerState {
   ghost: Ghost;
   buffer: SnapshotBuffer;
@@ -213,7 +218,8 @@ export class Session {
   private readonly rosterChanged = new Emitter<[]>();
   private readonly refused = new Emitter<[string]>();
   private readonly joined = new Emitter<[]>();
-  private readonly courseChanged = new Emitter<[]>();
+  /** With who picked the course, or null when we followed another room to it. */
+  private readonly courseChanged = new Emitter<[by: PeerId | null]>();
   /**
    * The course this room plays. Every peer keeps it, the JSON included, so
    * that whoever hosts next can hand it to newcomers.
@@ -453,11 +459,27 @@ export class Session {
   }
 
   /**
-   * The room started playing another course after we joined: we stepped down
-   * to a host whose room was playing something else.
+   * The room started playing another course after we joined: its host picked
+   * one (`by` is the host, maybe us), or we stepped down to a host whose room
+   * was playing something else (`by` is null). Everyone starts it again.
    */
-  onCourseChange(cb: () => void): Unsubscribe {
+  onCourseChange(cb: (by: PeerId | null) => void): Unsubscribe {
     return this.courseChanged.on(cb);
+  }
+
+  /**
+   * The host switches the room to another course. Everyone, the host
+   * included, hears of it through `onCourseChange`. Returns false for anyone
+   * but the host, and for the course the room already plays.
+   */
+  setCourse(course: RoomCourse): boolean {
+    if (!this.running || !this.isHost || sameCourse(this.roomCourse?.ref, course.ref)) {
+      return false;
+    }
+    this.roomCourse = course;
+    if (this.transport.connected) this.transport.send(ALL, this.courseMessage());
+    this.switchedCourse(this.self.id);
+    return true;
   }
 
   /** Fires for player chat lines (including our own) and notes on who joined, left or now hosts. */
@@ -563,6 +585,32 @@ export class Session {
     return this.roomCourse ? { course: this.roomCourse.ref } : {};
   }
 
+  /** The room's course, with its JSON if it has any: only call with a course. */
+  private courseMessage(): CourseMessage {
+    const course = this.roomCourse;
+    if (!course) throw new Error('the room has no course to send');
+    return {
+      t: 'course',
+      course: course.ref,
+      ...(course.data === undefined ? {} : { courseData: course.data }),
+    };
+  }
+
+  /**
+   * Everyone starts the new course from its first room, so where they were
+   * on the old one is no use: their ghosts wait for a frame from the new one.
+   */
+  private switchedCourse(by: PeerId | null): void {
+    for (const peer of this.peers.values()) {
+      peer.buffer = new SnapshotBuffer();
+      peer.timeline.reset();
+      peer.lastRoom = null;
+      peer.ghost.state = null;
+    }
+    this.rosterChanged.emit();
+    this.courseChanged.emit(by);
+  }
+
   /**
    * Takes the room's course from a roster. Only a welcome carries the JSON;
    * a lobby naming a course we hold already keeps the JSON we have.
@@ -570,15 +618,16 @@ export class Session {
   private takeCourse(msg: WelcomeMessage | LobbyMessage): boolean {
     if (!msg.course) return false;
     const before = this.roomCourse;
+    const changed = !sameCourse(before?.ref, msg.course);
     if (msg.t === 'welcome') {
       this.roomCourse = {
         ref: msg.course,
         ...(msg.courseData === undefined ? {} : { data: msg.courseData }),
       };
-    } else if (before?.ref.hash !== msg.course.hash || before.ref.id !== msg.course.id) {
+    } else if (changed) {
       this.roomCourse = { ref: msg.course };
     }
-    return before?.ref.hash !== msg.course.hash || before.ref.id !== msg.course.id;
+    return changed;
   }
 
   // -- host migration ------------------------------------------------------
@@ -691,6 +740,8 @@ export class Session {
     this.confirmHost(isOtherRoom);
     for (const id of followers) {
       if (id === msg.hostId) continue;
+      // A course they may not have goes ahead of the lobby that names it.
+      if (courseChanged && this.roomCourse) this.transport.send(id, this.courseMessage());
       const { hostId, players, epoch, course } = msg;
       this.transport.send(id, {
         t: 'lobby',
@@ -703,7 +754,7 @@ export class Session {
     if (!listed || from !== msg.hostId) this.sayHello(msg.hostId);
     this.rosterChanged.emit();
     this.markJoined();
-    if (wasJoined && courseChanged) this.courseChanged.emit();
+    if (wasJoined && courseChanged) this.switchedCourse(null);
   }
 
   /** Keeps the roster in admission order, whoever is hosting. */
@@ -788,6 +839,18 @@ export class Session {
       case 'lobby':
         this.handleRoster(msg, from);
         break;
+
+      case 'course': {
+        // Only our host picks the course, and only for a room we are in.
+        if (!this.hasJoined || from !== this.hostId || this.isHost) return;
+        if (sameCourse(this.roomCourse?.ref, msg.course)) return;
+        this.roomCourse = {
+          ref: msg.course,
+          ...(msg.courseData === undefined ? {} : { data: msg.courseData }),
+        };
+        this.switchedCourse(from);
+        break;
+      }
 
       case 'refused':
         // Once in, only a second host on another version would refuse us.

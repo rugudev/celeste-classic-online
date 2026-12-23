@@ -43,6 +43,58 @@ describe('a room plays its host’s course', () => {
     return { session, transport };
   }
 
+  it('lets the host switch the room to another course, sending it to everyone', async () => {
+    const network = new MemoryNetwork();
+    const room = makeRoomCode();
+    const host = await peer(network, room, 'host', true);
+    const alice = await peer(network, room, 'alice');
+    host.session.start();
+    alice.session.start();
+    const heard: { who: string; by: string | null }[] = [];
+    host.session.onCourseChange((by) => heard.push({ who: 'host', by }));
+    alice.session.onCourseChange((by) => heard.push({ who: 'alice', by }));
+
+    // Only the host may, and not to the course already playing.
+    expect(alice.session.setCourse(roomCourse(classic))).toBe(false);
+    expect(host.session.setCourse(roomCourse(custom))).toBe(false);
+    expect(heard).toEqual([]);
+
+    expect(host.session.setCourse(roomCourse(classic))).toBe(true);
+    expect(heard).toEqual([
+      { who: 'alice', by: 'host' },
+      { who: 'host', by: 'host' },
+    ]);
+    expect(alice.session.course?.ref).toEqual(roomCourse(classic).ref);
+    expect(resolveRoomCourse([classic], alice.session.course, map.flags)).toBe(classic);
+
+    // And back to one alice does not have: it comes with the message.
+    host.session.setCourse(roomCourse(custom));
+    expect(resolveRoomCourse([classic], alice.session.course, map.flags)).toMatchObject({
+      hash: custom.hash,
+    });
+
+    // Whoever joins now is welcomed onto the course the room plays.
+    const bob = await peer(network, room, 'bob');
+    bob.session.start();
+    expect(bob.session.course?.ref).toEqual(roomCourse(custom).ref);
+  });
+
+  it('takes a course only from the host', async () => {
+    const network = new MemoryNetwork();
+    const room = makeRoomCode();
+    const host = await peer(network, room, 'host', true);
+    const alice = await peer(network, room, 'alice');
+    const bob = await peer(network, room, 'bob');
+    host.session.start();
+    alice.session.start();
+    bob.session.start();
+    let changes = 0;
+    bob.session.onCourseChange(() => changes++);
+    alice.transport.send('bob', { t: 'course', course: roomCourse(classic).ref });
+    expect(changes).toBe(0);
+    expect(bob.session.course?.ref).toEqual(roomCourse(custom).ref);
+  });
+
   it('sends a course the joiner does not have, and the next host sends it on', async () => {
     const network = new MemoryNetwork();
     const room = makeRoomCode();

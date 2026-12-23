@@ -28,6 +28,8 @@ describe('isProtocolMessage', () => {
         players: [{ id: 'p1', name: 'host', colour: 0, device: 'desktop', away: true }],
       },
       { t: 'lobby', hostId: 'p1', players: [] },
+      { t: 'course', course: { id: 'classic', hash: 'abc' } },
+      { t: 'course', course: { id: 'my-x', hash: 'abc' }, courseData: { levels: [] } },
       { t: 'refused', reason: 'version mismatch', version: 1 },
       { t: 'ping', id: 1, t0: 1234.5 },
       { t: 'pong', id: 1, t0: 1234.5, t1: 1240.0 },
@@ -77,6 +79,9 @@ describe('isProtocolMessage', () => {
       { t: 'pong', id: 1, t0: 0, t1: -Infinity },
       { t: 'chat' },
       { t: 'chat', text: 123 },
+      { t: 'course' },
+      { t: 'course', course: { id: 'classic' } },
+      { t: 'course', course: { id: 'x'.repeat(65), hash: 'abc' } },
     ];
     for (const payload of hostile) expect(isProtocolMessage(payload)).toBe(false);
   });
