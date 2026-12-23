@@ -36,18 +36,6 @@
     box-shadow: 8px 8px 0 var(--accent-deep);
   }
 
-  /* As tall as the screen and level with it, as the console is in a climb:
-     starting one changes what the card holds, not its size or place.
-     --screen-top comes from layout.ts. */
-  #stage.wide-landing .overlay.landing {
-    align-items: start;
-    padding-top: var(--screen-top, 16px);
-  }
-
-  #stage.wide-landing .overlay.landing .screen {
-    height: var(--game-size);
-  }
-
   .overlay.landing .lede {
     font-size: 14px;
   }
