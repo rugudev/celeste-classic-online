@@ -121,6 +121,12 @@ button.topbar-icon:focus-visible {
   -webkit-user-select: none;
 }
 
+/* Until boot() has sized the screen and has a title to draw on it, it would be a
+   small black square. Hidden rather than removed: the layout measures it. */
+#stage:not(.ready) #screen {
+  visibility: hidden;
+}
+
 /* Carry the landing page's pixel frame into gameplay whenever there is room. */
 @media (min-width: 520px) {
   #stage.in-game #screen {
