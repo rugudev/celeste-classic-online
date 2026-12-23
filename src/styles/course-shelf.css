@@ -292,24 +292,33 @@
   box-shadow: 0 0 6px var(--fg);
 }
 
-/* Your best times on the chosen one, on a strip over it. */
-.shelf-bests {
+/* Your best times on the chosen one, on a strip over it, which opens its records. */
+button.shelf-bests {
   position: absolute;
   z-index: 9;
   left: 50%;
-  top: calc(var(--shelf-over) - var(--cart-half) - 30px);
+  top: calc(var(--shelf-over) - var(--cart-half) - 33px);
   display: flex;
   gap: 10px;
-  margin: 0;
-  padding: 3px 7px;
+  padding: 4px 8px;
   font-size: 11px;
+  font-weight: 700;
   line-height: 14px;
-  background: rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+  background: #000;
+  border-radius: 0;
   translate: -50% 0;
-  pointer-events: none;
 }
 
-.shelf-bests:empty {
+button.shelf-bests:is(:hover, :focus-visible) {
+  background: var(--accent);
+}
+
+button.shelf-bests:is(:hover, :focus-visible) .course-best-label {
+  color: var(--fg);
+}
+
+button.shelf-bests[hidden] {
   display: none;
 }
 

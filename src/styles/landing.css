@@ -593,10 +593,29 @@
   margin-right: auto;
 }
 
+/* As tall as the others, with its name: it takes the room they leave. */
+.tool-records {
+  flex: 1;
+  gap: 8px;
+  max-width: 130px;
+  aspect-ratio: auto;
+  margin-right: auto;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
 @media (max-width: 350px) {
   .card-tools {
     --tool-size: 44px;
     --tool-gap: 6px;
+  }
+
+  /* Clear of the times beside it. */
+  .course-banner > .course-go {
+    padding-inline: 5px;
+    letter-spacing: 0;
   }
 }
 

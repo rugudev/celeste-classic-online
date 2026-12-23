@@ -27,6 +27,8 @@ export interface OverlayCallbacks {
   onNameChange(name: string): void;
   onToggleMute(): void;
   onOpenSettings(): void;
+  /** Your records were asked for: on one course, or on all of them. */
+  onOpenRecords(course?: string): void;
   onPreferencesChange(patch: Partial<Preferences>): void;
   onLayoutChange?(): void;
   onSendChat(text: string): boolean;

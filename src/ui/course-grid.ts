@@ -8,8 +8,8 @@ import {
   courseFilters,
   courseFrame,
   describeCourse,
+  finishedMark,
   inFilter,
-  markFinished,
   showBests,
   type CourseCard,
   type CourseFilter,
@@ -139,7 +139,7 @@ export class CourseGrid {
         const b = button('course-square', undefined, () => this.pick(course.id));
         describeCourse(b, course);
         const pic = courseFrame(course, 'course-square-pic', 'course-square-art');
-        markFinished(pic, course);
+        pic.append(finishedMark(course.progress) ?? '');
         // How long a climb it is: the summit flag and the number of rooms.
         const size = el('span', 'course-rooms');
         size.append(flagIcon(2), String(course.rooms));

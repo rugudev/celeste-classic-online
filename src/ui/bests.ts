@@ -93,7 +93,8 @@ function withFinish(
   };
 }
 
-function runTime(run: RunRecord): BestTime {
+/** A run's time, as precisely as it was saved. */
+export function runTime(run: RunRecord): BestTime {
   if (run.ticks !== undefined) return { ticks: run.ticks };
   return { ticks: run.seconds * TICK_HZ + TICK_HZ - 1, whole: true };
 }

@@ -50,23 +50,30 @@ export function describeCourse(b: HTMLButtonElement, course: CourseCard): void {
   b.dataset.id = course.id;
   const { finished, full } = course.progress;
   const state = full ? ['finished with every strawberry'] : finished ? ['finished'] : [];
-  const times = bestTimes(course.progress).map(
-    ({ label, time }) => `${label.toLowerCase()} ${time}`,
-  );
-  const parts = [course.title, rooms, ...state, ...times];
+  const times = bestsText(course);
+  const parts = [course.title, rooms, ...state, ...(times ? [times] : [])];
   b.title = parts.join(' · ');
   b.setAttribute('aria-label', parts.join(', '));
 }
 
-/** Marks a course's picture as finished: a tick, or a strawberry with every one collected. */
-export function markFinished(frame: HTMLElement, { progress }: CourseCard): void {
+/**
+ * The mark of a finished course: a tick, or with every strawberry collected a
+ * strawberry instead, as that is a finish too. Null if it is not finished.
+ */
+export function finishedMark(progress: CourseProgress): HTMLSpanElement | null {
   if (progress.full) {
     const mark = el('span', 'course-done course-done-full');
     mark.append(strawberryIcon(2));
-    frame.append(mark);
-  } else if (progress.finished) {
-    frame.append(el('span', 'course-done', '✓'));
+    return mark;
   }
+  return progress.finished ? el('span', 'course-done', '✓') : null;
+}
+
+/** Your best times on `course` in words, or '' without any. */
+export function bestsText({ progress }: CourseCard): string {
+  return bestTimes(progress)
+    .map(({ label, time }) => `${label.toLowerCase()} ${time}`)
+    .join(', ');
 }
 
 /** Fills `line` with your best times on `course`, or leaves it empty if there are none. */

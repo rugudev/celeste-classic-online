@@ -41,6 +41,7 @@ import { coursePicture } from './ui/course-picture.ts';
 import { downloadJson } from './ui/dom.ts';
 import type { CourseCard } from './ui/course-card.ts';
 import { CourseSheet } from './ui/course-sheet.ts';
+import { RecordsSheet } from './ui/records-sheet.ts';
 import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
 import { finishingRoutes, loadRoutes, preferRoutes } from './ui/routes.ts';
 import type { PeerClimber } from './ui/height-bar.ts';
@@ -478,6 +479,7 @@ async function boot(): Promise<void> {
       onToggleMute: () => toggleMute(),
       onOpenSettings: () =>
         menu.isOpen || overlay.cards.isLandingSettingsOpen ? closeSettings() : openSettings(),
+      onOpenRecords: (course) => openRecords(course),
       onPreferencesChange: (patch) => applyPreferences(patch),
       onLayoutChange: () => layoutStage(overlay),
       onSendChat: (text) => session?.sendChat(text) ?? false,
@@ -538,6 +540,13 @@ async function boot(): Promise<void> {
     onClose: () => closeCourseSheet(),
   });
 
+  /** Your records, over the title screen. */
+  const records = new RecordsSheet(stage, () => records.close());
+
+  function openRecords(course?: string): void {
+    if (overlay.current === 'title') records.open(courseCards(), course);
+  }
+
   function openCourseSheet(): void {
     const solo = overlay.current === 'solo' && !session;
     const hosting = !!session && isHosting(session.roster());
@@ -588,8 +597,10 @@ async function boot(): Promise<void> {
 
   window.addEventListener('hashchange', () => {
     const next = inviteFromHash();
-    if (next) overlay.setInvite(next);
-    else if (overlay.current === 'invite') overlay.show('title');
+    if (next) {
+      records.close();
+      overlay.setInvite(next);
+    } else if (overlay.current === 'invite') overlay.show('title');
   });
 
   window.addEventListener('pagehide', () => {
@@ -611,7 +622,9 @@ async function boot(): Promise<void> {
     // Esc flips the console tab instead of blocking the live climb; in solo it
     // opens the pause/settings modal.
     if (e.key === 'Escape') {
-      if (courseSheet.isOpen) {
+      if (records.isOpen) {
+        records.close();
+      } else if (courseSheet.isOpen) {
         closeCourseSheet();
       } else if (menu.isOpen || overlay.cards.isLandingSettingsOpen) {
         closeSettings();
@@ -637,6 +650,7 @@ async function boot(): Promise<void> {
       !overlay.inGame &&
       !menu.isOpen &&
       !courseSheet.isOpen &&
+      !records.isOpen &&
       !overlay.cards.isLandingSettingsOpen &&
       overlay.cards.shelf.arrowKey(e)
     ) {

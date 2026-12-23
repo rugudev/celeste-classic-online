@@ -221,6 +221,40 @@ export function strawberryIcon(scale = 2, className = 'px'): SVGSVGElement {
   return node;
 }
 
+/** A trophy, for your records. */
+const TROPHY: readonly string[] = [
+  'ooooooooo',
+  'o.yyyyy.o',
+  'o.yyyyy.o',
+  '.oyyyyyo.',
+  '...yyy...',
+  '....y....',
+  '..yyyyy..',
+];
+
+export function trophyIcon(scale = 2, className = 'px'): SVGSVGElement {
+  const node = pixelSvg(9, 7, scale, className);
+  paint(node, TROPHY, { o: { fill: cssColour(9) }, y: { fill: cssColour(10) } });
+  return node;
+}
+
+/** A skull, for deaths. */
+const SKULL: readonly string[] = [
+  '.wwwww.',
+  'wwwwwww',
+  'w..w..w',
+  'w..w..w',
+  'www.www',
+  '.wwwww.',
+  '.w.w.w.',
+];
+
+export function skullIcon(scale = 2, className = 'px'): SVGSVGElement {
+  const node = pixelSvg(7, 7, scale, className);
+  paint(node, SKULL, { w: { fill: cssColour(7) } });
+  return node;
+}
+
 /** A strip of terrain, and an outlined tile above it where the next one goes: building rooms. */
 const BLOCKS: readonly string[] = [
   '....oooo',
