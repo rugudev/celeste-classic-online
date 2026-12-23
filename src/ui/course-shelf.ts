@@ -120,6 +120,19 @@ export class CourseShelf {
     this.onPick(id);
   }
 
+  /**
+   * The arrow keys anywhere on the page while the shelf is showing; true if it
+   * took the key. Not those pressed in the shelf, which it has already had.
+   */
+  arrowKey(e: KeyboardEvent): boolean {
+    const by = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+    if (by === 0 || !this.root.checkVisibility()) return false;
+    if (e.target instanceof Node && this.root.contains(e.target)) return false;
+    e.preventDefault();
+    this.step(by);
+    return true;
+  }
+
   /** Moves along the row: the one before or after the chosen one goes in. */
   private step(by: number): void {
     const list = this.list();

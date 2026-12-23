@@ -597,6 +597,18 @@ async function boot(): Promise<void> {
 
     if (isEditableTarget(e.target)) return;
 
+    // On the wide landing page, left and right go through the courses on the
+    // shelf without having to click into it first.
+    if (
+      !overlay.inGame &&
+      !menu.isOpen &&
+      !courseSheet.isOpen &&
+      !overlay.cards.isLandingSettingsOpen &&
+      overlay.cards.shelf.arrowKey(e)
+    ) {
+      return;
+    }
+
     const key = e.key.toLowerCase();
     if (key === 'm') {
       toggleMute();
