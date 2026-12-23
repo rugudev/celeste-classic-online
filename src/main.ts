@@ -37,6 +37,8 @@ import { inviteFromHash } from './ui/landing.ts';
 import { Overlay } from './ui/overlay.ts';
 import { Attract, RACER_COLOURS } from './ui/attract.ts';
 import { coursePicture } from './ui/course-picture.ts';
+import type { CourseCard } from './ui/course-grid.ts';
+import { CourseSheet } from './ui/course-sheet.ts';
 import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
 import { finishingRoutes, loadRoutes, preferRoutes } from './ui/routes.ts';
 import type { PeerClimber } from './ui/height-bar.ts';
@@ -248,6 +250,7 @@ async function boot(): Promise<void> {
     if (connection?.endsWithUs) updateUrlHash(null);
     tearDownSession();
     menu.close();
+    closeCourseSheet();
     resetControls();
     world.titleScreen();
   }
@@ -264,6 +267,20 @@ async function boot(): Promise<void> {
     overlay.show('title');
   }
 
+  /**
+   * The course for solo play and hosting, picked on the title card. The title
+   * race moves to it, so it shows what you chose.
+   */
+  function chooseCourse(id: string): void {
+    settings.course = id;
+    saveSettings(settings);
+    playing = selectedCourse();
+    bestEverLevel = loadBestLevel(playing.game.course);
+    showBestAltitude(bestEverLevel);
+    attract = new Attract(playing.game, playing.routes);
+    attract.showHints(settings.roomHints);
+  }
+
   function startSolo(): void {
     tearDownSession();
     updateUrlHash(null);
@@ -272,6 +289,18 @@ async function boot(): Promise<void> {
     soloRun = new SoloRun(playing.game.course);
 
     overlay.show('solo');
+    overlay.side.setSoloCourse(playing.game.course.title);
+  }
+
+  /** A solo climber switching course: the run so far is filed, and a new one starts. */
+  function switchSoloCourse(id: string): void {
+    finishSoloRun();
+    chooseCourse(id);
+    // The title card shows the course picked here too.
+    overlay.cards.setCourses(courseCards, id);
+    beginClimb(selectedCourse());
+    soloRun = new SoloRun(playing.game.course);
+    overlay.side.setSoloCourse(playing.game.course.title);
   }
 
   function enterRoom(code: string, rawName: string, isHost: boolean): void {
@@ -304,15 +333,31 @@ async function boot(): Promise<void> {
         const entry = roomEntry(room);
         if (!entry) return;
         session = room;
-        // Stepping down to a host whose room plays something else starts over there.
-        room.onCourseChange(() => {
+        // The host picked another course, or we stepped down to a host whose
+        // room plays something else: everyone starts over on it.
+        room.onCourseChange((by) => {
           const next = roomEntry(room);
-          if (next) beginClimb(next);
+          if (!next) return;
+          closeCourseSheet();
+          beginClimb(next);
+          overlay.side.setCourse(next.game.course.title);
+          const host = by === null ? undefined : room.roster().find((p) => p.id === by);
+          if (host) {
+            overlay.side.chat.addChat({
+              kind: 'system',
+              from: host.id,
+              name: host.name,
+              colour: host.colour,
+              isSelf: host.isSelf,
+              text: `${host.isSelf ? 'you' : host.name || 'unnamed'} switched the course to ${next.game.course.title}`,
+            });
+          }
         });
         // Touch controls may have come on while we were still connecting.
         room.setDevice(deviceNow());
         room.setAway(document.hidden);
         beginClimb(entry);
+        overlay.side.setCourse(entry.game.course.title);
         updateUrlHash(code);
         overlay.show('playing');
         overlay.side.setRoom(code);
@@ -322,7 +367,11 @@ async function boot(): Promise<void> {
         exitPlay();
         overlay.showError(detail);
       },
-      roster: (players) => overlay.side.setRoster(players),
+      roster: (players) => {
+        overlay.side.setRoster(players);
+        // Hosting can pass to someone else while the sheet is open.
+        if (!players.some((p) => p.isSelf && p.isHost)) closeCourseSheet();
+      },
       chat: (event) => overlay.side.chat.addChat(event),
     });
   }
@@ -345,6 +394,7 @@ async function boot(): Promise<void> {
 
   function openSettings(): void {
     if (!overlay.landing && !overlay.inGame) return;
+    closeCourseSheet();
     resetControls();
     if (overlay.landing) overlay.cards.openLandingSettings(settings);
     else menu.open(settings, overlay.current === 'solo');
@@ -367,16 +417,8 @@ async function boot(): Promise<void> {
     hud,
     {
       onSolo: () => startSolo(),
-      onCourseChange: (id) => {
-        settings.course = id;
-        saveSettings(settings);
-        // The title race moves to the course picked, so it shows what you chose.
-        playing = selectedCourse();
-        bestEverLevel = loadBestLevel(playing.game.course);
-        showBestAltitude(bestEverLevel);
-        attract = new Attract(playing.game, playing.routes);
-        attract.showHints(settings.roomHints);
-      },
+      onChangeCourse: () => openCourseSheet(),
+      onCourseChange: (id) => chooseCourse(id),
       onHost: (name) => {
         // Reuse the last room: a host who reloads would otherwise come back
         // under a new code, silently killing every link they had already sent.
@@ -434,17 +476,49 @@ async function boot(): Promise<void> {
   showSoundState();
   overlay.syncPreferences(settings);
   showBestAltitude(bestEverLevel);
-  overlay.cards.setCourses(
-    courses.map((entry) => ({
-      id: entry.game.course.id,
-      title: entry.game.course.title,
-      rooms: entry.game.course.summitLevel + 1,
-      raced: Attract.hasRoutes(entry.routes, entry.game),
-      mine: made.includes(entry),
-      picture: coursePicture(entry.game, assets.sprites),
-    })),
-    selectedCourse().game.course.id,
-  );
+  const courseCards: readonly CourseCard[] = courses.map((entry) => ({
+    id: entry.game.course.id,
+    title: entry.game.course.title,
+    rooms: entry.game.course.summitLevel + 1,
+    raced: Attract.hasRoutes(entry.routes, entry.game),
+    mine: made.includes(entry),
+    picture: coursePicture(entry.game, assets.sprites),
+  }));
+  overlay.cards.setCourses(courseCards, selectedCourse().game.course.id);
+
+  /** The sheet for switching course mid-climb: a room's host's, or a solo climber's. */
+  const courseSheet = new CourseSheet(stage, {
+    onSwitch: (id) => {
+      resetControls();
+      const entry = courses.find((c) => c.game.course.id === id);
+      if (!entry) return;
+      // Everyone hears of it through the session, the host included.
+      if (session) session.setCourse(roomCourse(entry));
+      else if (overlay.current === 'solo') switchSoloCourse(id);
+    },
+    onClose: () => closeCourseSheet(),
+  });
+
+  function openCourseSheet(): void {
+    const solo = overlay.current === 'solo' && !session;
+    const hosting = !!session?.roster().some((p) => p.isSelf && p.isHost);
+    if (!solo && !hosting) return;
+    menu.close();
+    resetControls();
+    courseSheet.open(
+      courseCards,
+      playing.game.course.id,
+      solo
+        ? 'switching starts your climb again at the first room'
+        : 'switching starts everyone again at the first room',
+    );
+  }
+
+  function closeCourseSheet(): void {
+    if (!courseSheet.isOpen) return;
+    courseSheet.close();
+    resetControls();
+  }
 
   /** Saves whatever has been recorded, and stops recording. */
   function finishRecording(): void {
@@ -503,7 +577,9 @@ async function boot(): Promise<void> {
     // Esc flips the console tab instead of blocking the live climb; in solo it
     // opens the pause/settings modal.
     if (e.key === 'Escape') {
-      if (menu.isOpen || overlay.cards.isLandingSettingsOpen) {
+      if (courseSheet.isOpen) {
+        closeCourseSheet();
+      } else if (menu.isOpen || overlay.cards.isLandingSettingsOpen) {
         closeSettings();
       } else if (overlay.side.chat.isChatSheetOpen) {
         overlay.side.chat.closeChatSheet();
@@ -528,7 +604,12 @@ async function boot(): Promise<void> {
       return;
     }
 
-    if ((key === 't' || e.key === '/') && !menu.isOpen && overlay.current === 'playing') {
+    if (
+      (key === 't' || e.key === '/') &&
+      !menu.isOpen &&
+      !courseSheet.isOpen &&
+      overlay.current === 'playing'
+    ) {
       resetControls();
       overlay.side.chat.openChatInput();
       e.preventDefault();
@@ -542,7 +623,7 @@ async function boot(): Promise<void> {
       if (overlay.inGame) {
         // Solo pauses behind the menu. A room cannot: everyone else is still
         // racing, so the climb runs on, just without anyone at the controls.
-        if (menu.isOpen && !session) return;
+        if ((menu.isOpen || courseSheet.isOpen) && !session) return;
         if (recorder) {
           input.update();
           const event = recorder.tick(input.btnBits());
@@ -559,7 +640,7 @@ async function boot(): Promise<void> {
           }
           return;
         }
-        if (menu.isOpen) {
+        if (menu.isOpen || courseSheet.isOpen) {
           world.update(NO_INPUT);
         } else {
           input.update();

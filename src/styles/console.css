@@ -21,6 +21,48 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* The course, in the head beside the room code or the best altitude. */
+.console-course {
+  flex: 1;
+  margin-left: 8px;
+}
+
+button.console-course-pick {
+  overflow: hidden;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  /* As tall as the room code beside it, so the two labels line up. */
+  line-height: 24px;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--fg);
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+/* Only where it can be switched: then the name says so, and lights up. */
+button.console-course-pick:not(:disabled)::after {
+  content: ' ▾';
+  color: var(--accent);
+}
+
+button.console-course-pick:not(:disabled):hover,
+button.console-course-pick:not(:disabled):focus-visible {
+  color: var(--accent-hover);
+  background: none;
+}
+
+button.console-course-pick:disabled,
+button.console-course-pick:disabled:hover {
+  opacity: 1;
+  cursor: default;
+  background: none;
+}
+
 .console-head-info {
   display: flex;
   flex-direction: column;
@@ -40,6 +82,48 @@
   font-weight: 700;
   letter-spacing: 0.16em;
   color: var(--fg);
+}
+
+/* Wide enough for LINK COPIED over the code, so the course beside it stays put. */
+.console-room {
+  min-width: 96px;
+}
+
+/* The room code is the way to copy the room's link: text, with a copy mark. */
+button.console-room-copy,
+button.roomline-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  color: var(--fg);
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+button.console-room-copy .px,
+button.roomline-copy .px {
+  color: var(--muted);
+}
+
+button.console-room-copy:hover,
+button.console-room-copy:focus-visible,
+button.roomline-copy:hover,
+button.roomline-copy:focus-visible {
+  background: none;
+}
+
+button.console-room-copy:hover .px,
+button.console-room-copy:focus-visible .px,
+button.roomline-copy:hover .px,
+button.roomline-copy:focus-visible .px {
+  color: var(--accent);
+}
+
+/* The label over the code, for a moment, says the link was copied. */
+.flashed {
+  color: var(--accent-hover);
 }
 
 .console-btn {
@@ -190,6 +274,15 @@ button.primary.console-cta {
 
 .roomline:empty {
   display: none;
+}
+
+.roomline-course {
+  color: var(--fg);
+}
+
+.roomline-course::before {
+  content: '· ';
+  color: var(--muted);
 }
 
 .roomline b {

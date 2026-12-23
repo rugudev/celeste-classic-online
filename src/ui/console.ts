@@ -1,5 +1,5 @@
 import { RoomChat } from './chat.ts';
-import { deviceIcon } from './icons.ts';
+import { deviceIcon, editorIcon } from './icons.ts';
 import type { OverlayCallbacks, ScreenName } from './overlay.ts';
 import { PICO8_PALETTE } from '../engine/palette.ts';
 import { ghostColour } from '../ghosts/render.ts';
@@ -53,13 +53,54 @@ export function readableNameColour(rgb: number): string {
   }
   return `#${shade.toString(16).padStart(6, '0')}`;
 }
+/**
+ * The course played, as a head shows it: its name under a COURSE label. Where
+ * it can be switched the name is a button, marked with a ▾, that does so.
+ */
+class CourseField {
+  readonly root = el('div', 'console-head-info console-course');
+  readonly pick: HTMLButtonElement;
+
+  constructor(onPick: () => void) {
+    this.pick = button('console-course-pick', undefined, onPick);
+    this.pick.disabled = true;
+    this.root.append(el('span', 'micro-label', 'COURSE'), this.pick);
+  }
+
+  set(title: string): void {
+    this.pick.textContent = title.toUpperCase();
+    this.pick.setAttribute('aria-label', `Course: ${title}`);
+  }
+
+  setEditable(editable: boolean, why = ''): void {
+    this.pick.disabled = !editable;
+    this.pick.title = editable ? why : '';
+  }
+}
+
 export class GameConsole {
   readonly chat: RoomChat;
   readonly gameConsole = el('aside', 'game-console hidden');
   private readonly consoleRoomHead = el('div', 'console-head');
+  /** The room code, which copies the room's link when clicked. */
+  private readonly roomLabel = el('span', 'micro-label', 'ROOM');
   private readonly consoleRoomCode = el('span', 'console-code');
-  private readonly consoleCopyBtn = button('console-btn', 'COPY LINK', () =>
-    this.copyShareLink(this.consoleCopyBtn, 'COPY LINK'),
+  private readonly consoleCopyBtn = button('console-room-copy', undefined, () =>
+    this.copyFromCode(this.roomLabel, 'ROOM', 'LINK COPIED'),
+  );
+  /** The same in the narrow layout's room line. */
+  private readonly lineRoomLabel = el('span', '', 'ROOM');
+  private readonly lineRoomCode = el('b');
+  private readonly lineCopyBtn = button('roomline-copy', undefined, () =>
+    this.copyFromCode(this.lineRoomLabel, 'ROOM', 'COPIED'),
+  );
+  /** The course played, in the head beside the room code or the best altitude. */
+  private readonly roomCourse = new CourseField(() => this.callbacks.onChangeCourse?.());
+  private readonly soloCourse = new CourseField(() => this.callbacks.onChangeCourse?.());
+  /** The same in the narrow layout's room line. */
+  private readonly lineCourseName = el('span', 'roomline-course');
+  private readonly lineCourseBtn = button('tiny hidden', 'CHANGE', () =>
+    this.callbacks.onChangeCourse?.(),
   );
   private readonly consoleSoloHead = el('div', 'console-head hidden');
   private readonly soloBestValue = el('span', 'console-code', '100 M');
@@ -87,7 +128,7 @@ export class GameConsole {
   private consoleTab: 'room' | 'settings' = 'room';
   /** Current room share parameters for copy-link buttons. */
   private activeRoomCode: string | null = null;
-  private readonly copyTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
+  private readonly copyTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 
   private solo = false;
   private visible = false;
@@ -105,13 +146,19 @@ export class GameConsole {
     this.chat = new RoomChat(callbacks, this.consoleRoomPane, this.consoleHostAlone, () =>
       this.setConsoleTab('room'),
     );
-    const roomInfo = el('div', 'console-head-info');
-    roomInfo.append(el('span', 'micro-label', 'ROOM'), this.consoleRoomCode);
-    this.consoleRoomHead.append(roomInfo, this.consoleCopyBtn);
+    const roomInfo = el('div', 'console-head-info console-room');
+    this.consoleCopyBtn.append(this.consoleRoomCode, editorIcon('copy', 2));
+    this.lineCopyBtn.append(this.lineRoomCode, editorIcon('copy', 2));
+    for (const b of [this.consoleCopyBtn, this.lineCopyBtn]) {
+      b.title = 'Copy the link to this room';
+    }
+    roomInfo.append(this.roomLabel, this.consoleCopyBtn);
+    this.consoleRoomHead.append(roomInfo, this.roomCourse.root);
 
     const soloInfo = el('div', 'console-head-info');
     soloInfo.append(el('span', 'micro-label', 'SOLO CLIMB · BEST'), this.soloBestValue);
-    this.consoleSoloHead.append(soloInfo);
+    this.consoleSoloHead.append(soloInfo, this.soloCourse.root);
+    this.soloCourse.setEditable(true, 'Climb another course');
 
     this.consoleTabs.setAttribute('role', 'tablist');
     this.roomTabBtn.replaceChildren(this.roomTabLabel, this.chat.roomTabBadge);
@@ -123,7 +170,11 @@ export class GameConsole {
       this.roomTabBtn,
       this.settingsTabBtn,
       this.consoleCopyBtn,
+      this.lineCopyBtn,
       this.hostAloneCopyBtn,
+      this.roomCourse.pick,
+      this.soloCourse.pick,
+      this.lineCourseBtn,
     );
     this.consoleTabs.append(this.roomTabBtn, this.settingsTabBtn);
 
@@ -175,6 +226,8 @@ export class GameConsole {
     this.activeRoomCode = null;
     this.roomLine.replaceChildren();
     this.roster.replaceChildren();
+    this.roomCourse.setEditable(false);
+    this.lineCourseBtn.classList.add('hidden');
     this.chat.reset();
   }
 
@@ -210,27 +263,54 @@ export class GameConsole {
     this.setConsoleTab(this.consoleTab === 'settings' ? 'room' : 'settings');
   }
 
-  private async copyShareLink(btn: HTMLButtonElement, defaultLabel: string): Promise<void> {
+  /** The room's link, or null outside a room. */
+  private shareLink(): string | null {
     const code = this.activeRoomCode;
-    if (!code) return;
-    // Built when the button is pressed, not when the room opens, so that a
-    // host who renames themselves mid-session shares the name they now have.
+    if (!code) return null;
+    // Built when it is copied, not when the room opens, so that a host who
+    // renames themselves mid-session shares the name they now have.
     const name = this.playerName();
     const from = name ? `&from=${encodeURIComponent(name)}` : '';
-    const link = `${location.origin}${location.pathname}#room=${code}${from}`;
+    return `${location.origin}${location.pathname}#room=${code}${from}`;
+  }
 
-    clearTimeout(this.copyTimers.get(btn));
+  /** Shows `text` in `target` for a moment, then `rest` again. */
+  private flash(target: HTMLElement, text: string, rest: string, ms = 1500): void {
+    clearTimeout(this.copyTimers.get(target));
+    target.textContent = text;
+    target.classList.add('flashed');
+    this.copyTimers.set(
+      target,
+      setTimeout(() => {
+        target.textContent = rest;
+        target.classList.remove('flashed');
+      }, ms),
+    );
+  }
+
+  private async copyShareLink(btn: HTMLButtonElement, defaultLabel: string): Promise<void> {
+    const link = this.shareLink();
+    if (!link) return;
     try {
       await navigator.clipboard.writeText(link);
-      btn.textContent = 'COPIED!';
-      this.copyTimers.set(
-        btn,
-        setTimeout(() => {
-          btn.textContent = defaultLabel;
-        }, 1500),
-      );
+      this.flash(btn, 'COPIED!', defaultLabel);
     } catch {
+      clearTimeout(this.copyTimers.get(btn));
       btn.textContent = link;
+    }
+  }
+
+  /** A click on the room code: the label over it says whether the link was copied. */
+  private async copyFromCode(label: HTMLElement, rest: string, done: string): Promise<void> {
+    const link = this.shareLink();
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      this.flash(label, done, rest);
+    } catch {
+      // As wide as LINK COPIED, so the head does not shift. The address bar
+      // holds the room's link too, without the sender's name.
+      this.flash(label, 'COPY FAILED', rest, 3000);
     }
   }
 
@@ -238,12 +318,38 @@ export class GameConsole {
   setRoom(code: string): void {
     this.activeRoomCode = code;
     this.consoleRoomCode.textContent = code;
+    this.lineRoomCode.textContent = code;
+    this.consoleCopyBtn.setAttribute('aria-label', `Room ${code}: copy its link`);
+    this.lineCopyBtn.setAttribute('aria-label', `Room ${code}: copy its link`);
     this.hostAloneCode.textContent = code;
-    this.consoleCopyBtn.textContent = 'COPY LINK';
     this.hostAloneCopyBtn.textContent = 'COPY INVITE LINK';
 
-    const copy = button('tiny', 'COPY LINK', () => this.copyShareLink(copy, 'COPY LINK'));
-    this.roomLine.replaceChildren(el('span', '', 'ROOM '), el('b', '', code), copy);
+    this.lineCourseBtn.title = 'Switch the room to another course';
+    this.roomLine.replaceChildren(
+      this.lineRoomLabel,
+      this.lineCopyBtn,
+      this.lineCourseName,
+      this.lineCourseBtn,
+    );
+  }
+
+  /** The course being played, by name. */
+  setCourse(title: string): void {
+    this.roomCourse.set(title);
+    this.soloCourse.set(title);
+    this.lineCourseName.textContent = title;
+  }
+
+  /** The narrow layout's line in a solo climb: the course, and a way to switch it. */
+  setSoloCourse(title: string): void {
+    this.setCourse(title);
+    this.lineCourseBtn.title = 'Climb another course';
+    this.lineCourseBtn.classList.remove('hidden');
+    this.roomLine.replaceChildren(
+      el('span', '', 'COURSE '),
+      this.lineCourseName,
+      this.lineCourseBtn,
+    );
   }
 
   setRoster(players: readonly PeerView[]): void {
@@ -269,6 +375,10 @@ export class GameConsole {
     };
 
     this.roster.replaceChildren(...players.map(makeChip));
+    // Only the host switches the course, and hosts can change hands.
+    const hosting = players.some((p) => p.isSelf && p.isHost);
+    this.roomCourse.setEditable(hosting, 'Switch the room to another course');
+    this.lineCourseBtn.classList.toggle('hidden', !hosting);
     this.roomTabLabel.textContent = players.length > 0 ? `ROOM (${players.length})` : 'ROOM';
 
     this.chat.mount(this.visible, players.length);

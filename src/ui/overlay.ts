@@ -19,6 +19,8 @@ export interface OverlayCallbacks {
   onSolo(): void;
   /** A different course was picked for solo play and hosting. */
   onCourseChange?(id: string): void;
+  /** The host asked to switch the room to another course. */
+  onChangeCourse?(): void;
   onHost(name: string): void;
   onJoin(code: string, name: string): void;
   onLeave(): void;
