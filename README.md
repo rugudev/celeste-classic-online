@@ -10,10 +10,10 @@ Watch the full showcase [on YouTube](https://www.youtube.com/watch?v=DhQXXZ76mkA
 
 ## Courses
 
-Besides the original mountain, the title card offers a **tutorial**: ten
+Besides the original mountain, the title card offers a **tutorial**: twelve
 rooms that teach one skill at a time (jumping, spikes, wall jumps, the dash
 sideways, up and diagonally, springs, balloons and crumbling blocks), then
-one that puts them together. Courses are JSON files in `public/courses/`,
+two that put them together. Courses are JSON files in `public/courses/`,
 played by the same engine as the mountain.
 
 A course can carry recorded clears of its rooms, in an optional `routes`

@@ -22,16 +22,16 @@ const SPAWN = 1;
 const FLAG = 118;
 
 describe('the tutorial course', () => {
-  it('has ten lessons and a summit, each with one place to land', () => {
-    expect(course.summitLevel).toBe(10);
-    expect(course.levels).toHaveLength(11);
+  it('has fourteen lessons and a summit, each with one place to land', () => {
+    expect(course.summitLevel).toBe(14);
+    expect(course.levels).toHaveLength(15);
     for (const level of course.levels) {
       expect(
         level.tiles.filter((t) => t === SPAWN),
         level.title,
       ).toHaveLength(1);
       expect(level.title).toBeTruthy();
-      expect(level.hint?.lines.length).toBeGreaterThan(0);
+      // Not every lesson has a hint: the later ones leave the room to speak.
       for (const line of level.hint?.lines ?? []) {
         expect(line.length).toBeLessThanOrEqual(MAX_HINT_LINE);
       }
@@ -42,7 +42,7 @@ describe('the tutorial course', () => {
   it('numbers its lessons in the banner, but not the summit', () => {
     const world = new World(game, { ...CART_TYPES });
     world.loadLevel(2);
-    expect(world.levelLabel()).toBe('lesson 3 of 10');
+    expect(world.levelLabel()).toBe('lesson 3 of 14');
     expect(world.levelTitle()).toBe('wall jump');
     world.loadLevel(course.summitLevel);
     expect(world.levelLabel()).toBeNull();

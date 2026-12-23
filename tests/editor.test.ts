@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { GROUND_TILES, groundTile, paintGround, retileAll } from '../src/editor/autotile.ts';
 import {
   blankLevel,
+  draftFileJson,
   draftFromJson,
   draftToJson,
   fromCourse,
@@ -21,6 +22,7 @@ import { format, resolveConfig } from 'prettier';
 import { classicCourse } from '../src/game/classic-course.ts';
 import { loadCartMap } from './helpers/cart.ts';
 import { MemoryStorage } from './helpers/storage.ts';
+import { parseCourseRoutes } from '../src/ui/routes.ts';
 
 const N = 16;
 const tutorial = parseCourse(
@@ -165,9 +167,12 @@ describe('saved course files', () => {
 
   it('are laid out as Prettier would, so they pass the lint', async () => {
     const draft = fromCourse(tutorial);
-    // Hints that fit on one line and ones that do not, and message texts.
+    // Hints that fit on one line and ones that do not, high enough on the
+    // screen for their lines, and message texts.
     draft.levels[0].hintLines = ['short', 'lines'];
+    draft.levels[0].hintY = 40;
     draft.levels[1].hintLines = ['x'.repeat(30), 'y'.repeat(30), 'z'.repeat(30), 'w'.repeat(30)];
+    draft.levels[1].hintY = 40;
     draft.levels[2].tiles[3 * N + 7] = Message.tile;
     syncMessages(draft.levels[2]);
     draft.levels[2].messages.set('7,3', 'a message#on two lines');
@@ -183,6 +188,10 @@ describe('saved course files', () => {
       resolve(import.meta.dirname, '../public/courses/tutorial.json'),
       'utf8',
     );
-    expect(jsonText(serializeCourse(toCourse(fromCourse(tutorial), true)))).toBe(file);
+    const routes = parseCourseRoutes(
+      (JSON.parse(file) as { routes?: unknown }).routes,
+      tutorial.levels.length,
+    );
+    expect(jsonText(draftFileJson(fromCourse(tutorial, Math.random, routes)))).toBe(file);
   });
 });
