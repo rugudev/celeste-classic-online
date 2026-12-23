@@ -11,6 +11,7 @@
 import { button, el, releaseOnClick } from './dom.ts';
 import { pixelText, uiIcon } from './icons.ts';
 import { KeySettings } from './key-settings.ts';
+import { placePopover } from './popover.ts';
 import {
   blitPreviewFrame,
   type SettingPreviewKey,
@@ -231,7 +232,7 @@ export class SettingsControls {
       if (this.previews) {
         const infoBtn = button('info-btn', undefined, () => {
           const mode = this.isTouch() ? 'inline' : 'float';
-          if (this.activeMode === mode && this.activeKey === infoKey) this.hidePreview();
+          if (this.activeMode === mode && this.activeKey === infoKey) this.closePreview();
           else this.showPreview(infoKey, infoBtn, mode);
         });
         infoBtn.setAttribute('aria-label', `About ${label} setting`);
@@ -241,7 +242,7 @@ export class SettingsControls {
           if (!this.isTouch()) this.showPreview(infoKey, infoBtn, 'float');
         };
         const hide = () => {
-          if (this.activeMode === 'float' && this.activeKey === infoKey) this.hidePreview();
+          if (this.activeMode === 'float' && this.activeKey === infoKey) this.closePreview();
         };
         infoBtn.addEventListener('mouseenter', show);
         infoBtn.addEventListener('focus', show);
@@ -259,7 +260,7 @@ export class SettingsControls {
       return wrap;
     };
 
-    this.keys = new KeySettings((keys) => onChange({ keys }), blurOnPointer);
+    this.keys = new KeySettings((keys) => onChange({ keys }), blurOnPointer, this.previews);
 
     const soundRow = el('div', 'row sound-row');
     soundRow.append(this.muteBtn, this.volume, this.volumeValue);
@@ -287,45 +288,13 @@ export class SettingsControls {
     return this.popover;
   }
 
-  private positionPopover(popoverEl: HTMLElement, anchor: HTMLButtonElement): void {
-    const pad = 12;
-    const gap = 12;
-    const popW = popoverEl.offsetWidth || 304;
-    const popH = popoverEl.offsetHeight || 200;
-    const anchorRect = anchor.getBoundingClientRect();
-    const panelRect = (
-      anchor.closest('.game-console, .screen') ?? this.root
-    ).getBoundingClientRect();
-
-    let left = panelRect.right + gap;
-    let top = anchorRect.top + anchorRect.height / 2 - popH / 2;
-
-    if (left + popW > window.innerWidth - pad) {
-      const flippedLeft = panelRect.left - gap - popW;
-      if (flippedLeft >= pad) {
-        left = flippedLeft;
-      } else {
-        // Narrow viewport: place centered above or below the row.
-        left = Math.max(pad, Math.min(window.innerWidth - popW - pad, panelRect.left));
-        top =
-          anchorRect.bottom + gap + popH <= window.innerHeight - pad
-            ? anchorRect.bottom + gap
-            : anchorRect.top - gap - popH;
-      }
-    }
-
-    top = Math.max(pad, Math.min(window.innerHeight - popH - pad, top));
-    popoverEl.style.left = `${Math.round(left)}px`;
-    popoverEl.style.top = `${Math.round(top)}px`;
-  }
-
   private showPreview(
     key: SettingPreviewKey,
     anchor: HTMLButtonElement,
     mode: 'float' | 'inline',
   ): void {
     if (!this.previews) return;
-    this.hidePreview();
+    this.closePreview();
     const view =
       mode === 'inline' ? buildPreviewView('settings-inline-preview') : this.ensurePopover();
     this.activeKey = key;
@@ -338,7 +307,7 @@ export class SettingsControls {
       this.infoRows.get(key)?.append(view.root);
     } else {
       view.root.classList.add('visible');
-      this.positionPopover(view.root, anchor);
+      placePopover(view.root, anchor, this.root);
     }
     this.startAnimationIfNeeded(view);
   }
@@ -380,8 +349,13 @@ export class SettingsControls {
     }
   }
 
-  /** Closes any open hover popover or inline preview drawer. */
+  /** Closes whatever is open over the settings, as they are hidden. */
   hidePreview(): void {
+    this.closePreview();
+    this.keys.close();
+  }
+
+  private closePreview(): void {
     this.stopAnimation();
     this.popover?.root.classList.remove('visible');
     this.clearInline();

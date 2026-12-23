@@ -257,53 +257,121 @@ body.touch-mode .seg button {
 .key-settings {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
-.key-settings .label {
-  width: 82px;
+/* Reset sits at the end of the heading's line, past the rule. */
+.key-settings .rule::after {
+  order: 1;
 }
 
-/* Three equal columns, so the keys line up from one action to the next. */
-.key-slots {
-  flex: 1;
-  min-width: 0;
+.key-settings .rule button {
+  order: 2;
+  padding: 2px 6px;
+  font-size: 10px;
+}
+
+.key-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 
-button.key-slot {
+.key-card {
+  --move: #29adff;
   min-width: 0;
-  padding: 4px 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.key-card.jump {
+  --move: #00e436;
+}
+
+/* Looking up and down only aims the dash, so the three go together. */
+.key-card.dash,
+.key-card.up,
+.key-card.down {
+  --move: #ff77a8;
+}
+
+.key-card.playing {
+  border-color: var(--move);
+}
+
+.key-scene {
+  position: relative;
+  display: flex;
+  justify-content: center;
   overflow: hidden;
-  font-size: 12px;
+  background: #000;
+}
+
+/* Twice its pixels exactly, so they stay square; a narrow card crops the sides. */
+.key-scene canvas {
+  flex: none;
+  width: 112px;
+  height: 48px;
+  image-rendering: pixelated;
+}
+
+.key-name {
+  position: absolute;
+  top: 2px;
+  left: 5px;
+  font-size: 11px;
+  line-height: 14px;
+  background: #000;
+  color: var(--move);
+}
+
+.key-slots {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+}
+
+button.key-slot {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 2px;
+  overflow: hidden;
+  font-size: 11px;
   white-space: nowrap;
   text-overflow: ellipsis;
   text-transform: uppercase;
+  background: #000;
   border-radius: 0;
 }
 
 button.key-slot.add {
+  flex: 0 1 22px;
   color: var(--muted);
-  background: transparent;
   border-style: dashed;
 }
 
-button.key-slot.add:hover {
-  color: var(--fg);
-  background: var(--accent-deep);
+button.key-slot:hover {
+  color: #000;
+  background: var(--move);
+  border-color: var(--move);
 }
 
 button.key-slot.waiting {
-  color: #fff;
-  background: var(--accent);
-  border-color: var(--accent);
+  color: #000;
+  background: var(--move);
+  border-color: var(--fg);
 }
 
-/* Room for two lines, so a longer message does not move the rows. */
-.hint.key-hint {
-  min-height: 3em;
+.key-popover {
+  width: 250px;
+}
+
+.key-popover .pop-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--fg);
 }
 
 /* A phone or tablet has no keys to press. */

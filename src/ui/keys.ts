@@ -29,6 +29,16 @@ const ACTION_BUTTONS = {
 export type KeyAction = keyof typeof ACTION_BUTTONS;
 export const KEY_ACTIONS = Object.keys(ACTION_BUTTONS) as readonly KeyAction[];
 
+/** What the menu calls them: up and down move nothing, they aim the dash. */
+export const ACTION_NAMES: Readonly<Record<KeyAction, string>> = {
+  left: 'left',
+  right: 'right',
+  up: 'look up',
+  down: 'look down',
+  jump: 'jump',
+  dash: 'dash',
+};
+
 /** Each action's keys. Every action has at least one, and no key is in two. */
 export type KeyBindings = Readonly<Record<KeyAction, readonly string[]>>;
 

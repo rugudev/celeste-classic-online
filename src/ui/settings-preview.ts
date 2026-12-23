@@ -21,6 +21,8 @@ import {
   updateGhostHair,
   type Ghost,
 } from '../ghosts/render.ts';
+import { filmMove, type MovePreview } from './key-previews.ts';
+import type { KeyAction } from './keys.ts';
 
 export type SettingPreviewKey = 'players' | 'names' | 'dashes' | 'hints';
 
@@ -138,6 +140,7 @@ function findHintRoom(game: GameData): number {
  */
 export class SettingsPreviewBank {
   private readonly cache = new Map<SettingPreviewKey, SettingPreviewSpec>();
+  private readonly moves = new Map<KeyAction, MovePreview>();
   private room0: World | null = null;
 
   /** `game` is the classic course: the previews show its rooms. */
@@ -152,6 +155,15 @@ export class SettingsPreviewBank {
     const built = this.build(key);
     this.cache.set(key, built);
     return built;
+  }
+
+  /** What a control does, for its card in the settings. */
+  move(action: KeyAction): MovePreview {
+    const cached = this.moves.get(action);
+    if (cached) return cached;
+    const filmed = filmMove(this.assets, action);
+    this.moves.set(action, filmed);
+    return filmed;
   }
 
   private getRoom0(): World {
@@ -347,13 +359,18 @@ export class SettingsPreviewBank {
   }
 }
 
-/** Paints a `PREVIEW_W` x `PREVIEW_H` ABGR frame onto a canvas at 1:1 native pixels. */
-export function blitPreviewFrame(canvas: HTMLCanvasElement, pixels: Uint32Array): void {
-  if (canvas.width !== PREVIEW_W) canvas.width = PREVIEW_W;
-  if (canvas.height !== PREVIEW_H) canvas.height = PREVIEW_H;
+/** Paints an ABGR frame, `PREVIEW_W` x `PREVIEW_H` by default, onto a canvas at 1:1 native pixels. */
+export function blitPreviewFrame(
+  canvas: HTMLCanvasElement,
+  pixels: Uint32Array,
+  width = PREVIEW_W,
+  height = PREVIEW_H,
+): void {
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  const imageData = ctx.createImageData(PREVIEW_W, PREVIEW_H);
+  const imageData = ctx.createImageData(width, height);
   new Uint32Array(imageData.data.buffer).set(pixels);
   ctx.putImageData(imageData, 0, 0);
 }
