@@ -292,7 +292,8 @@ export class CourseShelf {
     const stepX = CART_W / 2 + SPACE + STEP_W / 2;
     this.prev.style.setProperty('--x', `${mid - stepX}px`);
     this.next.style.setProperty('--x', `${mid + stepX}px`);
-    this.prev.disabled = at <= 0;
-    this.next.disabled = at < 0 || at >= list.length - 1;
+    // Not `disabled`, which would take the focus away, and the arrow keys with it.
+    this.prev.setAttribute('aria-disabled', String(at <= 0));
+    this.next.setAttribute('aria-disabled', String(at < 0 || at >= list.length - 1));
   }
 }
