@@ -62,6 +62,12 @@ export function createLayout(
   scanlines.setAttribute('aria-hidden', 'true');
   stage.append(scanlines);
   let scanKey = '';
+  /** Behind the wide landing page's screen: its rim, the rim's shadow and its light (layout.css). */
+  const glow = document.createElement('div');
+  glow.className = 'screen-glow hidden';
+  glow.setAttribute('aria-hidden', 'true');
+  stage.append(glow);
+  let glowKey = '';
   const heightBar = new HeightBar(stage, gameArea, topbar, sprites);
   /**
    * Keeps landing and gameplay layouts in step with the window and screen:
@@ -147,6 +153,23 @@ export function createLayout(
           width: `${width}px`,
           height: `${height}px`,
           backgroundSize: `100% ${Number(width) / SCREEN_W}px`,
+        });
+      }
+    }
+
+    const glowAt = wideLand
+      ? [screenBox.left, screenBox.top, screenBox.width, screenBox.height].map(Math.round).join(',')
+      : '';
+    if (glowAt !== glowKey) {
+      glowKey = glowAt;
+      glow.classList.toggle('hidden', glowAt === '');
+      if (glowAt !== '') {
+        const [left, top, width, height] = glowAt.split(',');
+        Object.assign(glow.style, {
+          left: `${left}px`,
+          top: `${top}px`,
+          width: `${width}px`,
+          height: `${height}px`,
         });
       }
     }

@@ -159,9 +159,116 @@ button.topbar-icon:focus-visible {
   gap: 14px;
 }
 
-#stage:is(.wide-game, .wide-landing) #screen {
+#stage.wide-game #screen {
   outline: 2px solid var(--fg);
   box-shadow: 8px 8px 0 var(--accent-deep);
+}
+
+/* On the wide landing page the title race is glass rather than a framed
+   picture: a dark rim, its corners cut in pixel steps, darker towards them, a
+   sheen across the top left and its blue light on the page round it. The rim,
+   its shadow and the light are .screen-glow behind (placed by layout.ts); the
+   darkening and the sheen lie over the race, under the course shelf. */
+#stage.wide-landing {
+  --glass-corners: polygon(
+    8px 0,
+    calc(100% - 8px) 0,
+    calc(100% - 8px) 4px,
+    calc(100% - 4px) 4px,
+    calc(100% - 4px) 8px,
+    100% 8px,
+    100% calc(100% - 8px),
+    calc(100% - 4px) calc(100% - 8px),
+    calc(100% - 4px) calc(100% - 4px),
+    calc(100% - 8px) calc(100% - 4px),
+    calc(100% - 8px) 100%,
+    8px 100%,
+    8px calc(100% - 4px),
+    4px calc(100% - 4px),
+    4px calc(100% - 8px),
+    0 calc(100% - 8px),
+    0 8px,
+    4px 8px,
+    4px 4px,
+    8px 4px
+  );
+  --rim-corners: polygon(
+    12px 0,
+    calc(100% - 12px) 0,
+    calc(100% - 12px) 4px,
+    calc(100% - 8px) 4px,
+    calc(100% - 8px) 8px,
+    calc(100% - 4px) 8px,
+    calc(100% - 4px) 12px,
+    100% 12px,
+    100% calc(100% - 12px),
+    calc(100% - 4px) calc(100% - 12px),
+    calc(100% - 4px) calc(100% - 8px),
+    calc(100% - 8px) calc(100% - 8px),
+    calc(100% - 8px) calc(100% - 4px),
+    calc(100% - 12px) calc(100% - 4px),
+    calc(100% - 12px) 100%,
+    12px 100%,
+    12px calc(100% - 4px),
+    8px calc(100% - 4px),
+    8px calc(100% - 8px),
+    4px calc(100% - 8px),
+    4px calc(100% - 12px),
+    0 calc(100% - 12px),
+    0 12px,
+    4px 12px,
+    4px 8px,
+    8px 8px,
+    8px 4px,
+    12px 4px
+  );
+}
+
+#stage.wide-landing #screen {
+  clip-path: var(--glass-corners);
+}
+
+#stage.wide-landing #canvas-col {
+  position: relative;
+}
+
+#stage.wide-landing #canvas-col::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 50%;
+  width: var(--game-size);
+  height: var(--game-size);
+  translate: -50% 0;
+  pointer-events: none;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 35%);
+  box-shadow:
+    inset 0 0 80px rgba(0, 0, 0, 0.5),
+    inset 0 0 0 3px #000;
+  clip-path: var(--glass-corners);
+}
+
+.screen-glow {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  box-shadow: 0 0 70px 10px rgba(41, 173, 255, 0.3);
+}
+
+.screen-glow::before,
+.screen-glow::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  background: #000;
+  clip-path: var(--rim-corners);
+}
+
+/* The rim's hard shadow, as the cartridges have. */
+.screen-glow::before {
+  translate: 10px 12px;
+  opacity: 0.55;
 }
 
 #stage.wide-landing #workspace {
