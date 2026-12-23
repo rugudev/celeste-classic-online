@@ -15,6 +15,11 @@ const SIDE_SPACE = 2 * STAGE_PAD + CONSOLE_WIDTH + CONSOLE_GAP;
 const MOUNTAIN_MIN_RESERVE = 136;
 /** Room below the wide game screen for the keycap controls hint and padding. */
 const GAME_CHROME_H = 56;
+/**
+ * How far up the wide title screen the course shelf (course-shelf.ts) lies
+ * over it: the scanlines stop there. Matches `--shelf-over` in landing.css.
+ */
+const SHELF_OVER = 104;
 
 export function createLayout(
   stage: HTMLElement,
@@ -73,6 +78,10 @@ export function createLayout(
     stage.classList.toggle('in-game', overlay.inGame);
     stage.classList.toggle('wide-game', widePlay);
     stage.classList.toggle('wide-landing', wideLand);
+    // Over the screen's foot, and only for choosing a course: an invitation's
+    // course is the host's.
+    const shelf = wideLand && overlay.cards.current === 'title';
+    stage.classList.toggle('with-shelf', shelf);
     if (wide !== nextWide) {
       wide = nextWide;
       resize();
@@ -86,6 +95,11 @@ export function createLayout(
       height: rect.height,
     });
     const screenBox = box(canvas.getBoundingClientRect());
+    if (shelf) {
+      // How far the floor is below the screen, for what stands on it there.
+      const below = Math.round(origin.height - screenBox.top - screenBox.height);
+      stage.style.setProperty('--below-screen', `${below}px`);
+    }
 
     // The topbar's name starts where the screen's leading box starts: the card
     // on landing, the console or the canvas in a game. Measured rather than
@@ -122,11 +136,11 @@ export function createLayout(
     }
 
     // One dark line per row of the screen's pixels, so they sit on its grid.
+    // Not over the course shelf, whose cartridges they would stripe.
+    const scanHeight = screenBox.height - (shelf ? SHELF_OVER : 0);
     const scan = overlay.inGame
       ? ''
-      : [screenBox.left, screenBox.top, screenBox.width, screenBox.height]
-          .map(Math.round)
-          .join(',');
+      : [screenBox.left, screenBox.top, screenBox.width, scanHeight].map(Math.round).join(',');
     if (scan !== scanKey) {
       scanKey = scan;
       scanlines.classList.toggle('hidden', scan === '');

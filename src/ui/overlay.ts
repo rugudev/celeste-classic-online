@@ -74,6 +74,8 @@ export class Overlay {
       el('div', 'version', VERSION_LABEL),
     );
     workspace.prepend(this.side.gameConsole);
+    // Under the canvas; shown only on the wide title screen (layout.ts, layout.css).
+    canvasCol.append(this.cards.shelf.root);
     // The controls hint comes first, so the keys are always directly under the
     // canvas instead of after however much room and roster happens to be there.
     this.footer.replaceChildren(

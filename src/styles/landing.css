@@ -377,7 +377,7 @@
   letter-spacing: 0.1em;
   color: #c2c3c7;
   text-decoration: none;
-  border: 1px dashed var(--muted);
+  border: 1px dashed #c2c3c7;
 }
 
 .course-make:hover,
@@ -583,4 +583,515 @@
  */
 .slot {
   display: contents;
+}
+
+/* -- course shelf: cartridges under the wide title screen (ui/course-shelf.ts) */
+
+.course-shelf {
+  display: none;
+}
+
+/* Over the screen's foot, and out of the layout: the screen and the card are
+   where and as big as they are in a climb. */
+#stage.with-shelf #canvas-col {
+  position: relative;
+}
+
+#stage.with-shelf .course-shelf {
+  /* How far up the screen it lies: the deck's top half, the lift on hover and
+     the fade. SHELF_OVER in ui/layout.ts stops the scanlines there. */
+  --shelf-over: 104px;
+  /* Below the screen's edge: the deck's bottom half and the tags, in the room
+     a climb keeps there for the controls hint. */
+  --shelf-under: 60px;
+  /* A cartridge's size, and half its height: the deck straddles the edge. */
+  --cart-w: 90px;
+  --cart-h: 110px;
+  --cart-half: 55px;
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: calc(var(--game-size) - var(--shelf-over));
+  display: block;
+  width: var(--game-size);
+  height: calc(var(--shelf-over) + var(--shelf-under));
+  margin-left: calc(var(--game-size) / -2);
+}
+
+/* A fade up from the screen's foot, so the cartridges read over the race. */
+#stage.with-shelf .course-shelf::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: var(--shelf-over);
+  background: linear-gradient(to bottom, rgba(10, 11, 16, 0) 0, rgba(10, 11, 16, 0.85) 62%);
+  pointer-events: none;
+}
+
+/* It spans the stage, over the shelf: only the card takes clicks. */
+#stage.with-shelf .overlay.landing {
+  pointer-events: none;
+}
+
+#stage.with-shelf .overlay.landing > * {
+  pointer-events: auto;
+}
+
+/* The shelf does the banner's job. */
+#stage.with-shelf .course-banner {
+  display: none;
+}
+
+/* And the card keeps main's size: the course page, which the shelf's ALL
+   COURSES opens, lies over the other steps instead of being one of the steps
+   that set the card's height, and its squares scroll. */
+#stage.with-shelf .title-steps {
+  position: relative;
+}
+
+#stage.with-shelf .title-steps > .course-page {
+  position: absolute;
+  inset: 0;
+}
+
+#stage.with-shelf .course-page .course-scroll {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+
+/* The opening in the screen's bottom edge at its left end, opposite the tags.
+   It shows only what is below the edge, so the plugged cartridge is half in. */
+.shelf-slot {
+  position: absolute;
+  top: var(--shelf-over);
+  left: 24px;
+  width: calc(var(--cart-w) + 16px);
+  height: var(--shelf-under);
+  overflow: hidden;
+}
+
+/* The mouth, in front of the cartridge coming out of it. */
+.shelf-slot::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 8px;
+  box-sizing: border-box;
+  background: #000;
+  border: 2px solid var(--fg);
+  border-top: 0;
+}
+
+/* A cartridge on its way between the deck and the slot (course-shelf.ts). */
+.course-shelf > .shelf-flying {
+  position: fixed;
+  z-index: 10;
+  margin: 0 !important;
+  pointer-events: none;
+}
+
+.shelf-slot > .shelf-cart {
+  position: absolute;
+  bottom: 5px;
+  left: 8px;
+  cursor: default;
+}
+
+/* The course editor: a big blank cartridge on the floor, leaning on the
+   screen's right side, under the mountain gauge (course-shelf.ts). */
+.shelf-maker {
+  --maker-h: 150px;
+  position: absolute;
+  left: calc(100% + 14px);
+  top: calc(var(--shelf-over) + var(--below-screen, 60px) - var(--maker-h) - 6px);
+  width: 100px;
+  height: var(--maker-h);
+  rotate: -7deg;
+  transform-origin: 0 100%;
+  color: var(--fg);
+  text-decoration: none;
+  transition: rotate 200ms;
+}
+
+/* Its shadow on the floor. */
+.shelf-maker::after {
+  content: '';
+  position: absolute;
+  left: -6px;
+  right: -14px;
+  bottom: -5px;
+  height: 5px;
+  background: rgba(0, 0, 0, 0.55);
+  rotate: 7deg;
+  transform-origin: 0 0;
+}
+
+.shelf-maker-body {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 7px 7px 0;
+  background: #1d2030;
+  border: 2px solid var(--fg);
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+  transition: translate 200ms;
+}
+
+.shelf-maker-label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: #000;
+  border: 2px dashed var(--accent);
+}
+
+.shelf-maker-text {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0.1em;
+  text-align: center;
+  width: 8ch;
+}
+
+.shelf-maker-grip {
+  height: 12px;
+  margin: 6px -7px 0;
+  background: repeating-linear-gradient(90deg, #3a3f58 0 4px, #1d2030 4px 8px);
+}
+
+/* Picked up: it stands straight and the label lights. */
+.shelf-maker:is(:hover, :focus-visible) {
+  rotate: 0deg;
+}
+
+.shelf-maker:is(:hover, :focus-visible) .shelf-maker-body {
+  translate: 0 -8px;
+}
+
+.shelf-maker:is(:hover, :focus-visible) .shelf-maker-label {
+  border-style: solid;
+  background: var(--accent);
+}
+
+/* A cartridge's place while it is on its way back to it: empty, as the gap. */
+.shelf-cart.shelf-awaited {
+  background: rgba(10, 11, 16, 0.9);
+  outline: 2px dashed var(--muted);
+  outline-offset: -2px;
+}
+
+.shelf-cart.shelf-awaited .shelf-cart-body {
+  visibility: hidden;
+}
+
+/* The plugged cartridge's place in the deck, empty: the rest stay put. */
+.shelf-gap {
+  position: relative;
+  flex: none;
+  width: var(--cart-w);
+  height: var(--cart-h);
+  box-sizing: border-box;
+  background: rgba(10, 11, 16, 0.9);
+  border: 2px dashed var(--muted);
+  transition: translate 160ms;
+}
+
+/* The cartridges, overlapping like a dealt deck, across the screen's bottom
+   edge: half over the screen, half below it. */
+.shelf-deck {
+  /* The tags' width, at the edge's right end. */
+  --tags-w: 170px;
+  /* Room kept either side of the deck, which stays in the middle: the tags,
+     and the end cartridges stepping aside. */
+  --beside: calc(2 * (var(--tags-w) + 44px));
+  position: absolute;
+  bottom: calc(var(--shelf-under) - var(--cart-half));
+  left: 6px;
+  right: 6px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+}
+
+/* Each over the last, closer the more there are, but never so close that one
+   shows less than a strip. `--gaps` is the count less one (course-shelf.ts). */
+.shelf-deck > :is(.shelf-cart, .shelf-gap, .shelf-all) + :is(.shelf-cart, .shelf-gap, .shelf-all) {
+  margin-left: calc(
+    clamp(18px, (100% - var(--beside) - var(--cart-w)) / var(--gaps), 35px) - var(--cart-w)
+  );
+}
+
+.shelf-cart,
+.shelf-all {
+  position: relative;
+  flex: none;
+  width: var(--cart-w, 90px);
+  padding: 0;
+  font: inherit;
+  color: var(--fg);
+  text-align: center;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+  transition: translate 160ms;
+}
+
+/* The button stays put; the cartridge drawn in it is what moves. */
+.shelf-cart-body {
+  display: flex;
+  flex-direction: column;
+  padding: 5px 5px 0;
+  background: #5f574f;
+  /* A cartridge's cut corner. */
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+  transition:
+    translate 160ms,
+    filter 160ms;
+}
+
+.shelf-cart:hover,
+.shelf-all:hover,
+.shelf-tag:hover {
+  color: var(--fg);
+  background: none;
+}
+
+.shelf-deck > .shelf-cart .shelf-cart-body {
+  filter: brightness(0.75);
+}
+
+/* The one under the mouse rises out of the deck, lit, and its neighbours step aside. */
+.shelf-deck > .shelf-cart:is(:hover, :focus-visible) {
+  z-index: 5;
+}
+
+.shelf-deck > .shelf-cart:is(:hover, :focus-visible) .shelf-cart-body {
+  translate: 0 -28px;
+  filter: none;
+}
+
+.shelf-deck > .shelf-cart:hover ~ :is(.shelf-cart, .shelf-gap, .shelf-all),
+.shelf-deck > .shelf-cart:focus-visible ~ :is(.shelf-cart, .shelf-gap, .shelf-all) {
+  translate: 38px 0;
+}
+
+.shelf-deck > :is(.shelf-cart, .shelf-gap):has(~ .shelf-cart:hover),
+.shelf-deck > :is(.shelf-cart, .shelf-gap):has(~ .shelf-cart:focus-visible) {
+  translate: -38px 0;
+}
+
+.shelf-cart:focus-visible {
+  outline: none;
+}
+
+.shelf-cart:focus-visible .shelf-cart-body {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+  clip-path: none;
+}
+
+/* The plugged one: lit, its label light, the accent round it. */
+.shelf-cart[aria-pressed='true'] {
+  color: #000;
+}
+
+.shelf-cart[aria-pressed='true'] .shelf-cart-body {
+  background: #c2c3c7;
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: 4px 4px 0 var(--accent-deep);
+  clip-path: none;
+}
+
+.shelf-cart[aria-pressed='true']:hover {
+  color: #000;
+}
+
+.shelf-cart-label {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  background: #000;
+  border: 2px solid #000;
+}
+
+.shelf-cart-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.shelf-cart-rooms {
+  position: absolute;
+  left: 2px;
+  bottom: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--fg);
+  background: rgba(0, 0, 0, 0.8);
+}
+
+.shelf-cart-name {
+  padding: 3px 1px 2px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The ridged grip along a cartridge's foot. */
+.shelf-cart-grip {
+  height: 7px;
+  margin: 0 -5px;
+  background: repeating-linear-gradient(90deg, #3d3833 0 3px, #5f574f 3px 6px);
+}
+
+.shelf-cart[aria-pressed='true'] .shelf-cart-grip {
+  background: repeating-linear-gradient(90deg, #83769c 0 3px, #c2c3c7 3px 6px);
+}
+
+/* The way to every course, past a dozen: a cartridge's outline, empty. */
+.shelf-all {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--cart-h);
+  padding: 0 4px;
+  background: #12131a;
+  outline: 2px dashed var(--border);
+  outline-offset: -2px;
+}
+
+.shelf-all:hover,
+.shelf-all:focus-visible {
+  background: #12131a;
+  outline: 2px solid var(--fg);
+}
+
+.shelf-all-text {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.3;
+}
+
+/* The categories: tags on strings hanging from the screen's bottom edge, at
+   its right end, each a little lower than the last. */
+.shelf-tags {
+  position: absolute;
+  top: var(--shelf-over);
+  right: 10px;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.shelf-tags:empty {
+  display: none;
+}
+
+button.shelf-tag {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  color: #000;
+  background: #c2c3c7;
+  border: 0;
+  border-radius: 0;
+  /* The string's length: each tag hangs lower than the last. */
+  --drop: 6px;
+  margin-top: var(--drop);
+  rotate: -5deg;
+  transform-origin: 50% 0;
+  transition:
+    rotate 160ms,
+    background-color 160ms;
+}
+
+/* Each tag's string, up to the edge. */
+button.shelf-tag::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  height: var(--drop);
+  border-left: 1px dashed #c2c3c7;
+}
+
+button.shelf-tag:nth-child(2) {
+  --drop: 14px;
+  rotate: 4deg;
+}
+
+button.shelf-tag:nth-child(3) {
+  --drop: 22px;
+  rotate: -3deg;
+}
+
+.shelf-tag-count {
+  color: #5f574f;
+}
+
+/* The one in use hangs straight, in red. */
+button.shelf-tag:hover,
+button.shelf-tag:focus-visible {
+  rotate: 0deg;
+  color: #000;
+  background: var(--fg);
+}
+
+button.shelf-tag[aria-pressed='true'] {
+  rotate: 0deg;
+  color: var(--fg);
+  background: var(--accent);
+}
+
+button.shelf-tag[aria-pressed='true'] .shelf-tag-count {
+  color: var(--fg);
+}
+
+button.shelf-tag:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shelf-cart,
+  .shelf-cart-body,
+  .shelf-maker,
+  .shelf-maker-body,
+  .shelf-gap,
+  .shelf-all,
+  button.shelf-tag {
+    transition: none;
+  }
 }

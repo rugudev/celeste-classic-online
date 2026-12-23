@@ -3,6 +3,7 @@ import type { ConnectionError } from '../net/connection.ts';
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
 import { CourseGrid, roomCount, type CourseCard } from './course-grid.ts';
+import { CourseShelf } from './course-shelf.ts';
 import { button, el } from './dom.ts';
 import {
   IDLE_CLIMBER_SPRITE,
@@ -76,9 +77,22 @@ export class Landing {
   private readonly choiceRooms = el('span');
   /** The course page: every course as a square of its first room, the chosen one lit. */
   private readonly courseGrid = new CourseGrid((id) => {
+    this.shelf.select(id);
     this.showCourse();
     this.callbacks.onCourseChange?.(id);
   });
+  /**
+   * The courses as cartridges across the screen's foot, on the wide landing
+   * page in place of the banner. The overlay puts it in the canvas's column.
+   */
+  readonly shelf = new CourseShelf(
+    (id) => {
+      this.courseGrid.select(id);
+      this.showCourse();
+      this.callbacks.onCourseChange?.(id);
+    },
+    () => this.setTitleStep('courses'),
+  );
 
   private readonly nameInput = el('input', 'field');
   private readonly codeInput = el('input', 'field code');
@@ -310,6 +324,7 @@ export class Landing {
   setCourses(courses: readonly CourseCard[], selected: string): void {
     const chosen = courses.find((c) => c.id === selected)?.id ?? courses[0]?.id ?? '';
     this.courseGrid.setCourses(courses, chosen);
+    this.shelf.setCourses(courses, chosen);
     this.showCourse();
   }
 
