@@ -662,79 +662,78 @@
   min-height: 0;
 }
 
-/* The course editor: a big blank cartridge on the floor, leaning on the
-   screen's right side, under the mountain gauge (course-shelf.ts). */
+/* The course editor: a wooden sign hanging on two ropes from the screen's
+   bottom edge, at its right end (course-shelf.ts). */
 .shelf-maker {
-  --maker-h: 150px;
+  --rope: 10px;
   position: absolute;
-  left: calc(100% + 14px);
-  top: calc(var(--shelf-over) + var(--below-screen, 60px) - var(--maker-h) - 6px);
-  width: 100px;
-  height: var(--maker-h);
-  rotate: -7deg;
-  transform-origin: 0 100%;
+  right: 8px;
+  top: var(--shelf-over);
+  z-index: 5;
+  padding-top: var(--rope);
   color: var(--fg);
   text-decoration: none;
-  transition: rotate 200ms;
+  rotate: -2deg;
+  transform-origin: 50% 0;
+  transition: rotate 160ms;
 }
 
-/* Its shadow on the floor. */
+/* The ropes, up to the edge. */
+.shelf-maker::before,
 .shelf-maker::after {
   content: '';
   position: absolute;
-  left: -6px;
-  right: -14px;
-  bottom: -5px;
-  height: 5px;
-  background: rgba(0, 0, 0, 0.55);
-  rotate: 7deg;
-  transform-origin: 0 0;
+  top: 0;
+  height: var(--rope);
+  border-left: 2px solid #c2c3c7;
 }
 
-.shelf-maker-body {
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  height: 100%;
-  padding: 7px;
-  background: #1d2030;
-  border: 2px solid var(--fg);
-  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
-  transition: translate 200ms;
+.shelf-maker::before {
+  left: 14px;
 }
 
-.shelf-maker-label {
-  flex: 1;
+.shelf-maker::after {
+  right: 14px;
+}
+
+.shelf-maker-board {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 10px;
-  background: #000;
-  border: 2px dashed var(--accent);
+  gap: 6px;
+  padding: 5px 8px;
+  background: #ab5236;
+  border: 2px solid #000;
+  box-shadow:
+    inset 0 -3px 0 #7e2553,
+    3px 3px 0 rgba(0, 0, 0, 0.5);
+  transition: background-color 160ms;
 }
 
 .shelf-maker-text {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
-  line-height: 1.5;
-  letter-spacing: 0.1em;
-  text-align: center;
-  width: 8ch;
+  line-height: 1.25;
+  letter-spacing: 0.08em;
+  /* COURSE over EDITOR, so the sign is narrow. */
+  width: 6ch;
 }
 
-/* Picked up: it stands straight and the label lights. */
+/* Under the mouse it hangs straight, lit. */
 .shelf-maker:is(:hover, :focus-visible) {
   rotate: 0deg;
 }
 
-.shelf-maker:is(:hover, :focus-visible) .shelf-maker-body {
-  translate: 0 -8px;
+.shelf-maker:is(:hover, :focus-visible) .shelf-maker-board {
+  background: var(--accent);
 }
 
-.shelf-maker:is(:hover, :focus-visible) .shelf-maker-label {
-  border-style: solid;
-  background: var(--accent);
+.shelf-maker:focus-visible {
+  outline: none;
+}
+
+.shelf-maker:focus-visible .shelf-maker-board {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
 }
 
 /* The cartridges in a row along the screen's bottom edge, half over it and
@@ -901,10 +900,10 @@ button.shelf-step:disabled {
 }
 
 /* The way to every course, past a dozen: a cartridge's outline, empty, at
-   the edge's right end. */
+   the edge's right end, left of the course editor's sign. */
 .shelf-all {
   position: absolute;
-  right: 8px;
+  right: var(--past-maker, 8px);
   top: calc(var(--shelf-over) - var(--cart-half));
   display: flex;
   flex-direction: column;
@@ -1042,7 +1041,7 @@ button.shelf-tag:focus-visible {
   .shelf-cart,
   .shelf-cart-body,
   .shelf-maker,
-  .shelf-maker-body,
+  .shelf-maker-board,
   .shelf-all,
   button.shelf-tag {
     transition: none;

@@ -48,10 +48,7 @@ export class CourseShelf {
    */
   private readonly tags = el('div', 'shelf-tags');
   private readonly all = button('shelf-all', undefined, () => this.onBrowse());
-  /**
-   * The way to the course editor: a big blank cartridge standing on the floor,
-   * leaning on the screen's right side, under the mountain gauge.
-   */
+  /** The way to the course editor: a sign on two ropes from the edge's right end. */
   private readonly maker = el('a', 'shelf-maker');
   /** The cartridges made so far, made as they come into view. */
   private readonly carts = new Map<string, HTMLButtonElement>();
@@ -87,11 +84,9 @@ export class CourseShelf {
     this.maker.target = '_blank';
     this.maker.rel = 'noopener';
     this.maker.title = 'Make or change a course, in a new tab';
-    const label = el('span', 'shelf-maker-label');
-    label.append(blocksIcon(3), el('span', 'shelf-maker-text', 'COURSE EDITOR'));
-    const body = el('span', 'shelf-maker-body');
-    body.append(label);
-    this.maker.append(body);
+    const board = el('span', 'shelf-maker-board');
+    board.append(blocksIcon(2), el('span', 'shelf-maker-text', 'COURSE EDITOR'));
+    this.maker.append(board);
     this.root.append(this.row, this.prev, this.next, this.tags, this.all, this.maker);
     // How many fit beside the chosen one depends on the screen's width.
     new ResizeObserver(() => this.place(false)).observe(this.root);
@@ -232,7 +227,7 @@ export class CourseShelf {
 
     // The chosen one is under the middle of the screen, the rest stacked either
     // side as deep as there is room for between the tags, at the edge's left
-    // end, and ALL COURSES, if it is there, at its right end.
+    // end, and the course editor, with ALL COURSES if it is there, at its right.
     const width = this.root.clientWidth;
     const mid = Math.round(width / 2);
     const near = CART_W + STEP_W + 2 * SPACE;
@@ -242,7 +237,8 @@ export class CourseShelf {
       (first ?? 0) + TAG_GAP / 2 + (last ?? 0) / 2,
     );
     const leftEnd = 2 * SPACE + (tags.length > 0 ? tagsWide + 2 * SPACE : 0);
-    const rightEnd = width - 2 * SPACE - (browse ? CART_W + 2 * SPACE : 0);
+    this.all.style.setProperty('--past-maker', `${3 * SPACE + this.maker.offsetWidth}px`);
+    const rightEnd = width - 4 * SPACE - this.maker.offsetWidth - (browse ? CART_W + 2 * SPACE : 0);
     /** How far the row reaches from the middle with `beside` either side, packed tight. */
     const reach = (beside: number): number =>
       beside === 0 ? CART_W / 2 + SPACE + STEP_W : near + CART_W / 2 + (beside - 1) * LEAST_PEEK;

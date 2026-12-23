@@ -95,11 +95,6 @@ export function createLayout(
       height: rect.height,
     });
     const screenBox = box(canvas.getBoundingClientRect());
-    if (shelf) {
-      // How far the floor is below the screen, for what stands on it there.
-      const below = Math.round(origin.height - screenBox.top - screenBox.height);
-      stage.style.setProperty('--below-screen', `${below}px`);
-    }
 
     // The topbar's name starts where the screen's leading box starts: the card
     // on landing, the console or the canvas in a game. Measured rather than
