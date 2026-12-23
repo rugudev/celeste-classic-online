@@ -9,6 +9,9 @@ import {
   SCREEN_W,
   type GfxAssets,
 } from '../src/engine/gfx.ts';
+import type { Level } from '../src/game/course.ts';
+import { CART_TYPES } from '../src/game/objects/index.ts';
+import { World } from '../src/game/world.ts';
 import type { GhostState } from '../src/ghosts/interp.ts';
 import {
   blockedDither,
@@ -21,7 +24,9 @@ import {
   dashStencil,
   drawGhost,
   hintAlpha,
+  drawGhostArrows,
   drawGhosts,
+  ghostTerrain,
   ghostColour,
   GHOST_COLOURS,
   DASH_FRAMES,
@@ -838,5 +843,80 @@ describe('ghost display preferences', () => {
     solid.cls(0);
     drawGhost(solid, ghost, { showName: false });
     expect(smoke).toBeLessThan(solid.screen.filter((v) => v === 7).length);
+  });
+});
+
+describe('in a room larger than the screen', () => {
+  const level = (width: number, height: number): Level => ({
+    tiles: new Uint8Array(width * height),
+    width,
+    height,
+  });
+  /** A world with the camera in the middle of a 64x64 room, or in one of one screen. */
+  function worldOf(size: number): World {
+    const course = {
+      formatVersion: 1,
+      id: 'test',
+      title: 'test',
+      levels: [level(size, size)],
+      summitLevel: 0,
+    };
+    const world = new World({ course, flags: new Uint8Array(256) }, CART_TYPES);
+    world.placeCamera({ x: size * 4 - 4, y: size * 4 - 4 });
+    return world;
+  }
+  /** Where the arrow for someone at (x, y) in the 64x64 room is drawn: its box on screen. */
+  function arrowFor(x: number, y: number, world = worldOf(64), over = {}): number[] | null {
+    const gfx = new Gfx(makeAssets());
+    const ghost = createGhost('a', 'a', 10);
+    ghost.state = state({ x, y, ...over });
+    drawGhostArrows(gfx, [ghost], world);
+    const lit = [...gfx.screen.keys()].filter((i) => gfx.screen[i] === 10);
+    if (lit.length === 0) return null;
+    const xs = lit.map((i) => i % SCREEN_W);
+    const ys = lit.map((i) => Math.floor(i / SCREEN_W));
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
+
+  // The view is 192..319 both ways.
+  it('points an arrow at anyone out of view, level with them', () => {
+    expect(arrowFor(100, 252)).toEqual([2, 61, 5, 67]);
+    expect(arrowFor(400, 252)).toEqual([122, 61, 125, 67]);
+    expect(arrowFor(252, 100)).toEqual([61, 2, 67, 5]);
+    expect(arrowFor(252, 400)).toEqual([61, 122, 67, 125]);
+  });
+
+  it('keeps arrows whole in the corners', () => {
+    expect(arrowFor(0, 100)).toEqual([2, 3, 5, 9]);
+  });
+
+  it('draws none for those in view, in other rooms or dead, nor in a room of one screen', () => {
+    expect(arrowFor(200, 200)).toBeNull();
+    expect(arrowFor(186, 200)).toBeNull();
+    expect(arrowFor(100, 252, worldOf(64), { room: 1 })).toBeNull();
+    expect(arrowFor(100, 252, worldOf(64), { dead: true })).toBeNull();
+    expect(arrowFor(60, -30, worldOf(16))).toBeNull();
+  });
+
+  it('draws ghosts and asks for hints where the camera is', () => {
+    const world = worldOf(64);
+    const gfx = new Gfx(makeAssets());
+    const ghost = createGhost('a', '', 10);
+    ghost.state = state({ x: 252, y: 252 });
+    resetGhostHair(ghost);
+    const asked: number[][] = [];
+    world.particles = [];
+    world.clouds = [];
+    world.draw(gfx, (g) =>
+      drawGhosts(g, [ghost], 0, {
+        ...ghostTerrain(world, true),
+        hidden: (...box) => {
+          asked.push(box);
+          return [];
+        },
+      }),
+    );
+    expect(asked).toEqual([[192, 192, 128, 128]]);
+    expect(gfx.screen[64 * SCREEN_W + 64]).toBe(10);
   });
 });

@@ -29,6 +29,16 @@ import { Player } from './player.ts';
  */
 export const PLATFORM_CYCLE = 2900;
 
+/**
+ * The same for a room of any width in pixels: PLATFORM_CYCLE for the cart's
+ * 128. A crossing is the room and 17 px more, and thirteen of them at 0.65 px
+ * a tick take a whole number of ticks. 0.65 is not exact in fixed point, so in
+ * wide rooms a step can fall a tick early or late: a pixel, on every peer alike.
+ */
+export function platformCycle(roomWidth: number): number {
+  return 20 * (roomWidth + 17);
+}
+
 // port of: platform
 export class Platform extends GameObject {
   /** Drawn behind the main terrain layer, with big_chest. */

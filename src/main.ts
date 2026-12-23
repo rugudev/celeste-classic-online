@@ -15,6 +15,7 @@ import { Input, isEditableTarget } from './engine/input.ts';
 import { startLoop } from './engine/loop.ts';
 import { strawberryCount } from './game/strawberries.ts';
 import { hairColour } from './game/hair.ts';
+import { platformCycle } from './game/objects/platform.ts';
 import type { Player } from './game/objects/player.ts';
 import { CART_TYPES } from './game/objects/index.ts';
 import { classicGame } from './game/classic-course.ts';
@@ -29,7 +30,7 @@ import {
 } from './courses.ts';
 import { NO_INPUT, type GameData } from './game/types.ts';
 import { World } from './game/world.ts';
-import { GHOST_COLOURS, drawGhosts, ghostTerrain } from './ghosts/render.ts';
+import { GHOST_COLOURS, drawGhostArrows, drawGhosts, ghostTerrain } from './ghosts/render.ts';
 import { RoomConnection } from './net/connection.ts';
 import type { Device } from './net/protocol.ts';
 import type { PeerView, Session } from './net/session.ts';
@@ -722,7 +723,7 @@ async function boot(): Promise<void> {
         session?.tick(world, tickCount);
         // One clock for the room's moving platforms, so a peer's ghost is not
         // drawn riding a cloud that sits elsewhere in your world - issue #8.
-        const phase = session?.platformPhase() ?? null;
+        const phase = session?.platformPhase(platformCycle(world.roomWidth)) ?? null;
         if (phase !== null) world.syncPlatforms(phase);
         tickCount++;
 
@@ -784,6 +785,7 @@ async function boot(): Promise<void> {
             ...ghostTerrain(world, settings.roomHints),
           });
         });
+        if (ghosts) drawGhostArrows(gfx, ghosts.visibleGhosts(), world);
       }
       gfx.present(ctx);
     },
