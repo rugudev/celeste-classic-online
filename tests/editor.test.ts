@@ -13,6 +13,8 @@ import {
   syncMessages,
   toCourse,
 } from '../src/editor/draft.ts';
+import { paintTiles } from '../src/editor/paint.ts';
+import { allowedSide, resizeLevel } from '../src/editor/resize.ts';
 import { jsonText } from '../src/editor/json-text.ts';
 import { deleteDraft, loadDrafts, loadPlayableCourses, saveDraft } from '../src/editor/saved.ts';
 import { courseHash, parseCourse, serializeCourse } from '../src/game/course-file.ts';
@@ -43,20 +45,21 @@ describe('the ground brush', () => {
       const tiles = level.tiles.slice();
       const ground = [...tiles.keys()].filter((i) => GROUND_TILES.has(tiles[i]));
       for (const i of ground) tiles[i] = 0;
-      for (const i of ground) paintGround(tiles, i % N, Math.floor(i / N), true);
+      for (const i of ground) paintGround({ ...level, tiles }, i % N, Math.floor(i / N), true);
       expect(Array.from(tiles), level.title).toEqual(Array.from(level.tiles));
     }
   });
 
   it('fixes the neighbours of a cell it paints or clears', () => {
     const tiles = new Uint8Array(N * N);
-    for (let x = 4; x <= 6; x++) paintGround(tiles, x, 8, true);
+    const room = { tiles, width: N, height: N };
+    for (let x = 4; x <= 6; x++) paintGround(room, x, 8, true);
     expect([tiles[8 * N + 4], tiles[8 * N + 5], tiles[8 * N + 6]]).toEqual([
       groundTile(false, false, false, true),
       groundTile(false, false, true, true),
       groundTile(false, false, true, false),
     ]);
-    paintGround(tiles, 5, 8, false);
+    paintGround(room, 5, 8, false);
     expect(tiles[8 * N + 5]).toBe(0);
     expect(tiles[8 * N + 4]).toBe(groundTile(false, false, false, false));
   });
@@ -191,5 +194,92 @@ describe('saved course files', () => {
     );
     const routes = parseCourseRoutes(JSON.parse(file), tutorial.levels.length);
     expect(jsonText(draftFileJson(fromCourse(tutorial, Math.random, routes)))).toBe(file);
+  });
+});
+
+describe('rooms larger than the screen', () => {
+  const right = { x: 'right', y: 'top' } as const;
+  const left = { x: 'left', y: 'bottom' } as const;
+  const at = (l: ReturnType<typeof blankLevel>, x: number, y: number): number =>
+    l.tiles[y * l.width + x];
+
+  it('grow at the sides asked, taking the floor, the spawn and messages along', () => {
+    const level = blankLevel();
+    level.tiles[13 * N + 5] = Message.tile;
+    level.messages.set('5,13', 'hello');
+    expect(resizeLevel(level, 40, 30, right)).toEqual({ x: 0, y: 14 });
+    expect([level.width, level.height, level.tiles.length]).toEqual([40, 30, 1200]);
+    expect(at(level, 2, 27)).toBe(PlayerSpawn.tile);
+    expect([...level.messages]).toEqual([['5,27', 'hello']]);
+    syncMessages(level);
+    expect([...level.messages]).toEqual([['5,27', 'hello']]);
+    // The floor used to run off the room's side. Now it ends in the open.
+    expect(at(level, 15, 28)).toBe(groundTile(false, true, true, false));
+
+    expect(resizeLevel(level, 50, 32, left)).toEqual({ x: 10, y: 0 });
+    expect(at(level, 12, 27)).toBe(PlayerSpawn.tile);
+    expect([...level.messages.keys()]).toEqual(['15,27']);
+  });
+
+  it('shrink back to what they were, dropping what no longer fits', () => {
+    const level = blankLevel();
+    const before = level.tiles.slice();
+    resizeLevel(level, 40, 40, right);
+    level.tiles[3 * 40 + 30] = Message.tile;
+    syncMessages(level);
+    resizeLevel(level, 16, 16, right);
+    expect(level.messages.size).toBe(0);
+    // Its floor runs off the sides again, so its ends are drawn without an edge.
+    const spots = [...before.keys()].filter((i) => !GROUND_TILES.has(before[i]));
+    for (const i of spots) expect(level.tiles[i]).toBe(before[i]);
+    for (const i of before.keys()) {
+      expect(GROUND_TILES.has(level.tiles[i])).toBe(GROUND_TILES.has(before[i]));
+    }
+  });
+
+  it('keep to the sizes a course file may have', () => {
+    expect([1, 16, 17.4, 500, NaN].map((n) => allowedSide(n, 16))).toEqual([16, 16, 17, 128, 16]);
+    expect(allowedSide(100, 64)).toBe(64);
+  });
+
+  it('are painted to their own edges', () => {
+    const level = blankLevel();
+    resizeLevel(level, 40, 20, right);
+    paintTiles(level, { kind: 'tile', name: 'x', tile: 64, size: 2 }, 39, 19, false);
+    expect(at(level, 39, 19)).toBe(64);
+    expect(level.tiles).toHaveLength(800);
+    paintTiles(level, { kind: 'tile', name: 'x', tile: 64, size: 2 }, 30, 5, false);
+    expect([at(level, 30, 5), at(level, 31, 5), at(level, 30, 6), at(level, 31, 6)]).toEqual([
+      64, 65, 80, 81,
+    ]);
+  });
+
+  it('are kept in drafts and files, and drafts from before them still read', () => {
+    const draft = newDraft();
+    resizeLevel(draft.levels[0], 40, 20, right);
+    const again = draftFromJson(JSON.parse(JSON.stringify(draftToJson(draft))));
+    expect(again).toEqual(draft);
+    const course = parseCourse(draftFileJson(draft));
+    expect([course.formatVersion, course.levels[0].width]).toEqual([2, 40]);
+    expect(fromCourse(course).levels[0].tiles).toEqual(draft.levels[0].tiles);
+
+    const old = draftToJson(newDraft());
+    for (const level of old.levels) {
+      delete level.width;
+      delete level.height;
+    }
+    expect(draftFromJson(old)?.levels[0].width).toBe(16);
+    for (const width of [8, 1e9, 16.5, 'wide']) {
+      const bad = { ...old, levels: [{ ...old.levels[0], width }] };
+      expect(draftFromJson(bad)).toBeNull();
+    }
+  });
+
+  it('say when a room holds too much to be played', () => {
+    const draft = newDraft();
+    const level = draft.levels[0];
+    resizeLevel(level, 64, 64, right);
+    level.tiles.fill(22, 0, 300);
+    expect(problems(draft)).toEqual(['Level 1 has more than 256 objects.']);
   });
 });

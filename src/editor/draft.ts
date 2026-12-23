@@ -9,6 +9,7 @@
 
 import {
   MAX_LEVELS,
+  MAX_LEVEL_SIDE,
   hexToTiles,
   isCourseId,
   parseCourse,
@@ -16,9 +17,10 @@ import {
   tilesToHex,
 } from '../game/course-file.ts';
 import {
-  COURSE_FORMAT,
   SCREEN_TILES,
+  formatFor,
   type Course,
+  type Level,
   type LevelHint,
   type LevelProp,
 } from '../game/course.ts';
@@ -35,7 +37,10 @@ const N = SCREEN_TILES;
 const HINT_Y = 12;
 
 export interface DraftLevel {
+  /** Tile numbers, row by row, `width` x `height`. */
   tiles: Uint8Array;
+  width: number;
+  height: number;
   title: string;
   /** A song to start on arriving here, or none to keep what is playing. */
   music: number | null;
@@ -90,6 +95,8 @@ export function blankLevel(): DraftLevel {
   tiles[13 * N + 2] = PlayerSpawn.tile;
   return {
     tiles,
+    width: N,
+    height: N,
     title: '',
     music: null,
     hintLines: [],
@@ -160,10 +167,29 @@ export function draftFileJson(draft: Draft): object {
 export function syncMessages(level: DraftLevel): void {
   const cells = new Set<string>();
   level.tiles.forEach((t, i) => {
-    if (t === Message.tile) cells.add(`${i % N},${Math.floor(i / N)}`);
+    if (t === Message.tile) cells.add(`${i % level.width},${Math.floor(i / level.width)}`);
   });
   for (const key of [...level.messages.keys()]) if (!cells.has(key)) level.messages.delete(key);
   for (const key of cells) if (!level.messages.has(key)) level.messages.set(key, '');
+}
+
+/** A room of the draft as the game plays it. */
+function toLevel(level: DraftLevel): Level {
+  const props: LevelProp[] = [...level.messages].map(([key, text]) => {
+    const [x, y] = key.split(',').map(Number);
+    return { x, y, text };
+  });
+  const lines = level.hintLines.map((l) => l.trimEnd()).filter((l) => l.length > 0);
+  const hint: LevelHint | undefined = lines.length > 0 ? { lines, y: level.hintY } : undefined;
+  return {
+    tiles: level.tiles.slice(),
+    width: level.width,
+    height: level.height,
+    ...(level.title.trim() ? { title: level.title.trim() } : {}),
+    ...(level.music === null ? {} : { music: level.music }),
+    ...(props.length > 0 ? { props } : {}),
+    ...(hint ? { hint } : {}),
+  };
 }
 
 /**
@@ -171,27 +197,12 @@ export function syncMessages(level: DraftLevel): void {
  * the id its file has, rather than the one it has in this browser.
  */
 export function toCourse(draft: Draft, forFile = false): Course {
+  const levels = draft.levels.map(toLevel);
   return {
-    formatVersion: COURSE_FORMAT,
+    formatVersion: formatFor(levels),
     id: forFile && draft.fileId ? draft.fileId : draft.id,
     title: draft.title.trim() || 'Untitled',
-    levels: draft.levels.map((level) => {
-      const props: LevelProp[] = [...level.messages].map(([key, text]) => {
-        const [x, y] = key.split(',').map(Number);
-        return { x, y, text };
-      });
-      const lines = level.hintLines.map((l) => l.trimEnd()).filter((l) => l.length > 0);
-      const hint: LevelHint | undefined = lines.length > 0 ? { lines, y: level.hintY } : undefined;
-      return {
-        tiles: level.tiles.slice(),
-        width: N,
-        height: N,
-        ...(level.title.trim() ? { title: level.title.trim() } : {}),
-        ...(level.music === null ? {} : { music: level.music }),
-        ...(props.length > 0 ? { props } : {}),
-        ...(hint ? { hint } : {}),
-      };
-    }),
+    levels,
     summitLevel: draft.levels.length - 1,
     ...(draft.levelLabel.trim() ? { levelLabel: draft.levelLabel.trim() } : {}),
   };
@@ -218,6 +229,8 @@ export function fromCourse(
       for (const p of level.props ?? []) messages.set(`${p.x},${p.y}`, p.text ?? '');
       const draft: DraftLevel = {
         tiles: level.tiles.slice(),
+        width: level.width,
+        height: level.height,
         title: level.title ?? '',
         music: level.music ?? null,
         hintLines: [...(level.hint?.lines ?? [])],
@@ -265,6 +278,9 @@ interface DraftJson {
   levelLabel: string;
   levels: {
     tiles: string;
+    /** Missing in drafts from before rooms could be resized: one screen. */
+    width?: number;
+    height?: number;
     title: string;
     music: number | null;
     hintLines: string[];
@@ -282,6 +298,8 @@ export function draftToJson(draft: Draft): DraftJson {
     levelLabel: draft.levelLabel,
     levels: draft.levels.map((l) => ({
       tiles: tilesToHex(l.tiles),
+      width: l.width,
+      height: l.height,
       title: l.title,
       music: l.music,
       hintLines: [...l.hintLines],
@@ -294,6 +312,14 @@ export function draftToJson(draft: Draft): DraftJson {
 
 const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback);
 
+/** A stored room's width or height, or null if it cannot be one. */
+function side(v: unknown): number | null {
+  if (v === undefined) return N;
+  return Number.isInteger(v) && (v as number) >= N && (v as number) <= MAX_LEVEL_SIDE
+    ? (v as number)
+    : null;
+}
+
 /** A stored draft, or null if it is not one. Kept loose: problems() says what is wrong. */
 export function draftFromJson(json: unknown): Draft | null {
   if (typeof json !== 'object' || json === null) return null;
@@ -303,7 +329,10 @@ export function draftFromJson(json: unknown): Draft | null {
   for (const raw of j.levels as unknown[]) {
     if (typeof raw !== 'object' || raw === null) return null;
     const l = raw as Record<string, unknown>;
-    const tiles = hexToTiles(l.tiles, N * N);
+    const width = side(l.width);
+    const height = side(l.height);
+    if (width === null || height === null) return null;
+    const tiles = hexToTiles(l.tiles, width * height);
     if (!tiles) return null;
     const messages = new Map<string, string>();
     if (typeof l.messages === 'object' && l.messages !== null) {
@@ -311,6 +340,8 @@ export function draftFromJson(json: unknown): Draft | null {
     }
     const level: DraftLevel = {
       tiles,
+      width,
+      height,
       title: str(l.title),
       music: typeof l.music === 'number' ? l.music : null,
       hintLines: Array.isArray(l.hintLines) ? l.hintLines.map((x) => str(x)) : [],

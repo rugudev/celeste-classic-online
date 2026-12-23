@@ -5,7 +5,7 @@
 
 import type { Gfx } from '../engine/gfx.ts';
 import { MAX_LEVEL_TITLE } from '../game/course-file.ts';
-import type { Level } from '../game/course.ts';
+import { fitsScreen, type Level } from '../game/course.ts';
 import { drawRoomPicture } from '../ui/course-picture.ts';
 import { button, el } from '../ui/dom.ts';
 import { editorIcon, flagIcon } from '../ui/icons.ts';
@@ -81,6 +81,11 @@ export class LevelSquares {
     const number = el('span', 'ed-square-number');
     if (summit) number.append(flagIcon(1));
     number.append(String(i + 1));
+    if (!fitsScreen(level)) {
+      const size = el('span', 'ed-square-size', `${level.width}x${level.height}`);
+      size.title = 'Larger than the screen: the picture shows where you start';
+      number.append(size);
+    }
     if (level.music !== null) {
       const music = el('span', 'ed-square-music');
       music.title = `Music on arrival: ${level.music < 0 ? 'stop' : `song ${level.music}`}`;
