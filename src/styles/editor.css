@@ -137,13 +137,17 @@ body {
   color: var(--fg);
 }
 
-/* RECORD and PLAY: their icons in colour. */
+/* WATCH, RECORD and PLAY: their icons in colour. */
 .ed-play {
   color: #00e436;
 }
 
 .ed-record {
   color: var(--accent);
+}
+
+.ed-watch {
+  color: #29adff;
 }
 
 .ed-run > span {
@@ -164,6 +168,12 @@ body {
   color: var(--accent);
   background: var(--surface);
   border-color: var(--accent);
+}
+
+.ed-watch:hover {
+  color: #29adff;
+  background: var(--surface);
+  border-color: #29adff;
 }
 
 /* Running: STOP, white on red. */
@@ -315,6 +325,10 @@ body {
   pointer-events: none;
   background: var(--warn);
   border: 2px solid #000;
+}
+
+.ed-badge.quiet {
+  background: #c2c3c7;
 }
 
 .ed-badge.blocking {

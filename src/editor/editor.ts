@@ -14,7 +14,7 @@
 import { Gfx } from '../engine/gfx.ts';
 import type { Pico8Audio } from '../engine/audio.ts';
 import { Input, isEditableTarget } from '../engine/input.ts';
-import { startLoop, type Loop } from '../engine/loop.ts';
+import { TICK_HZ, startLoop, type Loop } from '../engine/loop.ts';
 import type { CartAssets } from '../assets.ts';
 import {
   LEVEL_TILES,
@@ -32,7 +32,13 @@ import { drawHint } from '../game/text.ts';
 import { World } from '../game/world.ts';
 import { button, el } from '../ui/dom.ts';
 import { editorIcon, flagIcon, pixelText, uiIcon, type EditorIconName } from '../ui/icons.ts';
-import { parseCourseRoutes, startingDjump } from '../ui/routes.ts';
+import {
+  BitsInput,
+  decodeRoute,
+  parseCourseRoutes,
+  roomWorld,
+  startingDjump,
+} from '../ui/routes.ts';
 import { GROUND_TILES, paintGround, retileAround } from './autotile.ts';
 import { ClearRecorder } from './clears.ts';
 import {
@@ -81,7 +87,12 @@ const UNDO_LIMIT = 200;
 
 type Tab = 'paint' | 'level';
 const TABS: readonly Tab[] = ['paint', 'level'];
-type RunMode = 'play' | 'record';
+type RunMode = 'play' | 'record' | 'watch';
+
+/** How long a watched clear stays on its last frame before the next one starts. */
+const WATCH_HOLD = TICK_HZ;
+/** Ticks past a watched clear's last input before giving up on it leaving. */
+const WATCH_SLACK = 2 * TICK_HZ;
 /** Painting tiles, or typing the room's hint and messages on it. */
 type Tool = 'paint' | 'text';
 
@@ -168,9 +179,15 @@ export class Editor {
   private hover: { x: number; y: number } | null = null;
   /**
    * A run of the draft: `play` from the room shown, keeping nothing, or
-   * `record`, the room shown alone, keeping its clear once you get out.
+   * `record`, the room shown alone, keeping its clear once you get out, or
+   * `watch`, its recorded clears played back; `step` goes to another.
    */
-  private play: { world: World; loop: Loop; mode: RunMode } | null = null;
+  private play: {
+    world: World;
+    loop: Loop;
+    mode: RunMode;
+    step?: (by: number) => void;
+  } | null = null;
   /** The level being dragged to a new place, by index. */
   private dragFrom: number | null = null;
   /** The hint being dragged up or down: where the pointer took hold of it. */
@@ -190,6 +207,7 @@ export class Editor {
   private readonly stopList = el('ul', 'ed-checks-list');
   private readonly recordSlot = el('span', 'ed-run-slot');
   private readonly playSlot = el('span', 'ed-run-slot');
+  private readonly watchSlot = el('span', 'ed-run-slot');
   private readonly brushButtons = new Map<Brush, HTMLButtonElement>();
   private readonly tabButtons = new Map<Tab, HTMLButtonElement>();
   private readonly tabPanels = new Map<Tab, HTMLElement>();
@@ -203,6 +221,8 @@ export class Editor {
   /** On RECORD: the rooms without a recorded clear. On PLAY: what stops the course running. */
   private readonly clearsBadge = el('span', 'ed-badge hidden');
   private readonly problemsBadge = el('span', 'ed-badge blocking hidden');
+  /** On WATCH: how many clears the room shown has. */
+  private readonly watchBadge = el('span', 'ed-badge quiet hidden');
   private readonly courseTitle = textInput(MAX_COURSE_TITLE, (v) =>
     this.change(() => (this.draft.title = v), false),
   );
@@ -227,6 +247,9 @@ export class Editor {
   );
   private readonly recordButton = button('ed-tool ed-run ed-record', undefined, () =>
     this.toggleRun('record'),
+  );
+  private readonly watchButton = button('ed-tool ed-run ed-watch', undefined, () =>
+    this.toggleRun('watch'),
   );
   private readonly saveButton = toolButton('save', 'SAVE', () => void this.saveToFile(false));
   /**
@@ -331,7 +354,8 @@ export class Editor {
       this.problemsBadge,
       checks('stops it running', this.stopList),
     );
-    this.start.append(this.recordSlot, this.playSlot);
+    this.watchSlot.append(this.watchButton, this.watchBadge);
+    this.start.append(this.watchSlot, this.recordSlot, this.playSlot);
     bar.append(back, heading, file, this.start);
     // A menu or the checks pinned open close at a click anywhere else.
     window.addEventListener('pointerdown', (e) => {
@@ -1218,6 +1242,18 @@ export class Editor {
     };
     show(this.playButton, 'play', 'play', 'play');
     show(this.recordButton, 'record', 'record', 'record');
+    show(this.watchButton, 'watch', 'watch', 'watch');
+    const clears = this.level.routes.length;
+    if (clears === 0 && running !== 'watch') this.watchButton.disabled = true;
+    this.watchBadge.textContent = String(clears);
+    this.watchBadge.classList.toggle('hidden', clears === 0);
+    this.watchBadge.title = `${clears} recorded ${clears === 1 ? 'clear' : 'clears'} of this room`;
+    this.watchButton.title =
+      running === 'watch'
+        ? 'Stop watching (F7 or Esc)'
+        : clears === 0
+          ? 'No recorded clear of this room to watch: RECORD one'
+          : "Watch this room's recorded clears, as the title race plays them (F7)";
     this.playButton.title =
       running === 'play' ? 'Stop (F5 or Esc)' : 'Play from this room; nothing is recorded (F5)';
     this.recordButton.title =
@@ -1234,7 +1270,8 @@ export class Editor {
       return;
     }
     if (mode === 'record' && this.current === this.draft.levels.length - 1) return;
-    this.startPlay(mode);
+    if (mode === 'watch') this.startWatch();
+    else this.startPlay(mode);
   }
 
   private startPlay(mode: RunMode): void {
@@ -1292,6 +1329,72 @@ export class Editor {
     this.root.classList.add('playing');
   }
 
+  /**
+   * Plays the room's recorded clears back, one after another and round
+   * again: each in a fresh room, as the title race plays them, holding on its
+   * last frame for a moment before the next. Nothing is kept or changed.
+   */
+  private startWatch(): void {
+    const routes = this.level.routes.map(decodeRoute);
+    if (routes.length === 0) return;
+    if (problems(this.draft).length > 0) {
+      this.status.textContent = 'Fix what the checks say to watch.';
+      this.recordSlot.classList.add('open');
+      return;
+    }
+    this.closeMessage();
+    (document.activeElement as HTMLElement | null)?.blur();
+    const game = { course: toCourse(this.draft), flags: this.assets.flags };
+    const room = this.current;
+    const input = new BitsInput();
+    let which = 0;
+    let frame = 0;
+    /** Ticks left on a finished clear's last frame; 0 while it plays. */
+    let hold = 0;
+    const begin = (index: number): void => {
+      which = (index + routes.length) % routes.length;
+      frame = 0;
+      hold = 0;
+      play.world = roomWorld(game, room);
+      this.playNote.textContent =
+        `watching clear ${which + 1} of ${routes.length} · room ${room + 1}` +
+        (routes.length > 1 ? ' · ← → for another' : '') +
+        ' · esc to stop';
+    };
+    const play: NonNullable<typeof this.play> = {
+      world: roomWorld(game, room),
+      mode: 'watch',
+      step: (by) => begin(which + by),
+      loop: startLoop({
+        update: () => {
+          if (hold > 0) {
+            if (--hold === 0) begin(which + 1);
+            return;
+          }
+          const route = routes[which];
+          input.bits = frame < route.length ? route[frame] : 0;
+          frame++;
+          play.world.update(input);
+          // Out of the room (or, never, stuck in it): the last frame drawn stays.
+          if (play.world.levelIndex() !== room || frame > route.length + WATCH_SLACK) {
+            hold = WATCH_HOLD;
+          }
+        },
+        render: () => {
+          if (hold > 0) return;
+          play.world.draw(this.gfx);
+          this.gfx.present(this.roomCtx);
+        },
+      }),
+    };
+    this.play = play;
+    begin(0);
+    this.showPlay();
+    this.playNote.classList.remove('recording');
+    this.playNote.classList.remove('hidden');
+    this.root.classList.add('playing');
+  }
+
   private stopPlay(): void {
     const play = this.play;
     if (!play) return;
@@ -1313,8 +1416,13 @@ export class Editor {
       e.preventDefault();
       return;
     }
-    if (e.key === 'F5' || e.key === 'F6') {
-      this.toggleRun(e.key === 'F5' ? 'play' : 'record');
+    if (e.key === 'F5' || e.key === 'F6' || e.key === 'F7') {
+      this.toggleRun(e.key === 'F5' ? 'play' : e.key === 'F6' ? 'record' : 'watch');
+      e.preventDefault();
+      return;
+    }
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && this.play?.step) {
+      this.play.step(e.key === 'ArrowLeft' ? -1 : 1);
       e.preventDefault();
       return;
     }
