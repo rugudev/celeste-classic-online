@@ -1,6 +1,6 @@
 # Plan: courses, our own maps, and room for mods later
 
-Status: phases 1-3 done, phase 4 (editor) under way. Branch: `courses-and-editor`.
+Status: phases 1-3 and 5 done, phase 4 (editor) under way. Branch: `courses-and-editor`.
 
 ## Goal
 
@@ -173,15 +173,28 @@ Moved to later phases, because each belongs with the work that needs it:
   - Hosts send custom courses to joiners, from phase 2.
 - **Later:** undo/redo, copying parts of a room, picker thumbnails.
 
-### Phase 5: Large rooms and a camera
-- Levels larger than 16x16. The format already allows it from phase 1.
-- A camera that follows the player and stays inside the room. It is
-  display-only, advanced once per 30 Hz tick, and gameplay never reads it.
-- Only the visible tiles are drawn. Fixed screen elements (HUD, titles,
-  panels) are drawn without the camera offset.
-- Ghosts are drawn with the camera offset.
-- The editor gets a scrolling canvas.
-- For a 16x16 level the camera never moves, so classic is unchanged.
+### Phase 5: Large rooms and a camera — done
+Where the cart has no answer, because its rooms are all one screen, these
+follow Evercore's choices.
+
+- **Sizes:** 16 to 128 tiles a side, at most 4,096 tiles and 256 objects a
+  room, and 65,536 tiles a course. Courses with a room larger than the screen
+  are format 2, which older builds refuse as made by a newer version. All
+  others stay format 1, with the hash they had.
+- **Camera:** goes a quarter of the way to the player each tick, and stops at
+  the room's edges. Only drawing reads it. Clouds and snow are shifted as they
+  are drawn, not in the simulation, so it cannot change the order of `rng` calls.
+- **Spawning:** in a larger room the player jumps in from 48px below the spawn.
+- **Exits:** still only through the top.
+- **Fixed to the screen:** titles, messages, hints and the score card. The
+  summit's closing bars are only for a summit of one screen.
+- **Multiplayer:** ghosts follow the camera, and an arrow at the edge of the
+  screen points to anyone in the room but out of view. The shared platform
+  clock's cycle depends on the room's width.
+- **Editor:** a size for each room, and a canvas that scrolls around it.
+- `tests/game-frames.test.ts` pins the classic rooms' frames to those drawn
+  before any of this. `tests/fixtures/courses/large-rooms.json` is a course to
+  try it on: OPEN it in the editor.
 
 ### Phase 6: New objects
 - An object registry with string ids. The original's types keep their tile

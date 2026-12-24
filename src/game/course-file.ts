@@ -10,16 +10,31 @@
  * encoding Evercore uses for its `mapdata` strings.
  */
 
+import { TILE_PLATFORM_LEFT, TILE_PLATFORM_RIGHT } from './constants.ts';
+import { CART_TYPES } from './objects/index.ts';
 import {
   COURSE_FORMAT,
+  COURSE_FORMAT_LARGE,
+  SCREEN_TILES,
+  formatFor,
   type Course,
   type Level,
   type LevelHint,
   type LevelProp,
 } from './course.ts';
 
-/** Room size the game supports so far. Larger rooms come with the camera. */
-export const LEVEL_TILES = 16;
+/** The most tiles a room can be along one side. */
+export const MAX_LEVEL_SIDE = 128;
+/** The most tiles in one room: 64x64, say, or 128x32. */
+export const MAX_LEVEL_AREA = 4096;
+/**
+ * The most things in one room: as many as a room of one screen can hold.
+ * Everything in a room is checked against everything else, so the time a tick
+ * takes grows with the square of this: a full 64x64 room took most of a second.
+ */
+export const MAX_LEVEL_OBJECTS = 256;
+/** The most tiles in a whole course: as many as MAX_LEVELS rooms of one screen. */
+export const MAX_COURSE_AREA = 65536;
 export const MAX_LEVELS = 256;
 export const MAX_COURSE_TITLE = 40;
 export const MAX_LEVEL_TITLE = 24;
@@ -109,11 +124,14 @@ export function serializeCourse(course: Course): CourseJson {
 
 /**
  * A short fingerprint of a course's content. Peers compare it to be sure they
- * are playing the same rooms, not just courses with the same name. Not a
- * security measure: cyrb53, a fast 53-bit string hash.
+ * are playing the same rooms, not just courses with the same name.
  */
 export function courseHash(course: Course): string {
-  const text = JSON.stringify(serializeCourse(course));
+  return textHash(JSON.stringify(serializeCourse(course)));
+}
+
+/** A short fingerprint of `text`. Not a security measure: cyrb53, a fast 53-bit string hash. */
+export function textHash(text: string): string {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) {
@@ -180,18 +198,35 @@ function parseHint(v: unknown, what: string): LevelHint {
   return { lines, y: v.y };
 }
 
+/** Tiles an object spawns from. The cart's `load_room` handles the platforms' two itself. */
+const OBJECT_TILES: ReadonlySet<number> = new Set([
+  TILE_PLATFORM_LEFT,
+  TILE_PLATFORM_RIGHT,
+  ...CART_TYPES.types.map((type) => type.tile),
+]);
+
 function parseLevel(v: unknown, index: number): Level {
   const what = `level ${index + 1}`;
   if (!isObject(v)) throw new CourseError(`${what} should be an object`);
   const { width, height } = v;
-  if (width !== LEVEL_TILES || height !== LEVEL_TILES) {
-    throw new CourseError(`${what} should be ${LEVEL_TILES}x${LEVEL_TILES} tiles`);
+  // Before the tiles are read: the size says how many to expect.
+  if (!isInt(width, SCREEN_TILES, MAX_LEVEL_SIDE) || !isInt(height, SCREEN_TILES, MAX_LEVEL_SIDE)) {
+    throw new CourseError(
+      `${what} should be ${SCREEN_TILES} to ${MAX_LEVEL_SIDE} tiles wide and high`,
+    );
+  }
+  if (width * height > MAX_LEVEL_AREA) {
+    throw new CourseError(`${what} has more than ${MAX_LEVEL_AREA} tiles`);
   }
   if (v.music !== undefined && !isInt(v.music, ...MUSIC_RANGE)) {
     throw new CourseError(`${what}'s music should be a song number`);
   }
+  const tiles = parseTiles(v.tiles, width, height, what);
+  if (tiles.filter((t) => OBJECT_TILES.has(t)).length > MAX_LEVEL_OBJECTS) {
+    throw new CourseError(`${what} has more than ${MAX_LEVEL_OBJECTS} objects`);
+  }
   return {
-    tiles: parseTiles(v.tiles, width, height, what),
+    tiles,
     width,
     height,
     ...(v.title === undefined
@@ -206,9 +241,9 @@ function parseLevel(v: unknown, index: number): Level {
 /** Reads a course from JSON, or throws a `CourseError` saying what is wrong with it. */
 export function parseCourse(json: unknown): Course {
   if (!isObject(json)) throw new CourseError('a course should be an object');
-  if (json.formatVersion !== COURSE_FORMAT) {
+  if (json.formatVersion !== COURSE_FORMAT && json.formatVersion !== COURSE_FORMAT_LARGE) {
     throw new CourseError(
-      typeof json.formatVersion === 'number' && json.formatVersion > COURSE_FORMAT
+      typeof json.formatVersion === 'number' && json.formatVersion > COURSE_FORMAT_LARGE
         ? 'this course was made by a newer version of the game'
         : 'this is not a course file the game can read',
     );
@@ -223,7 +258,15 @@ export function parseCourse(json: unknown): Course {
   if (json.levels.length > MAX_LEVELS) {
     throw new CourseError(`a course can have at most ${MAX_LEVELS} levels`);
   }
-  const levels = json.levels.map(parseLevel);
+  let area = 0;
+  const levels = json.levels.map((v, i) => {
+    const level = parseLevel(v, i);
+    area += level.width * level.height;
+    if (area > MAX_COURSE_AREA) {
+      throw new CourseError(`a course can have at most ${MAX_COURSE_AREA} tiles in all`);
+    }
+    return level;
+  });
   if (!isInt(json.summitLevel, 0, levels.length - 1)) {
     throw new CourseError('the summit should be one of the levels');
   }
@@ -234,7 +277,8 @@ export function parseCourse(json: unknown): Course {
     throw new CourseError('the title screen should be a level after the summit');
   }
   return {
-    formatVersion: COURSE_FORMAT,
+    // From the rooms, not the file, so that equal courses hash equally.
+    formatVersion: formatFor(levels),
     id: json.id,
     title,
     levels,

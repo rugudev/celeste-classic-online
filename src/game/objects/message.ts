@@ -47,6 +47,7 @@ export class Message extends GameObject {
   // port of: the drawing half of message.draw
   override draw(g: Gfx): void {
     if (!this.showing) return;
+    this.world.screenCamera(g);
     let offX = 8;
     let offY = 96;
     for (let i = 1; i <= this.index; i++) {
@@ -60,5 +61,6 @@ export class Message extends GameObject {
         offY += 7;
       }
     }
+    this.world.roomCamera(g);
   }
 }

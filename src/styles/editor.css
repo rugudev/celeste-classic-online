@@ -544,6 +544,12 @@ body {
   background: rgba(0, 0, 0, 0.8);
 }
 
+.ed-square-size {
+  padding-left: 4px;
+  color: #c2c3c7;
+  border-left: 1px solid var(--border);
+}
+
 .ed-square-music {
   display: flex;
   align-items: center;
@@ -620,10 +626,34 @@ body {
 
 .ed-frame {
   position: relative;
-  width: fit-content;
+  width: 512px;
+  height: 512px;
+}
+
+/* Scrolls around a room larger than the screen. The canvas stays where it is
+   and shows the part scrolled to, over a spacer the size of the whole room. */
+.ed-scroll {
+  overflow: hidden;
+  scrollbar-color: var(--muted) #000;
+  overscroll-behavior: contain;
+}
+
+.ed-scroll.wide {
+  overflow-x: scroll;
+}
+
+.ed-scroll.tall {
+  overflow-y: scroll;
+}
+
+.ed.playing .ed-scroll {
+  overflow: hidden;
 }
 
 .ed-room {
+  position: sticky;
+  top: 0;
+  left: 0;
   display: block;
   image-rendering: pixelated;
   cursor: crosshair;
@@ -644,6 +674,7 @@ body {
   background-image:
     linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-position: var(--grid-x, 0) var(--grid-y, 0);
   background-size: 32px 32px;
 }
 
@@ -920,17 +951,10 @@ body {
   flex: none;
 }
 
-.ed-level-head {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.ed-level-name {
-  overflow: hidden;
-  color: var(--fg);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.ed-size {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }
 
 .ed-text-list {

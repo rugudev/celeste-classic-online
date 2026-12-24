@@ -322,11 +322,6 @@ export class Attract {
     this.start();
   }
 
-  /** Whether a route book has anything in it to race through, below `game`'s summit. */
-  static hasRoutes(book: RouteBook, game: GameData): boolean {
-    return racedLevels(book, game).length > 0;
-  }
-
   /** The world on screen. */
   get world(): World {
     return this.player.world;

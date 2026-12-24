@@ -40,11 +40,13 @@ export class Flag extends GameObject {
   override draw(g: Gfx): void {
     g.spr(this.spr, this.x, this.y);
     if (this.drawPanel) {
+      this.world.screenCamera(g);
       g.rectfill(32, 2, 96, 31, 0);
       g.spr(26, 55, 6);
       g.print(`x${this.score}`, 64, 9, 7);
       this.world.drawTime(g, 49, 16);
       g.print(`deaths:${this.world.deaths}`, 48, 24, 7);
+      this.world.roomCamera(g);
     }
   }
 }

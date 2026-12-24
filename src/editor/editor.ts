@@ -13,19 +13,18 @@
  * each has a file of its own, and reports back through callbacks.
  */
 
-import { Gfx } from '../engine/gfx.ts';
+import { Gfx, SCREEN_W } from '../engine/gfx.ts';
 import type { Pico8Audio } from '../engine/audio.ts';
 import { Input, isEditableTarget } from '../engine/input.ts';
 import type { CartAssets } from '../assets.ts';
 import {
-  LEVEL_TILES,
   MAX_COURSE_TITLE,
   MAX_LEVEL_TITLE,
   CourseError,
   parseCourse,
 } from '../game/course-file.ts';
 import type { World } from '../game/world.ts';
-import { drawRoomPicture } from '../ui/course-picture.ts';
+import { clampView, drawRoomPicture, spawnView } from '../ui/course-picture.ts';
 import { button, el } from '../ui/dom.ts';
 import { editorIcon, pixelText, uiIcon } from '../ui/icons.ts';
 import { buttonMap } from '../ui/keys.ts';
@@ -63,6 +62,7 @@ import { paintTiles } from './paint.ts';
 import { GROUND, PALETTE, type Brush } from './palette.ts';
 import { playRoom, watchClears, type Run, type RunMode } from './playtest.ts';
 import { LINE_H, ROOM_SCALE } from './room-size.ts';
+import { allowedSide, resizeLevel } from './resize.ts';
 import { RunBar } from './run-bar.ts';
 import { deleteDraft, loadDrafts, saveDraft } from './saved.ts';
 import {
@@ -70,12 +70,12 @@ import {
   field,
   followField,
   iconButton,
+  sizeInput,
   textInput,
   tileIcon,
   toolButton,
 } from './widgets.ts';
 
-const N = LEVEL_TILES;
 /** Songs the cart's own rooms start, and "stop". */
 const SONGS: readonly { value: number | null; label: string }[] = [
   { value: null, label: 'keep playing' },
@@ -120,6 +120,15 @@ export class Editor {
   private readonly root = el('div', 'ed');
   private readonly roomCanvas = el('canvas', 'ed-room');
   private readonly roomCtx: CanvasRenderingContext2D;
+  /** Scrolls a room larger than the screen: see `.ed-scroll` in editor.css. */
+  private readonly scroller = el('div', 'ed-scroll');
+  private readonly spacer = el('div');
+  private readonly stage = el('div', 'ed-stage');
+  private readonly frame = el('div', 'ed-frame');
+  /** The room pixel at the canvas's top left. */
+  private view = { x: 0, y: 0 };
+  /** The level the view was last put on the spawn of. */
+  private viewed = '';
   private readonly status = el('span', 'ed-status');
   private readonly squares: LevelSquares;
   private readonly runBar = new RunBar((mode) => this.toggleRun(mode));
@@ -136,6 +145,7 @@ export class Editor {
     redraw: () => this.drawRoom(),
   });
   private readonly message = new MessageBox({
+    onScreen: (x, y) => ({ x: x * 8 - this.view.x, y: y * 8 - this.view.y }),
     onType: (cell, text) => this.change(() => this.level.messages.set(cell, text), false),
     onToggle: () => this.drawRoom(),
   });
@@ -147,9 +157,10 @@ export class Editor {
   private readonly courseTitle = textInput(MAX_COURSE_TITLE, (v) =>
     this.change(() => (this.draft.title = v), false),
   );
-  private readonly levelName = el('strong', 'ed-level-name');
   private readonly levelTitle = textInput(MAX_LEVEL_TITLE, (v) => this.nameLevel(v));
   private readonly music = el('select', 'field');
+  private readonly widthField = sizeInput('Width in tiles');
+  private readonly heightField = sizeInput('Height in tiles');
   private readonly textList = el('div', 'ed-text-list');
   private readonly saveButton = toolButton('save', 'SAVE', () => void this.saveToFile(false));
   /**
@@ -273,9 +284,11 @@ export class Editor {
     window.addEventListener('pointerup', () => this.endStroke());
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    const frame = el('div', 'ed-frame');
-    frame.append(canvas, this.hint.node, this.message.node, this.playNote);
-    const stage = el('div', 'ed-stage');
+    this.spacer.append(canvas);
+    this.scroller.append(this.spacer);
+    this.scroller.addEventListener('scroll', () => this.onScroll());
+    const { frame, stage } = this;
+    frame.append(this.scroller, this.hint.node, this.message.node, this.playNote);
     stage.append(frame);
 
     this.paintTool.title = 'Paint (left click paints, right click erases)';
@@ -327,14 +340,22 @@ export class Editor {
         () => (this.level.music = this.music.value === '' ? null : Number(this.music.value)),
       ),
     );
-    const named = el('div', 'ed-level-head');
-    named.append(this.levelName);
     this.levelTitle.setAttribute('aria-label', 'Title of this level (blank: the altitude)');
+    const size = el('div', 'ed-field');
+    const sizes = el('div', 'ed-size');
+    sizes.append(this.widthField, this.heightField);
+    this.widthField.addEventListener('change', () => this.resize('width'));
+    this.heightField.addEventListener('change', () => this.resize('height'));
+    size.append(
+      el('span', 'ed-label', 'size in tiles: wide, high'),
+      sizes,
+      el('span', 'ed-help', '16 by 16 is one screen. A room grows to the right and upwards.'),
+    );
     const text = el('div', 'ed-field');
     text.append(el('span', 'ed-label', 'text in this room'), this.textList);
     level.append(
-      named,
       field('title', this.levelTitle, 'Blank shows the altitude. Also typed on its square.'),
+      size,
       field('music on arrival', this.music, 'Squares that change the music show a note.'),
       text,
     );
@@ -534,16 +555,104 @@ export class Editor {
 
   private openMessage(cell: string): void {
     const text = this.level.messages.get(cell);
-    if (text !== undefined) this.message.show(cell, text);
+    if (text === undefined) return;
+    const [x, y] = cell.split(',').map(Number);
+    this.reveal(x, y);
+    this.message.show(cell, text);
+  }
+
+  // -- a room larger than the screen --------------------------------------------
+
+  /** Fits the scroll area to the room, on the spawn if it is another level than before. */
+  private fitScroll(): void {
+    const { level, scroller, spacer, stage } = this;
+    scroller.classList.toggle('wide', level.width * 8 > SCREEN_W);
+    scroller.classList.toggle('tall', level.height * 8 > SCREEN_W);
+    spacer.style.width = `${level.width * 8 * ROOM_SCALE}px`;
+    spacer.style.height = `${level.height * 8 * ROOM_SCALE}px`;
+    // Where scrollbars take up room, they go beside the canvas, not over it.
+    const side = SCREEN_W * ROOM_SCALE;
+    scroller.style.width = `${side}px`;
+    scroller.style.height = `${side}px`;
+    const right = scroller.offsetWidth - scroller.clientWidth;
+    const under = scroller.offsetHeight - scroller.clientHeight;
+    scroller.style.width = `${side + right}px`;
+    scroller.style.height = `${side + under}px`;
+    stage.style.paddingRight = right > 0 ? `${6 + right}px` : '';
+    stage.style.paddingBottom = under > 0 ? `${6 + under}px` : '';
+
+    const viewed = `${this.draft.id} ${this.current}`;
+    if (viewed !== this.viewed) {
+      this.viewed = viewed;
+      this.scrollTo(spawnView(level));
+    } else this.scrollTo(this.view);
+  }
+
+  /** Shows the room from `view`, or as near as its edges allow. */
+  private scrollTo(view: { x: number; y: number }): void {
+    this.scroller.scrollLeft = view.x * ROOM_SCALE;
+    this.scroller.scrollTop = view.y * ROOM_SCALE;
+    this.readScroll();
+  }
+
+  private readScroll(): void {
+    const { level, scroller, frame } = this;
+    const half = SCREEN_W / 2;
+    this.view = clampView(
+      level,
+      scroller.scrollLeft / ROOM_SCALE + half,
+      scroller.scrollTop / ROOM_SCALE + half,
+    );
+    frame.style.setProperty('--grid-x', `${-this.view.x * ROOM_SCALE}px`);
+    frame.style.setProperty('--grid-y', `${-this.view.y * ROOM_SCALE}px`);
+    this.message.place();
+  }
+
+  private onScroll(): void {
+    this.readScroll();
+    this.hover = null;
+    this.drawRoom();
+  }
+
+  /** Scrolls to a cell, if it is not in view. */
+  private reveal(x: number, y: number): void {
+    const { view } = this;
+    const seen = (at: number, from: number): boolean => at >= from && at + 8 <= from + SCREEN_W;
+    if (seen(x * 8, view.x) && seen(y * 8, view.y)) return;
+    this.scrollTo(clampView(this.level, x * 8 + 4, y * 8 + 4));
+    this.drawRoom();
+  }
+
+  /** Takes the size typed into one of the fields, or the nearest the room may have. */
+  private resize(typed: 'width' | 'height'): void {
+    const level = this.level;
+    const size = { width: level.width, height: level.height };
+    const input = typed === 'width' ? this.widthField : this.heightField;
+    const other = typed === 'width' ? size.height : size.width;
+    const asked = Number(input.value);
+    size[typed] = allowedSide(asked, other);
+    input.value = String(size[typed]);
+    if (size[typed] !== asked) {
+      this.status.textContent = `A room ${other} tiles ${typed === 'width' ? 'high' : 'wide'} can be 16 to ${allowedSide(Infinity, other)} ${typed === 'width' ? 'wide' : 'high'}.`;
+    }
+    if (size[typed] === level[typed]) return;
+    this.message.close();
+    this.change(() => {
+      const down = resizeLevel(level, size.width, size.height);
+      // A clear of the room as it was proves nothing about it now.
+      level.routes = [];
+      this.view = { x: this.view.x, y: this.view.y + down * 8 };
+    });
   }
 
   // -- painting -----------------------------------------------------------------
 
   private cellAt(e: MouseEvent): Cell | null {
     const r = this.roomCanvas.getBoundingClientRect();
-    const x = Math.floor(((e.clientX - r.left) / r.width) * N);
-    const y = Math.floor(((e.clientY - r.top) / r.height) * N);
-    return x >= 0 && y >= 0 && x < N && y < N ? { x, y } : null;
+    const x = ((e.clientX - r.left) / r.width) * SCREEN_W;
+    const y = ((e.clientY - r.top) / r.height) * SCREEN_W;
+    if (x < 0 || y < 0 || x >= SCREEN_W || y >= SCREEN_W) return null;
+    return { x: Math.floor((x + this.view.x) / 8), y: Math.floor((y + this.view.y) / 8) };
   }
 
   private onPointer(e: PointerEvent, kind: 'down' | 'move'): void {
@@ -569,7 +678,7 @@ export class Editor {
     if (cell && this.stroke) this.paintCell(cell, this.stroke);
     else this.drawRoom();
     if (cell) {
-      const tile = this.level.tiles[cell.y * N + cell.x];
+      const tile = this.level.tiles[cell.y * this.level.width + cell.x];
       this.status.textContent = `cell ${cell.x},${cell.y} · tile ${tile} · painting: ${this.brush.name}`;
     }
   }
@@ -580,7 +689,8 @@ export class Editor {
     const cell = this.cellAt(e);
     if (!cell) return;
     const key = cellKey(cell);
-    const y = cell.y * 8;
+    // The hint is fixed to the screen, not the room.
+    const y = cell.y * 8 - this.view.y;
     const { hintY, hintLines } = this.level;
     if (this.level.messages.has(key)) {
       this.setTool('text');
@@ -601,7 +711,7 @@ export class Editor {
   private paintCell({ x, y }: Cell, stroke: NonNullable<typeof this.stroke>): void {
     const tiles = this.level.tiles;
     const before = tiles.slice();
-    paintTiles(tiles, this.brush, x, y, stroke.erase);
+    paintTiles(this.level, this.brush, x, y, stroke.erase);
     if (tiles.every((t, i) => t === before[i])) return;
     if (!stroke.saved) {
       // Undo goes back to before the stroke: the copy made before this cell.
@@ -632,6 +742,8 @@ export class Editor {
       this.sizeTitle();
       this.levelTitle.value = level.title;
       this.music.value = level.music === null ? '' : String(level.music);
+      this.widthField.value = String(level.width);
+      this.heightField.value = String(level.height);
       this.hint.fill();
       this.buildTextList();
     } else {
@@ -640,10 +752,10 @@ export class Editor {
       this.squares.update(level, rooms[current], current);
     }
     this.levelTitle.placeholder = altitude(current);
-    this.levelName.textContent = `${current + 1}. ${level.title || altitude(current)}`;
     this.showFile();
     this.runBar.showChecks(draft);
     this.showRun();
+    this.fitScroll();
     this.drawRoom();
   }
 
@@ -682,7 +794,8 @@ export class Editor {
   private drawRoom(): void {
     if (this.run) return;
     const g = this.gfx;
-    drawRoomPicture(g, toCourse(this.draft).levels[this.current]);
+    drawRoomPicture(g, toCourse(this.draft).levels[this.current], this.view);
+    g.camera(this.view.x, this.view.y);
     if (this.tool === 'text') {
       // Where the messages are, to click.
       for (const cell of this.level.messages.keys()) {
@@ -694,6 +807,7 @@ export class Editor {
       const size = this.brush.kind === 'tile' ? this.brush.size : 1;
       g.rect(x * 8, y * 8, x * 8 + 8 * size - 1, y * 8 + 8 * size - 1, 7);
     }
+    g.camera(0, 0);
     g.present(this.roomCtx);
     this.hint.place();
   }

@@ -564,12 +564,15 @@ export class Session {
    *
    * Null until there is an epoch and an offset to read it with: syncing to a
    * guessed offset and then correcting it would show up as a platform jumping.
+   *
+   * `cycle` is how many steps bring the platforms of the room being played
+   * back round: `platformCycle` of its width.
    */
-  platformPhase(now: number = this.now()): number | null {
+  platformPhase(cycle: number = PLATFORM_CYCLE, now: number = this.now()): number | null {
     const openedAt = this.openedAt();
     if (openedAt === null) return null;
     const ticks = Math.floor((now - openedAt) / TICK_MS);
-    return ((ticks % PLATFORM_CYCLE) + PLATFORM_CYCLE) % PLATFORM_CYCLE;
+    return ((ticks % cycle) + cycle) % cycle;
   }
 
   /** When the room opened on our own clock, or null if we cannot tell yet. */

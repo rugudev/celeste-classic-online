@@ -26,6 +26,7 @@ export class RoomTitle extends GameObject {
   override draw(g: Gfx): void {
     if (this.delay >= 0) return;
     const w = this.world;
+    w.screenCamera(g);
     g.rectfill(24, 58, 104, 70, 0);
     // The cart places each of its three kinds of title by hand: "old site"
     // at 48, "summit" at 52, and the altitude at 52, or 54 below 1000 m.
@@ -41,5 +42,6 @@ export class RoomTitle extends GameObject {
       printCentred(g, w.levelTitle(), 66, 7);
     }
     w.drawTime(g, 4, 4);
+    w.roomCamera(g);
   }
 }

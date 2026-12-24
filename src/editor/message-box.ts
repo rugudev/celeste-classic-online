@@ -1,14 +1,16 @@
 /** The box a message tile's text is typed in, beside the tile on the room. Our own code (MIT). */
 
-import { LEVEL_TILES, MAX_PROP_TEXT } from '../game/course-file.ts';
+import { MAX_PROP_TEXT } from '../game/course-file.ts';
+import { SCREEN_W } from '../engine/gfx.ts';
 import { button, el } from '../ui/dom.ts';
 import { ROOM_SCALE } from './room-size.ts';
 
-const N = LEVEL_TILES;
 /** The box's width with a margin, in on-screen pixels. */
 const BOX_W = 264;
 
 interface MessageBoxOptions {
+  /** Where a cell's top left is in the part of the room shown, in room pixels. */
+  onScreen: (x: number, y: number) => { x: number; y: number };
   onType: (cell: string, text: string) => void;
   /** The box opened on a tile, or closed. */
   onToggle: () => void;
@@ -50,18 +52,26 @@ export class MessageBox {
 
   show(cell: string, text: string): void {
     this.open = cell;
-    const [x, y] = cell.split(',').map(Number);
-    const tile = 8 * ROOM_SCALE;
-    const { style } = this.node;
     this.node.classList.remove('hidden');
-    style.left = `${Math.max(4, Math.min(128 * ROOM_SCALE - BOX_W, x * tile - 116))}px`;
-    const below = y < N - 4;
-    style.top = below ? `${(y + 1) * tile + 4}px` : '';
-    style.bottom = below ? '' : `${(N - y) * tile + 4}px`;
+    this.place();
     this.label.textContent = `message at ${cell}`;
     this.area.value = text.replaceAll('#', '\n');
     this.area.focus();
     this.options.onToggle();
+  }
+
+  /** Puts the box beside its tile, wherever the room is scrolled to. */
+  place(): void {
+    if (this.open === null) return;
+    const [cx, cy] = this.open.split(',').map(Number);
+    const { x, y } = this.options.onScreen(cx, cy);
+    const { style } = this.node;
+    const left = Math.min(SCREEN_W * ROOM_SCALE - BOX_W, x * ROOM_SCALE - 116);
+    style.left = `${Math.max(4, left)}px`;
+    // Under it, or over it when there is no room below.
+    const below = y < SCREEN_W - 32;
+    style.top = below ? `${(y + 8) * ROOM_SCALE + 4}px` : '';
+    style.bottom = below ? '' : `${(SCREEN_W - y) * ROOM_SCALE + 4}px`;
   }
 
   close(): void {

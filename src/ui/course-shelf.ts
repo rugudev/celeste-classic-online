@@ -14,7 +14,10 @@ import {
   courseFrame,
   describeCourse,
   editorLink,
+  bestsText,
+  finishedMark,
   inFilter,
+  showBests,
   type CourseCard,
   type CourseFilter,
 } from './course-card.ts';
@@ -63,6 +66,8 @@ export class CourseShelf {
   /** The console rail under the row, with a light under the chosen one. */
   private readonly rail = el('span', 'shelf-rail');
   private readonly light = el('span', 'shelf-rail-light');
+  /** Your best times on the chosen one, over it: the way to its records. */
+  private readonly bests = button('shelf-bests', undefined, () => this.onRecords(this.chosen));
   /**
    * The categories, as tags hanging from the screen's bottom edge at its left
    * end, the last below the others on a longer string that comes down between
@@ -80,11 +85,13 @@ export class CourseShelf {
 
   /**
    * `onPick` is called when the player chooses another course; `onBrowse`
-   * opens the course page, with its tabs, search and the editor.
+   * opens the course page, with its tabs, search and the editor. `onRecords`
+   * opens your records on a course.
    */
   constructor(
     private readonly onPick: (id: string) => void,
     private readonly onBrowse: () => void,
+    private readonly onRecords: (id: string) => void,
   ) {
     this.root.setAttribute('role', 'group');
     this.root.setAttribute('aria-label', 'Courses');
@@ -106,7 +113,16 @@ export class CourseShelf {
     board.append(blocksIcon(2), el('span', 'shelf-maker-text', 'COURSE EDITOR'));
     this.maker.append(board);
     this.rail.append(this.light);
-    this.root.append(this.row, this.rail, this.prev, this.next, this.tags, this.all, this.maker);
+    this.root.append(
+      this.row,
+      this.rail,
+      this.bests,
+      this.prev,
+      this.next,
+      this.tags,
+      this.all,
+      this.maker,
+    );
     // How many fit beside the chosen one depends on the screen's width.
     new ResizeObserver(() => this.place(false)).observe(this.root);
   }
@@ -170,6 +186,17 @@ export class CourseShelf {
     else this.place(true);
   }
 
+  /** The chosen course's best times. Nothing to open, or see, without any. */
+  private fillBests(course: CourseCard | undefined): void {
+    showBests(this.bests, course);
+    const any = this.bests.childElementCount > 0;
+    this.bests.hidden = !any;
+    if (!course || !any) return;
+    this.bests.append(el('span', '', '>'));
+    this.bests.title = `Your records on ${course.title}`;
+    this.bests.setAttribute('aria-label', `${this.bests.title}: ${bestsText(course)}`);
+  }
+
   private list(): CourseCard[] {
     return this.courses.filter((c) => inFilter(c, this.tag));
   }
@@ -194,6 +221,7 @@ export class CourseShelf {
     const size = el('span', 'shelf-cart-rooms');
     size.append(flagIcon(1), String(course.rooms));
     picture.append(size);
+    picture.append(finishedMark(course.progress) ?? '');
     const name = el('span', 'shelf-cart-name');
     // A second copy follows the first, a gap behind, for a long name going round.
     const text = el('span', 'shelf-cart-name-text', course.title);
@@ -279,6 +307,7 @@ export class CourseShelf {
     const at = list.findIndex((c) => c.id === this.chosen);
     const browse = this.courses.length >= BROWSE_FROM;
     this.all.hidden = !browse;
+    this.fillBests(list[at]);
 
     // The chosen one is under the middle of the screen, the rest stacked either
     // side as deep as there is room for between the tags, at the edge's left

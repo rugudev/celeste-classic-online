@@ -16,6 +16,7 @@
 
 import { cssColour } from '../engine/palette.ts';
 import { ghostColour } from '../ghosts/render.ts';
+import type { ClimbClock } from './climb-clock.ts';
 import { el } from './dom.ts';
 import { CLIMBER, climberIcon, flagIcon } from './icons.ts';
 import { drawTrail } from './trail.ts';
@@ -314,6 +315,8 @@ export class HeightBar {
     private readonly anchoredHost: HTMLElement,
     private readonly topbar: HTMLElement,
     private readonly sprites: Uint8Array,
+    /** Beside the game with the mountain; its time joins the height of a trail. */
+    private readonly clock: ClimbClock,
   ) {
     this.cap.append(flagIcon(2));
     this.canvas.className = 'hb-mountain';
@@ -345,6 +348,7 @@ export class HeightBar {
     this.root.classList.toggle('hb-anchored', anchored);
     this.root.classList.toggle('hb-trail', trail);
     this.root.classList.toggle('hb-names', !trail && spec.showNames);
+    this.clock.setBeside(!trail);
     if (trail) {
       this.root.style.setProperty('--trail-width', size + 'px');
       this.root.style.setProperty('--trail-top', Math.round(above / 2) + 'px');
@@ -399,6 +403,7 @@ export class HeightBar {
     const list = this.climberList(selfLevel, peers);
     const rank = playerRank(list);
     this.caption.textContent = formatAltitude(selfLevel, climb.summitLevel);
+    if (spec.kind === 'trail') this.caption.append(this.clock.time);
     if (rank) this.caption.append(el('span', 'hb-rank', rank));
     if (spec.kind === 'trail') {
       drawTrail(ctx, this.sprites, list, selfLevel, best, climb.summitLevel);

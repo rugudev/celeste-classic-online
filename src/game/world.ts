@@ -7,7 +7,7 @@
  */
 
 import type { Gfx } from '../engine/gfx.ts';
-import { abs, cos, div, flr, fx, max, min, mod, mul, Rng, sin } from '../engine/p8math.ts';
+import { abs, cos, div, flr, fx, max, mid, min, mod, mul, Rng, sin } from '../engine/p8math.ts';
 import { foreachLive } from './helpers.ts';
 import { typeRegistry } from './type-registry.ts';
 import {
@@ -25,7 +25,14 @@ import {
   TILE_SPIKE_LEFT_WALL,
   TILE_SPIKE_RIGHT_WALL,
 } from './constants.ts';
-import { levelTile, type Course, type Level, type LevelProp } from './course.ts';
+import {
+  SCREEN_TILES,
+  fitsScreen,
+  levelTile,
+  type Course,
+  type Level,
+  type LevelProp,
+} from './course.ts';
 import { drawHint } from './text.ts';
 import type { GameObject, ObjectCtor } from './object.ts';
 import {
@@ -81,6 +88,11 @@ export interface WorldOptions {
   roomTitleType?: ObjectCtor | null;
   /** Spawned by `load_room` for tiles 11 and 12. */
   platformType?: ObjectCtor | null;
+}
+
+/** Not from the cart: `v` brought into `lo` to `hi`, wrapping round. Left as it is when inside. */
+function wrapInto(v: number, lo: number, hi: number): number {
+  return lo + mod(v - lo, hi - lo + 1);
 }
 
 export class World {
@@ -141,6 +153,14 @@ export class World {
   /** The camera offset the cart applies in `_update`; `draw` consumes it. */
   shakeX = 0;
   shakeY = 0;
+
+  /**
+   * What the camera looks at, in room pixels: the middle of the view. Not
+   * from the cart, whose rooms are all one screen; in a room that size it
+   * never leaves the middle. Only drawing may read it (see `moveCamera`).
+   */
+  camX = SCREEN_TILES * 4;
+  camY = SCREEN_TILES * 4;
 
   /** Whether the cart's `_draw` would have returned early this frame. */
   private drawFrozen = false;
@@ -213,6 +233,15 @@ export class World {
   /** The level being played. */
   get currentLevel(): Level {
     return this.course.levels[this.level];
+  }
+
+  /** The level's size in pixels: 128 by 128 in the cart. */
+  get roomWidth(): number {
+    return this.currentLevel.width * 8;
+  }
+
+  get roomHeight(): number {
+    return this.currentLevel.height * 8;
   }
 
   // port of: is_title
@@ -306,6 +335,8 @@ export class World {
     for (const obj of [...this.objects]) this.destroyObject(obj);
 
     this.level = index;
+    // Until the spawn places it, for a level without one.
+    this.placeCamera({ x: 0, y: 0 });
     const { width, height } = this.currentLevel;
 
     for (let tx = 0; tx < width; tx++) {
@@ -465,6 +496,51 @@ export class World {
     if (this.platformType === null) return;
     const obj = this.initObject(this.platformType, x, y);
     if (obj) (obj as GameObject & { dir: number }).dir = dir;
+  }
+
+  // -- camera --------------------------------------------------------------
+
+  /**
+   * Not from the cart: points the camera at `obj` at once, as on entering a
+   * room, but no further than the room's edges.
+   */
+  placeCamera(obj: { x: number; y: number }): void {
+    this.camX = mid(obj.x + 4, 64, this.roomWidth - 64);
+    this.camY = mid(obj.y + 4, 64, this.roomHeight - 64);
+  }
+
+  /**
+   * Not from the cart: the camera of larger rooms, which moves as Evercore's
+   * does, a quarter of the way to the player each tick. Only for drawing:
+   * nothing in the game may depend on it, `rng` included.
+   */
+  private moveCamera(): void {
+    for (const obj of this.objects) {
+      if (!obj.cameraFollows) continue;
+      this.placeCamera({
+        x: this.camX + mul(obj.x + 4 - this.camX, 0.25) - 4,
+        y: this.camY + mul(obj.y + 4 - this.camY, 0.25) - 4,
+      });
+    }
+  }
+
+  /** The room pixel at the view's top left: 0,0 in a room of one screen. */
+  get viewX(): number {
+    return flr(this.camX + 0.5) - 64;
+  }
+
+  get viewY(): number {
+    return flr(this.camY + 0.5) - 64;
+  }
+
+  /** Draw in room pixels from here on, as the room's objects do. */
+  roomCamera(g: Gfx): void {
+    g.camera(this.viewX + this.shakeX, this.viewY + this.shakeY);
+  }
+
+  /** Draw in screen pixels: for what stays put while the room scrolls. */
+  screenCamera(g: Gfx): void {
+    g.camera(this.shakeX, this.shakeY);
   }
 
   // -- object lifecycle ----------------------------------------------------
@@ -675,6 +751,8 @@ export class World {
       obj.update();
     });
 
+    this.moveCamera();
+
     // port of: the title start flow at the end of _update
     if (this.isTitle()) {
       if (!this.startGame && (this.btn(K_JUMP) || this.btn(K_DASH))) {
@@ -785,14 +863,21 @@ export class World {
     else if (this.newBg) bgCol = 2;
     g.rectfill(0, 0, 128, 128, bgCol);
 
-    g.camera(this.shakeX, this.shakeY);
+    this.screenCamera(g);
+
+    // Not from the cart: in a room larger than the screen, the clouds and the
+    // snow scroll with it, as in Evercore, and wrap around the view. Only here,
+    // as they are drawn: moving the real ones would let the camera change when
+    // they wrap, and so the order of the `rng` calls.
+    const scrolls = !fitsScreen(this.currentLevel);
 
     if (!this.isTitle()) {
       for (const cloud of this.clouds) {
+        const x = scrolls ? wrapInto(cloud.x - this.viewX, -cloud.w, 128) : cloud.x;
         g.rectfill(
-          cloud.x,
+          x,
           cloud.y,
-          cloud.x + cloud.w,
+          x + cloud.w,
           cloud.y + 4 + (1 - cloud.w / 64) * 12,
           this.newBg ? 14 : 1,
         );
@@ -800,19 +885,28 @@ export class World {
     }
 
     const level = this.currentLevel;
-    const { width, height } = level;
+    // Only the tiles in view, with one to spare each way for the screenshake.
+    const tx = max(0, flr(this.viewX / 8) - 1);
+    const ty = max(0, flr(this.viewY / 8) - 1);
+    const tw = min(level.width - tx, SCREEN_TILES + 3);
+    const th = min(level.height - ty, SCREEN_TILES + 3);
 
-    g.map(level, 0, 0, 0, 0, width, height, LAYER_BG);
+    this.roomCamera(g);
+    g.map(level, tx, ty, tx * 8, ty * 8, tw, th, LAYER_BG);
 
     for (const obj of this.objects) {
       if (obj.drawsEarly) obj.draw(g);
     }
 
     const off = this.isTitle() ? -4 : 0;
-    g.map(level, 0, 0, off, 0, width, height, LAYER_MAIN);
+    g.map(level, tx, ty, tx * 8 + off, ty * 8, tw, th, LAYER_MAIN);
 
     // Not from the cart, which has no hints: our courses' text for the level.
-    if (level.hint) drawHint(g, level.hint);
+    if (level.hint) {
+      this.screenCamera(g);
+      drawHint(g, level.hint);
+      this.roomCamera(g);
+    }
 
     underObjects?.(g);
 
@@ -820,15 +914,21 @@ export class World {
       if (!obj.drawsEarly) obj.draw(g);
     }
 
-    g.map(level, 0, 0, 0, 0, width, height, LAYER_FG);
+    g.map(level, tx, ty, tx * 8, ty * 8, tw, th, LAYER_FG);
 
+    this.screenCamera(g);
     for (const p of this.particles) {
-      g.rectfill(p.x, p.y, p.x + p.s, p.y + p.s, p.c);
+      const x = scrolls ? wrapInto(p.x - this.viewX, -4, 132) : p.x;
+      const y = scrolls ? wrapInto(p.y - this.viewY, 0, 127) : p.y;
+      g.rectfill(x, y, x + p.s, y + p.s, p.c);
     }
+    this.roomCamera(g);
 
     for (const p of this.deadParticles) {
       g.rectfill(p.x - p.t / 5, p.y - p.t / 5, p.x + p.t / 5, p.y + p.t / 5, 14 + (p.t % 2));
     }
+
+    this.screenCamera(g);
 
     // Black bars outside the screen, so screenshake does not reveal anything.
     g.rectfill(-5, -5, -1, 133, 0);
@@ -842,7 +942,9 @@ export class World {
       g.print('noel berry', 46, 102, 5);
     }
 
-    if (this.isSummit()) {
+    // The bars close in on the cart's flag, in the middle of the screen. A
+    // larger room has no such spot, and goes without them, as in Evercore.
+    if (this.isSummit() && !scrolls) {
       const p = this.objects.find((o) => o.isPlayer);
       if (p) {
         const diff = min(24, 40 - abs(p.x + 4 - 64));

@@ -78,7 +78,8 @@ export class Player extends GameObject {
     // Neither death check returns, so the rest of update runs on an object
     // that has already been destroyed - and both can fire on one frame,
     // counting two deaths. That is the cart's behaviour; left as is.
-    if (this.y > 128) {
+    // The cart's 128 is the height of its rooms.
+    if (this.y > w.roomHeight) {
       w.killPlayer(this);
     }
 
@@ -279,11 +280,13 @@ export class Player extends GameObject {
    * port of: the mutating half of player.draw
    *
    * The cart clamps x inside draw, which is a state change, so it belongs
-   * here - and it has to happen before the hair, which anchors off x.
+   * here - and it has to happen before the hair, which anchors off x. The
+   * cart's 121 is 7 short of its rooms' width.
    */
   override updateLate(): void {
-    if (this.x < -1 || this.x > 121) {
-      this.x = clamp(this.x, -1, 121);
+    const right = this.world.roomWidth - 7;
+    if (this.x < -1 || this.x > right) {
+      this.x = clamp(this.x, -1, right);
       this.spd.x = 0;
     }
     updateHair(this.hair, this, this.flip.x ? -1 : 1, this.world.btn(K_DOWN));

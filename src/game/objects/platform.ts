@@ -29,6 +29,16 @@ import { Player } from './player.ts';
  */
 export const PLATFORM_CYCLE = 2900;
 
+/**
+ * The same for a room of any width in pixels: PLATFORM_CYCLE for the cart's
+ * 128. A crossing is the room and 17 px more, and thirteen of them at 0.65 px
+ * a tick take a whole number of ticks. 0.65 is not exact in fixed point, so in
+ * wide rooms a step can fall a tick early or late: a pixel, on every peer alike.
+ */
+export function platformCycle(roomWidth: number): number {
+  return 20 * (roomWidth + 17);
+}
+
 // port of: platform
 export class Platform extends GameObject {
   /** Drawn behind the main terrain layer, with big_chest. */
@@ -51,8 +61,7 @@ export class Platform extends GameObject {
   // port of: platform.update
   override update(): void {
     this.spd.x = mul(this.dir, fx(0.65));
-    if (this.x < -16) this.x = 128;
-    else if (this.x > 128) this.x = -16;
+    this.wrap();
 
     if (!this.check(Player, 0, 0)) {
       const hit = this.collide(Player, 0, -1);
@@ -60,6 +69,13 @@ export class Platform extends GameObject {
       if (hit !== null) hit.moveX(this.x - this.last, 1);
     }
     this.last = this.x;
+  }
+
+  /** port of: the wrap in platform.update. The cart's 128 is its rooms' width. */
+  private wrap(): void {
+    const { roomWidth } = this.world;
+    if (this.x < -16) this.x = roomWidth;
+    else if (this.x > roomWidth) this.x = -16;
   }
 
   /**
@@ -98,8 +114,7 @@ export class Platform extends GameObject {
     // catch-up that starts moving straight away ends up a pixel ahead.
     this.move(this.spd.x, 0);
     this.spd.x = mul(this.dir, fx(0.65));
-    if (this.x < -16) this.x = 128;
-    else if (this.x > 128) this.x = -16;
+    this.wrap();
     this.last = this.x;
   }
 

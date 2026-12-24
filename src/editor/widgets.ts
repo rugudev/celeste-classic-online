@@ -1,6 +1,8 @@
 /** The editor's small building blocks: fields, buttons and tile pictures. Our own code (MIT). */
 
 import type { Gfx } from '../engine/gfx.ts';
+import { MAX_LEVEL_SIDE } from '../game/course-file.ts';
+import { SCREEN_TILES } from '../game/course.ts';
 import { button, el } from '../ui/dom.ts';
 import { editorIcon, type EditorIconName } from '../ui/icons.ts';
 import type { Brush } from './palette.ts';
@@ -17,6 +19,17 @@ export function textInput(max: number, onInput: (value: string) => void): HTMLIn
   input.maxLength = max;
   input.spellcheck = false;
   input.addEventListener('input', () => onInput(input.value));
+  return input;
+}
+
+/** A field for a room's width or height. Its limits are what `allowedSide` can give. */
+export function sizeInput(name: string): HTMLInputElement {
+  const input = el('input', 'field');
+  input.type = 'number';
+  input.min = String(SCREEN_TILES);
+  input.max = String(MAX_LEVEL_SIDE);
+  input.title = name;
+  input.setAttribute('aria-label', name);
   return input;
 }
 

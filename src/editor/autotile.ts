@@ -7,9 +7,7 @@
  * edge there; above it is the exit, which is air.
  */
 
-import { LEVEL_TILES } from '../game/course-file.ts';
-
-const N = LEVEL_TILES;
+import type { TileSource } from '../engine/gfx.ts';
 
 /** The cart's snow ground tiles, which the brush owns: it may retile these. */
 export const GROUND_TILES: ReadonlySet<number> = new Set([
@@ -33,23 +31,30 @@ export function groundTile(n: boolean, s: boolean, w: boolean, e: boolean): numb
   return !w ? 36 : !e ? 38 : 37;
 }
 
-function isGround(tiles: Uint8Array, x: number, y: number): boolean {
+function isGround(room: TileSource, x: number, y: number): boolean {
   if (y < 0) return false;
-  if (x < 0 || x >= N || y >= N) return true;
-  return GROUND_TILES.has(tiles[y * N + x]);
+  if (x < 0 || x >= room.width || y >= room.height) return true;
+  return GROUND_TILES.has(room.tiles[y * room.width + x]);
 }
 
 /** Picks the right edge for the ground cell at (x, y). Leaves other tiles alone. */
-function retile(tiles: Uint8Array, x: number, y: number): void {
-  if (x < 0 || y < 0 || x >= N || y >= N || !GROUND_TILES.has(tiles[y * N + x])) return;
+export function retile(room: TileSource, x: number, y: number): void {
+  if (
+    x < 0 ||
+    y < 0 ||
+    x >= room.width ||
+    y >= room.height ||
+    !GROUND_TILES.has(room.tiles[y * room.width + x])
+  )
+    return;
   // A ground cell at the top edge still reads as covered from above, as the
   // cart's own ceilings do.
-  const n = y === 0 ? true : isGround(tiles, x, y - 1);
-  tiles[y * N + x] = groundTile(
+  const n = y === 0 ? true : isGround(room, x, y - 1);
+  room.tiles[y * room.width + x] = groundTile(
     n,
-    isGround(tiles, x, y + 1),
-    isGround(tiles, x - 1, y),
-    isGround(tiles, x + 1, y),
+    isGround(room, x, y + 1),
+    isGround(room, x - 1, y),
+    isGround(room, x + 1, y),
   );
 }
 
@@ -57,17 +62,17 @@ function retile(tiles: Uint8Array, x: number, y: number): void {
  * Sets a cell to ground (`true`) or clears it, then fixes the edges of it and
  * its four neighbours.
  */
-export function paintGround(tiles: Uint8Array, x: number, y: number, ground: boolean): void {
-  if (x < 0 || y < 0 || x >= N || y >= N) return;
-  tiles[y * N + x] = ground ? 32 : 0;
-  retile(tiles, x, y);
-  retileAround(tiles, x, y);
+export function paintGround(room: TileSource, x: number, y: number, ground: boolean): void {
+  if (x < 0 || y < 0 || x >= room.width || y >= room.height) return;
+  room.tiles[y * room.width + x] = ground ? 32 : 0;
+  retile(room, x, y);
+  retileAround(room, x, y);
 }
 
 /** Fixes the edges of the ground around (x, y), after something else was put there. */
-export function retileAround(tiles: Uint8Array, x: number, y: number): void {
-  retile(tiles, x, y - 1);
-  retile(tiles, x, y + 1);
-  retile(tiles, x - 1, y);
-  retile(tiles, x + 1, y);
+export function retileAround(room: TileSource, x: number, y: number): void {
+  retile(room, x, y - 1);
+  retile(room, x, y + 1);
+  retile(room, x - 1, y);
+  retile(room, x + 1, y);
 }

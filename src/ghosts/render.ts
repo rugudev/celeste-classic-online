@@ -34,7 +34,8 @@ import {
 import { textWidth } from '../engine/font.ts';
 import { flr, Rng, sgn } from '../engine/p8math.ts';
 import { createHair, updateHair, type HairNode } from '../game/hair.ts';
-import type { HiddenThing } from '../game/types.ts';
+import type { Box, HiddenThing } from '../game/types.ts';
+import { fitsScreen } from '../game/course.ts';
 import type { World } from '../game/world.ts';
 import type { GhostState } from './interp.ts';
 
@@ -365,11 +366,17 @@ export function resetGhostHair(ghost: Ghost): void {
   }
 }
 
+/** The part of the room on screen, in room pixels. */
+function viewOf(world: World): Box {
+  return { x: world.viewX, y: world.viewY, w: SCREEN_W, h: SCREEN_H };
+}
+
 export function ghostTerrain(
   world: World,
   hints: boolean,
-): Pick<GhostDrawOptions, 'blocked' | 'hidden'> {
-  const terrain: Pick<GhostDrawOptions, 'blocked' | 'hidden'> = {
+): Pick<GhostDrawOptions, 'blocked' | 'hidden' | 'view'> {
+  const terrain: Pick<GhostDrawOptions, 'blocked' | 'hidden' | 'view'> = {
+    view: viewOf(world),
     blocked: (x, y, w, h) => world.blockedAt(x, y, w, h),
   };
   if (hints) terrain.hidden = (x, y, w, h) => world.hiddenAt(x, y, w, h);
@@ -413,6 +420,8 @@ export interface GhostDrawOptions {
    * not whose (issue #13). Left out, nothing is drawn.
    */
   hidden?: (x: number, y: number, w: number, h: number) => readonly HiddenThing[];
+  /** The part of the room to ask `hidden` about. Defaults to a room of one screen. */
+  view?: Box;
 }
 
 /**
@@ -649,9 +658,62 @@ export function drawGhosts(
   // Once for the room, before anybody is drawn into it: the hints belong to
   // the room, and a climber standing on one should cover it rather than the
   // other way round.
-  if (options.hidden) drawHints(g, options.hidden(0, 0, SCREEN_W, SCREEN_H), options.dither ?? 0);
+  if (options.hidden) {
+    const { x, y, w, h } = options.view ?? { x: 0, y: 0, w: SCREEN_W, h: SCREEN_H };
+    drawHints(g, options.hidden(x, y, w, h), options.dither ?? 0);
+  }
 
   for (const ghost of ghosts) {
     if (ghost.state && ghost.state.room === room) drawGhost(g, ghost, options);
   }
+}
+
+/** How far an arrow's tip stays from the screen's edge, and how long it is, in pixels. */
+const ARROW_MARGIN = 2;
+const ARROW_LENGTH = 4;
+
+/**
+ * An arrow at the edge of the screen, in their colour, for every player who
+ * is in this room but out of view. Only in rooms larger than the screen: in
+ * any other, everyone in the room can be seen.
+ *
+ * Call after `world.draw`, so nothing covers them.
+ */
+export function drawGhostArrows(g: Gfx, ghosts: Iterable<Ghost>, world: World): void {
+  // Nothing was redrawn on a freeze frame, so arrows would smear.
+  if (world.isFrozen || fitsScreen(world.currentLevel)) return;
+  const view = viewOf(world);
+  g.camera(0, 0);
+  for (const ghost of ghosts) {
+    const s = ghost.state;
+    if (!s || s.dead || s.room !== world.levelIndex()) continue;
+    // The middle of their body, on the screen or off it.
+    const x = flr(s.x) + 4 - view.x;
+    const y = flr(s.y) + 4 - view.y;
+    const outX = x < -4 ? x + 4 : x >= view.w + 4 ? x - view.w - 3 : 0;
+    const outY = y < -4 ? y + 4 : y >= view.h + 4 ? y - view.h - 3 : 0;
+    if (outX === 0 && outY === 0) continue;
+    // Towards the side they are further past, and level with them along it.
+    const sideways = Math.abs(outX) >= Math.abs(outY);
+    const dx = sideways ? sgn(outX) : 0;
+    const dy = sideways ? 0 : sgn(outY);
+    const inside = (v: number, size: number, along: boolean): number => {
+      const margin = ARROW_MARGIN + (along ? 0 : ARROW_LENGTH);
+      return Math.max(margin, Math.min(size - 1 - margin, v));
+    };
+    drawArrow(g, inside(x, view.w, dx !== 0), inside(y, view.h, dy !== 0), dx, dy, ghost.colour);
+  }
+}
+
+/** A solid triangle with its tip at (x, y), pointing along (dx, dy), edged in black. */
+function drawArrow(g: Gfx, x: number, y: number, dx: number, dy: number, colour: number): void {
+  const wedge = (tip: number, length: number, c: number): void => {
+    for (let back = 0; back < length; back++) {
+      const cx = x + dx * (tip - back);
+      const cy = y + dy * (tip - back);
+      g.rectfill(cx - dy * back, cy - dx * back, cx + dy * back, cy + dx * back, c);
+    }
+  };
+  wedge(2, ARROW_LENGTH + 3, 0);
+  wedge(0, ARROW_LENGTH, colour);
 }

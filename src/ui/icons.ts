@@ -203,6 +203,81 @@ export function flagIcon(scale = 2, className = 'px'): SVGSVGElement {
   return node;
 }
 
+/** A strawberry, for a course finished with every one. */
+const STRAWBERRY: readonly string[] = [
+  '..g.g..',
+  '.ggggg.',
+  'rrgggrr',
+  'rryrrrr',
+  'rrrrryr',
+  '.rryrr.',
+  '..rrr..',
+];
+
+export function strawberryIcon(scale = 2, className = 'px'): SVGSVGElement {
+  const node = pixelSvg(7, 7, scale, className);
+  const ink = { g: { fill: cssColour(11) }, r: { fill: cssColour(8) }, y: { fill: cssColour(10) } };
+  paint(node, STRAWBERRY, ink);
+  return node;
+}
+
+/** A trophy, for your records. */
+const TROPHY: readonly string[] = [
+  'ooooooooo',
+  'o.yyyyy.o',
+  'o.yyyyy.o',
+  '.oyyyyyo.',
+  '...yyy...',
+  '....y....',
+  '..yyyyy..',
+];
+
+export function trophyIcon(scale = 2, className = 'px'): SVGSVGElement {
+  const node = pixelSvg(9, 7, scale, className);
+  paint(node, TROPHY, { o: { fill: cssColour(9) }, y: { fill: cssColour(10) } });
+  return node;
+}
+
+/** A stopwatch, for the time a climb has taken. */
+const STOPWATCH: readonly string[] = [
+  '...ww....',
+  '..wwwww..',
+  '.wwkkkww.',
+  'wwkkrkkww',
+  'wkkkrkkkw',
+  'wkkkrrrkw',
+  'wwkkkkkww',
+  '.wwkkkww.',
+  '..wwwww..',
+];
+
+export function stopwatchIcon(scale = 2, className = 'px'): SVGSVGElement {
+  const node = pixelSvg(9, 9, scale, className);
+  paint(node, STOPWATCH, {
+    w: { fill: cssColour(7) },
+    k: { fill: cssColour(0) },
+    r: { fill: cssColour(8) },
+  });
+  return node;
+}
+
+/** A skull, for deaths. */
+const SKULL: readonly string[] = [
+  '.wwwww.',
+  'wwwwwww',
+  'w..w..w',
+  'w..w..w',
+  'www.www',
+  '.wwwww.',
+  '.w.w.w.',
+];
+
+export function skullIcon(scale = 2, className = 'px'): SVGSVGElement {
+  const node = pixelSvg(7, 7, scale, className);
+  paint(node, SKULL, { w: { fill: cssColour(7) } });
+  return node;
+}
+
 /** A strip of terrain, and an outlined tile above it where the next one goes: building rooms. */
 const BLOCKS: readonly string[] = [
   '....oooo',

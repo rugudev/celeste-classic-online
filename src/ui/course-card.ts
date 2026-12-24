@@ -3,7 +3,9 @@
  * sheet over a climb. Our own code (MIT).
  */
 
+import { bestTimes, type CourseProgress } from './bests.ts';
 import { el } from './dom.ts';
+import { strawberryIcon } from './icons.ts';
 
 /** What the course picker shows of one course. */
 export interface CourseCard {
@@ -11,8 +13,8 @@ export interface CourseCard {
   title: string;
   /** Rooms up to and including the summit. */
   rooms: number;
-  /** Whether it carries recorded clears: the title race plays them when it is picked. */
-  raced: boolean;
+  /** Whether you have finished it, and your best times. */
+  progress: CourseProgress;
   /** Made in this browser's editor, rather than shipped with the game. */
   mine: boolean;
   /** Its first room, as a picture (a data URL), or '' for none. */
@@ -46,8 +48,44 @@ export function roomCount(rooms: number): string {
 export function describeCourse(b: HTMLButtonElement, course: CourseCard): void {
   const rooms = roomCount(course.rooms);
   b.dataset.id = course.id;
-  b.title = `${course.title} · ${rooms}`;
-  b.setAttribute('aria-label', `${course.title}, ${rooms}${course.raced ? ', race recorded' : ''}`);
+  const { finished, full } = course.progress;
+  const state = full ? ['finished with every strawberry'] : finished ? ['finished'] : [];
+  const times = bestsText(course);
+  const parts = [course.title, rooms, ...state, ...(times ? [times] : [])];
+  b.title = parts.join(' · ');
+  b.setAttribute('aria-label', parts.join(', '));
+}
+
+/**
+ * The mark of a finished course: a tick, or with every strawberry collected a
+ * strawberry instead, as that is a finish too. Null if it is not finished.
+ */
+export function finishedMark(progress: CourseProgress): HTMLSpanElement | null {
+  if (progress.full) {
+    const mark = el('span', 'course-done course-done-full');
+    mark.append(strawberryIcon(2));
+    return mark;
+  }
+  return progress.finished ? el('span', 'course-done', '✓') : null;
+}
+
+/** Your best times on `course` in words, or '' without any. */
+export function bestsText({ progress }: CourseCard): string {
+  return bestTimes(progress)
+    .map(({ label, time }) => `${label.toLowerCase()} ${time}`)
+    .join(', ');
+}
+
+/** Fills `line` with your best times on `course`, or leaves it empty if there are none. */
+export function showBests(line: HTMLElement, course: CourseCard | undefined): void {
+  const times = course ? bestTimes(course.progress) : [];
+  line.replaceChildren(
+    ...times.map(({ label, time }) => {
+      const best = el('span', 'course-best');
+      best.append(el('span', 'course-best-label', label), ` ${time}`);
+      return best;
+    }),
+  );
 }
 
 /** A frame around the course's first room, empty if it has no picture. */

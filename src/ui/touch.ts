@@ -238,10 +238,17 @@ export class TouchControls {
     this.bindZone(this.leftZone, 'dpad');
     this.bindZone(this.rightZone, 'action');
 
-    // Prevent long-press menus and iOS rubber-band scrolling inside the pad.
-    const prevent = (e: Event): void => e.preventDefault();
+    // Prevent long-press menus, and iOS rubber-band scrolling and double-tap
+    // zoom inside the pad. Safari can zoom on quick taps despite the pad's
+    // `touch-action: none`, and cancelling pointer events does not stop it: only
+    // cancelling the touch does. Pointer events still arrive for every finger.
+    const prevent = (e: Event): void => {
+      if (e.cancelable) e.preventDefault();
+    };
     this.root.addEventListener('contextmenu', prevent);
-    this.root.addEventListener('touchmove', prevent, { passive: false });
+    for (const type of ['touchstart', 'touchmove', 'touchend']) {
+      this.root.addEventListener(type, prevent, { passive: false });
+    }
 
     window.addEventListener('blur', () => this.reset());
     document.addEventListener('visibilitychange', () => {

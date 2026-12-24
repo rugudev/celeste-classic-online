@@ -13,7 +13,9 @@ import { cssColour } from './engine/palette.ts';
 import { createLayout } from './ui/layout.ts';
 import { Input, isEditableTarget } from './engine/input.ts';
 import { startLoop } from './engine/loop.ts';
+import { strawberryCount } from './game/strawberries.ts';
 import { hairColour } from './game/hair.ts';
+import { platformCycle } from './game/objects/platform.ts';
 import type { Player } from './game/objects/player.ts';
 import { CART_TYPES } from './game/objects/index.ts';
 import { classicGame } from './game/classic-course.ts';
@@ -28,7 +30,7 @@ import {
 } from './courses.ts';
 import { NO_INPUT, type GameData } from './game/types.ts';
 import { World } from './game/world.ts';
-import { GHOST_COLOURS, drawGhosts, ghostTerrain } from './ghosts/render.ts';
+import { GHOST_COLOURS, drawGhostArrows, drawGhosts, ghostTerrain } from './ghosts/render.ts';
 import { RoomConnection } from './net/connection.ts';
 import type { Device } from './net/protocol.ts';
 import type { PeerView, Session } from './net/session.ts';
@@ -41,11 +43,13 @@ import { coursePicture } from './ui/course-picture.ts';
 import { downloadJson } from './ui/dom.ts';
 import type { CourseCard } from './ui/course-card.ts';
 import { CourseSheet } from './ui/course-sheet.ts';
+import { RecordsSheet } from './ui/records-sheet.ts';
 import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
 import { finishingRoutes, loadRoutes, preferRoutes } from './ui/routes.ts';
 import { buttonMap, loadKeyLayout, shortcutFor } from './ui/keys.ts';
 import type { PeerClimber } from './ui/height-bar.ts';
-import { loadBestLevel, SoloRun } from './ui/runs.ts';
+import { formatTime, loadProgress, recordFinish } from './ui/bests.ts';
+import { clockTicks, loadBestLevel, SoloRun } from './ui/runs.ts';
 import {
   loadSettings,
   saveSettings,
@@ -129,7 +133,7 @@ async function boot(): Promise<void> {
       ? preferRoutes(searchedRoutes, recordedRoutes)
       : preferRoutes(recordedRoutes, searchedRoutes);
   const gfx = new Gfx(assets);
-  const { ctx, heightBar, layoutStage } = createLayout(
+  const { ctx, heightBar, clock, bestNotice, layoutStage } = createLayout(
     stage,
     canvas,
     gameArea,
@@ -210,6 +214,9 @@ async function boot(): Promise<void> {
   /** The solo run in progress, if any. Null in multiplayer and on the title. */
   let soloRun: SoloRun | null = null;
 
+  /** Whether this climb has reached the summit, so its finish is filed once. */
+  let climbFinished = false;
+
   let bestEverLevel = loadBestLevel(playing.game.course);
 
   /** Shows the best altitude on the course being played. */
@@ -245,6 +252,8 @@ async function boot(): Promise<void> {
     if (entry !== playing) setPlaying(entry);
     world = makeWorld(entry.game, audio);
     world.beginGame();
+    climbFinished = false;
+    bestNotice.hide();
     tickCount = 0;
     resetControls();
   }
@@ -262,6 +271,30 @@ async function boot(): Promise<void> {
     showBestAltitude(bestEverLevel);
   }
 
+  /**
+   * Files a finish on reaching the summit, alone or in a room. Not on a course
+   * the host sent: it is not in the picker, and its id may be one of yours.
+   */
+  function noteFinish(): void {
+    const { summitLevel } = world.course;
+    if (climbFinished || summitLevel === 0 || world.levelIndex() !== summitLevel) return;
+    climbFinished = true;
+    if (!courses.includes(playing)) return;
+    const { course } = playing.game;
+    const ticks = clockTicks(world);
+    const berries = world.fruitCount();
+    if (recordFinish(course, ticks, berries))
+      bestNotice.show({
+        time: formatTime({ ticks }),
+        berries,
+        strawberries: strawberryCount(course),
+        deaths: world.deaths,
+      });
+    bestEverLevel = summitLevel;
+    showBestAltitude(bestEverLevel);
+    overlay.cards.setCourses(courseCards(), selectedCourse().game.course.id);
+  }
+
   function exitPlay(): void {
     if (recorder) finishRecording();
     finishSoloRun();
@@ -270,6 +303,7 @@ async function boot(): Promise<void> {
     tearDownSession();
     menu.close();
     closeCourseSheet();
+    bestNotice.hide();
     resetControls();
     world.titleScreen();
   }
@@ -317,7 +351,7 @@ async function boot(): Promise<void> {
     finishSoloRun();
     chooseCourse(id);
     // The title card shows the course picked here too.
-    overlay.cards.setCourses(courseCards, id);
+    overlay.cards.setCourses(courseCards(), id);
     beginSoloRun();
   }
 
@@ -472,6 +506,7 @@ async function boot(): Promise<void> {
       onToggleMute: () => toggleMute(),
       onOpenSettings: () =>
         menu.isOpen || overlay.cards.isLandingSettingsOpen ? closeSettings() : openSettings(),
+      onOpenRecords: (course) => openRecords(course),
       onPreferencesChange: (patch) => applyPreferences(patch),
       onLayoutChange: () => layoutStage(overlay),
       onSendChat: (text) => session?.sendChat(text) ?? false,
@@ -506,15 +541,18 @@ async function boot(): Promise<void> {
   showSoundState();
   overlay.syncPreferences(settings);
   showBestAltitude(bestEverLevel);
-  const courseCards: readonly CourseCard[] = courses.map((entry) => ({
-    id: entry.game.course.id,
-    title: entry.game.course.title,
-    rooms: entry.game.course.summitLevel + 1,
-    raced: Attract.hasRoutes(entry.routes, entry.game),
-    mine: !entry.shared,
-    picture: coursePicture(entry.game, assets.sprites),
-  }));
-  overlay.cards.setCourses(courseCards, selectedCourse().game.course.id);
+  /** Every course for the pickers, with your progress on each as it is now. */
+  function courseCards(): CourseCard[] {
+    return courses.map((entry) => ({
+      id: entry.game.course.id,
+      title: entry.game.course.title,
+      rooms: entry.game.course.summitLevel + 1,
+      progress: loadProgress(entry.game.course),
+      mine: !entry.shared,
+      picture: coursePicture(entry.game, assets.sprites),
+    }));
+  }
+  overlay.cards.setCourses(courseCards(), selectedCourse().game.course.id);
 
   /** The sheet for switching course mid-climb: a room's host's, or a solo climber's. */
   const courseSheet = new CourseSheet(stage, {
@@ -529,6 +567,13 @@ async function boot(): Promise<void> {
     onClose: () => closeCourseSheet(),
   });
 
+  /** Your records, over the title screen. */
+  const records = new RecordsSheet(stage, () => records.close());
+
+  function openRecords(course?: string): void {
+    if (overlay.current === 'title') records.open(courseCards(), course);
+  }
+
   function openCourseSheet(): void {
     const solo = overlay.current === 'solo' && !session;
     const hosting = !!session && isHosting(session.roster());
@@ -536,7 +581,7 @@ async function boot(): Promise<void> {
     menu.close();
     resetControls();
     courseSheet.open(
-      courseCards,
+      courseCards(),
       playing.game.course.id,
       solo
         ? 'switching starts your climb again at the first room'
@@ -580,8 +625,10 @@ async function boot(): Promise<void> {
 
   window.addEventListener('hashchange', () => {
     const next = inviteFromHash();
-    if (next) overlay.setInvite(next);
-    else if (overlay.current === 'invite') overlay.show('title');
+    if (next) {
+      records.close();
+      overlay.setInvite(next);
+    } else if (overlay.current === 'invite') overlay.show('title');
   });
 
   window.addEventListener('pagehide', () => {
@@ -603,7 +650,9 @@ async function boot(): Promise<void> {
     // Esc flips the console tab instead of blocking the live climb; in solo it
     // opens the pause/settings modal.
     if (e.key === 'Escape') {
-      if (courseSheet.isOpen) {
+      if (records.isOpen) {
+        records.close();
+      } else if (courseSheet.isOpen) {
         closeCourseSheet();
       } else if (menu.isOpen || overlay.cards.isLandingSettingsOpen) {
         closeSettings();
@@ -629,6 +678,7 @@ async function boot(): Promise<void> {
       !overlay.inGame &&
       !menu.isOpen &&
       !courseSheet.isOpen &&
+      !records.isOpen &&
       !overlay.cards.isLandingSettingsOpen &&
       overlay.cards.shelf.arrowKey(e)
     ) {
@@ -689,10 +739,11 @@ async function boot(): Promise<void> {
         session?.tick(world, tickCount);
         // One clock for the room's moving platforms, so a peer's ghost is not
         // drawn riding a cloud that sits elsewhere in your world - issue #8.
-        const phase = session?.platformPhase() ?? null;
+        const phase = session?.platformPhase(platformCycle(world.roomWidth)) ?? null;
         if (phase !== null) world.syncPlatforms(phase);
         tickCount++;
 
+        noteFinish();
         if (soloRun?.advance(world.levelIndex())) {
           showBestAltitude(Math.max(bestEverLevel, soloRun.level));
           if (soloRun.level === world.course.summitLevel) finishSoloRun();
@@ -719,6 +770,7 @@ async function boot(): Promise<void> {
         // there is no player, and it keeps the last colour.
         const player = world.objects.find((o) => o.isPlayer) as Player | undefined;
         if (player) touch.setHairColour(cssColour(hairColour(player.djump, world.frames)));
+        clock.set(world.minutes * 60 + world.seconds, world.deaths);
         heightBar.set(
           world.course,
           world.levelIndex(),
@@ -749,6 +801,7 @@ async function boot(): Promise<void> {
             ...ghostTerrain(world, settings.roomHints),
           });
         });
+        if (ghosts) drawGhostArrows(gfx, ghosts.visibleGhosts(), world);
       }
       gfx.present(ctx);
     },

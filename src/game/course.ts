@@ -7,8 +7,12 @@
  * strings, music switches), so that mods stay possible to add later.
  */
 
-/** The current course format. Bump it, and convert old files, when the shape changes. */
+/** The course format every build reads: rooms of one screen. */
 export const COURSE_FORMAT = 1;
+/** The newest format: rooms larger than the screen. Builds before it had no camera. */
+export const COURSE_FORMAT_LARGE = 2;
+/** The screen, and so the smallest room, in tiles. */
+export const SCREEN_TILES = 16;
 
 /** Something to configure one object, at the cell it spawns from. */
 export interface LevelProp {
@@ -34,7 +38,7 @@ export interface LevelHint {
 export interface Level {
   /** Tile numbers, row-major, `width` x `height`. */
   readonly tiles: Uint8Array;
-  /** Size in tiles. The game only supports 16x16 rooms so far. */
+  /** Size in tiles: at least the screen's 16x16. The camera follows the player around more. */
   readonly width: number;
   readonly height: number;
   /** Shown on entering the level; without one, the altitude (`N00 m`). */
@@ -66,6 +70,19 @@ export interface Course {
    * title. Without one, a level's banner is its title or altitude alone.
    */
   readonly levelLabel?: string;
+}
+
+/** Whether a level is exactly the screen, as all of the cart's are. The camera stays put in one. */
+export function fitsScreen(level: { readonly width: number; readonly height: number }): boolean {
+  return level.width === SCREEN_TILES && level.height === SCREEN_TILES;
+}
+
+/**
+ * The format to write a course as: the oldest one that can hold it, so that
+ * a course of ordinary rooms keeps its hash, and older builds can play it.
+ */
+export function formatFor(levels: readonly Level[]): number {
+  return levels.every(fitsScreen) ? COURSE_FORMAT : COURSE_FORMAT_LARGE;
 }
 
 /** A tile in `level`, or 0 outside it, as `mget` gives outside the map. */

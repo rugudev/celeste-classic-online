@@ -43,7 +43,15 @@ export class CourseSheet {
     this.panel.setAttribute('role', 'dialog');
     this.panel.setAttribute('aria-modal', 'true');
     this.panel.setAttribute('aria-label', "the room's course");
-    this.panel.append(heading, status, this.grid.tabs, this.grid.search, this.grid.scroll, actions);
+    this.panel.append(
+      heading,
+      status,
+      this.grid.tabs,
+      this.grid.search,
+      this.grid.scroll,
+      this.grid.bests,
+      actions,
+    );
     this.root.append(this.panel);
     // A click on the dimmed backdrop, outside the panel, closes the sheet.
     this.root.addEventListener('click', (e) => {

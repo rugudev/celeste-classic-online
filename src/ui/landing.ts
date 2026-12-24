@@ -2,7 +2,7 @@ import type { OverlayCallbacks, ScreenName } from './overlay.ts';
 import type { ConnectionError } from '../net/connection.ts';
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
-import { editorLink, roomCount, type CourseCard } from './course-card.ts';
+import { editorLink, roomCount, showBests, type CourseCard } from './course-card.ts';
 import { CourseGrid } from './course-grid.ts';
 import { CourseShelf } from './course-shelf.ts';
 import { button, el } from './dom.ts';
@@ -15,6 +15,7 @@ import {
   flagIcon,
   pixelText,
   spriteIcon,
+  trophyIcon,
   uiIcon,
 } from './icons.ts';
 import type { Preferences } from './settings.ts';
@@ -54,6 +55,10 @@ export class Landing {
   private readonly backButton = button('tool-btn tool-back hidden', undefined, () =>
     this.setTitleStep('choose'),
   );
+  /** Your records, in the corner the back arrow takes on the other steps. */
+  private readonly recordsButton = button('tool-btn tool-records', undefined, () =>
+    this.callbacks.onOpenRecords(),
+  );
   private readonly inviteView = el('div', 'screen');
   private readonly connectingView = el('div', 'screen');
   private readonly errorView = el('div', 'screen');
@@ -74,6 +79,7 @@ export class Landing {
   private readonly choiceThumb = el('img', 'course-banner-pic');
   private readonly choiceName = el('span', 'course-choice-name');
   private readonly choiceRooms = el('span');
+  private readonly choiceBests = el('span', 'course-choice-bests');
   /** The course page: every course as a square of its first room, the chosen one lit. */
   private readonly courseGrid = new CourseGrid((id) => this.pickCourse(id));
   /**
@@ -83,6 +89,7 @@ export class Landing {
   readonly shelf = new CourseShelf(
     (id) => this.pickCourse(id),
     () => this.setTitleStep('courses'),
+    (id) => this.callbacks.onOpenRecords(id),
   );
 
   private readonly nameInput = el('input', 'field');
@@ -239,7 +246,16 @@ export class Landing {
     cardSettings.title = 'Settings (Esc)';
     cardSettings.append(uiIcon('gear'));
 
-    this.titleTools.append(this.backButton, github, this.cardMuteButton, cardSettings);
+    this.recordsButton.append(trophyIcon(2), 'RECORDS');
+    this.recordsButton.title = 'Your best times and past climbs';
+
+    this.titleTools.append(
+      this.backButton,
+      this.recordsButton,
+      github,
+      this.cardMuteButton,
+      cardSettings,
+    );
 
     // The steps share one cell of a grid, so the card is as tall as the
     // tallest and does not change size from one step to the next.
@@ -265,6 +281,7 @@ export class Landing {
       body.inert = !on;
     }
     this.backButton.classList.toggle('hidden', step === 'choose');
+    this.recordsButton.classList.toggle('hidden', step !== 'choose');
     if (step !== 'together') this.joinHint.textContent = '';
     if (from === 'courses' && step === 'choose') this.choiceOpen.focus();
     if (step === 'courses') this.courseGrid.focusChosen();
@@ -276,7 +293,7 @@ export class Landing {
     const rooms = el('span', 'course-choice-rooms');
     rooms.append(flagIcon(2), this.choiceRooms);
     const text = el('span', 'course-choice-text');
-    text.append(this.choiceName, rooms);
+    text.append(this.choiceName, rooms, this.choiceBests);
     // The call to action, in words, in the bottom right corner.
     this.choiceOpen.append(this.choiceThumb, text, el('span', 'course-go', 'CHANGE COURSE >'));
   }
@@ -289,7 +306,7 @@ export class Landing {
     // The editor both makes courses and changes them, so the strip names the place.
     make.append(blocksIcon(2), 'OPEN THE COURSE EDITOR >');
     this.titleCourses.setAttribute('aria-label', 'Choose a course');
-    this.titleCourses.append(grid.tabs, grid.search, grid.scroll, make);
+    this.titleCourses.append(grid.tabs, grid.search, grid.scroll, grid.bests, make);
   }
 
   /** A course picked on the course page or the shelf: the other follows. */
@@ -308,6 +325,7 @@ export class Landing {
     this.choiceThumb.src = course.picture;
     this.choiceName.textContent = course.title.toUpperCase();
     this.choiceRooms.textContent = rooms;
+    showBests(this.choiceBests, course);
     this.choiceOpen.setAttribute(
       'aria-label',
       `Course: ${course.title}, ${rooms}. See all courses`,

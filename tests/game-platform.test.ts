@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { CART_TYPES, Platform } from '../src/game/objects/index.ts';
-import { PLATFORM_CYCLE } from '../src/game/objects/platform.ts';
+import { PLATFORM_CYCLE, platformCycle } from '../src/game/objects/platform.ts';
 import { World } from '../src/game/world.ts';
 import type { GameData } from '../src/game/types.ts';
 import { loadCartGame, TestInput } from './helpers/cart.ts';
@@ -140,5 +140,35 @@ describe('syncPlatforms', () => {
     w.loadLevel(PLATFORM_LEVEL);
     expect(w.roomTicks).toBe(0);
     expect(xs(w)).toEqual(xs(roomWithPlatforms()));
+  });
+});
+
+describe('platformCycle', () => {
+  it('is PLATFORM_CYCLE in the rooms of the cart', () => {
+    expect(platformCycle(128)).toBe(PLATFORM_CYCLE);
+  });
+
+  it.each([17, 24, 40, 61, 128])('brings platforms back round in a room %i tiles wide', (width) => {
+    const tiles = new Uint8Array(width * 16);
+    tiles[5 * width + 3] = 11;
+    tiles[7 * width + 9] = 12;
+    const level = { tiles, width, height: 16 };
+    const course = { formatVersion: 2, id: 'a', title: 'a', levels: [level], summitLevel: 0 };
+    const run = (from: number): number[] => {
+      const w = new World({ course, flags: cartMap.flags }, { ...CART_TYPES, seed: 1 });
+      const out: number[] = [];
+      for (let i = 0; i < 60; i++) {
+        w.syncPlatforms(from + i);
+        out.push(...xs(w));
+      }
+      return out;
+    };
+    // From past the first wrap, whose crossing is shorter.
+    const settled = 2000;
+    const before = run(settled);
+    const after = run(settled + platformCycle(width * 8));
+    const off = after.map((x, i) => Math.abs(x - before[i]));
+    expect(before).toHaveLength(120);
+    expect(Math.max(...off)).toBeLessThanOrEqual(1);
   });
 });
