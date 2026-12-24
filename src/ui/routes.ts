@@ -153,23 +153,12 @@ export function courseRoutesJson(
 }
 
 /**
- * The routes that still get out of their rooms, decoded. A route is kept
- * only if replaying it leaves the room, so a course's routes are proof that
- * those rooms can be finished; one that a room edit broke is left out.
+ * A course's routes, decoded for playing. They are not checked here: the
+ * editor keeps only clears that get out, and the tests replay every shipped
+ * one. A route that no longer fits its room only spoils the title race there.
  */
-export function finishingRoutes(
-  game: GameData,
-  routes: ReadonlyMap<number, readonly EncodedRoute[]>,
-): RouteBook {
-  const book = new Map<number, Uint8Array[]>();
-  for (const [level, list] of routes) {
-    if (level >= game.course.summitLevel) continue;
-    const kept = list
-      .map(decodeRoute)
-      .filter((frames) => routeEnd(game, level, frames).kind === 'exited');
-    if (kept.length > 0) book.set(level, kept);
-  }
-  return book;
+export function decodeRoutes(routes: ReadonlyMap<number, readonly EncodedRoute[]>): RouteBook {
+  return new Map([...routes].map(([level, list]) => [level, list.map(decodeRoute)]));
 }
 
 /** Routes by level, decoded. Levels with no route are simply absent. */

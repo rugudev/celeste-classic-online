@@ -36,22 +36,20 @@ export function loadDrafts(): Draft[] {
 /**
  * Saves `draft`, replacing any with its id, and puts it first. A blank one,
  * as New course makes it, is not kept: opening the editor or starting a
- * course leaves nothing behind until something is made.
+ * course leaves nothing behind until something is made. False if the browser
+ * would not store it.
  */
-export function saveDraft(draft: Draft): void {
-  if (isBlank(draft)) {
-    deleteDraft(draft.id);
-    return;
-  }
+export function saveDraft(draft: Draft): boolean {
+  if (isBlank(draft)) return deleteDraft(draft.id);
   const others = stored().filter((json) => draftFromJson(json)?.id !== draft.id);
-  writeStored(KEY, [draftToJson(draft), ...others]);
+  return writeStored(KEY, [draftToJson(draft), ...others]);
 }
 
-export function deleteDraft(id: string): void {
-  writeStored(
-    KEY,
-    stored().filter((json) => draftFromJson(json)?.id !== id),
-  );
+/** False if it is still stored. One that never was has nothing to write. */
+export function deleteDraft(id: string): boolean {
+  const all = stored();
+  const others = all.filter((json) => draftFromJson(json)?.id !== id);
+  return others.length === all.length || writeStored(KEY, others);
 }
 
 /** A draft that can be played: its course, and the clears recorded for its rooms. */

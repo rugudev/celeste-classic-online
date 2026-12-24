@@ -372,6 +372,20 @@ body {
   box-shadow: 6px 6px 0 var(--accent-deep);
 }
 
+/* Under the boxes rather than over them, so nothing being painted moves. */
+.ed-unsaved {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 24px;
+  color: #000;
+  font-weight: 700;
+  background: var(--warn);
+}
+
 /* -- the three boxes ----------------------------------------------------------- */
 
 .ed-body {

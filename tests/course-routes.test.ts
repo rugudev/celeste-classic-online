@@ -10,7 +10,7 @@ import {
   fromCourse,
   newDraft,
 } from '../src/editor/draft.ts';
-import { serializeCourse } from '../src/game/course-file.ts';
+import { parseCourse, serializeCourse } from '../src/game/course-file.ts';
 import { CART_TYPES } from '../src/game/objects/index.ts';
 import { World } from '../src/game/world.ts';
 import {
@@ -19,7 +19,6 @@ import {
   courseRoutesJson,
   decodeRoute,
   encodeRoute,
-  finishingRoutes,
   parseCourseRoutes,
   parseEncodedRoute,
   routeEnd,
@@ -88,19 +87,6 @@ describe('routes in a course file', () => {
       ]),
     );
     expect(Object.keys(json)).toEqual(['0', '3']);
-  });
-
-  it('keeps only routes that still finish their room', () => {
-    const standStill: EncodedRoute = [[0, 60]];
-    const book = finishingRoutes(
-      classic,
-      new Map([
-        [0, [route(0), standStill]],
-        [1, [standStill]],
-      ]),
-    );
-    expect([...book.keys()]).toEqual([0]);
-    expect(book.get(0)).toHaveLength(1);
   });
 
   it('leave the hash alone, so a room playing the course still matches', () => {
@@ -187,11 +173,15 @@ describe('shipped courses', () => {
   const dir = resolve(import.meta.dirname, '../public/courses');
   const ids = JSON.parse(readFileSync(resolve(dir, 'index.json'), 'utf8')) as string[];
   it.each(ids)('%s: every route it carries finishes its room', (id) => {
-    const json = JSON.parse(readFileSync(resolve(dir, `${id}.json`), 'utf8')) as {
-      levels: unknown[];
-    };
-    const carried = parseCourseRoutes(json, json.levels.length);
-    const kept = courseEntryFromJson(json, classic.flags).routes;
-    for (const [level, routes] of carried) expect(kept.get(level)?.length ?? 0).toBe(routes.length);
+    const json: unknown = JSON.parse(readFileSync(resolve(dir, `${id}.json`), 'utf8'));
+    const course = parseCourse(json);
+    const broken: string[] = [];
+    for (const [level, routes] of parseCourseRoutes(json, course.levels.length)) {
+      routes.forEach((r, i) => {
+        const end = routeEnd({ course, flags: classic.flags }, level, decodeRoute(r));
+        if (end.kind !== 'exited') broken.push(`room ${level + 1}, clear ${i + 1}: ${end.kind}`);
+      });
+    }
+    expect(broken).toEqual([]);
   });
 });

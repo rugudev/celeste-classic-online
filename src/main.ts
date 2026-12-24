@@ -46,7 +46,7 @@ import type { CourseCard } from './ui/course-card.ts';
 import { CourseSheet } from './ui/course-sheet.ts';
 import { RecordsSheet } from './ui/records-sheet.ts';
 import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
-import { finishingRoutes, loadRoutes, preferRoutes } from './ui/routes.ts';
+import { decodeRoutes, loadRoutes, preferRoutes } from './ui/routes.ts';
 import { buttonMap, loadKeyLayout, shortcutFor } from './ui/keys.ts';
 import type { PeerClimber } from './ui/height-bar.ts';
 import { formatTime, loadProgress, recordFinish } from './ui/bests.ts';
@@ -177,12 +177,7 @@ async function boot(): Promise<void> {
   const bundled = await loadBundledCourses(`${import.meta.env.BASE_URL}courses/`, assets.flags);
   // Made in the editor, in this browser: sent to whoever joins a room on one.
   const made = loadPlayableCourses().map(({ course, routes: clears }) =>
-    courseEntry(
-      course,
-      assets.flags,
-      false,
-      finishingRoutes({ course, flags: assets.flags }, clears),
-    ),
+    courseEntry(course, assets.flags, false, decodeRoutes(clears)),
   );
   /**
    * Every course this build can play, in the order they are offered: those

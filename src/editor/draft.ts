@@ -27,12 +27,7 @@ import {
   type Rail,
 } from '../game/course.ts';
 import { Message, PlayerSpawn } from '../game/objects/index.ts';
-import {
-  MAX_ROUTES_PER_ROOM,
-  courseRoutesJson,
-  parseRouteList,
-  type EncodedRoute,
-} from '../ui/routes.ts';
+import { courseRoutesJson, parseRouteList, type EncodedRoute } from '../ui/routes.ts';
 
 const N = SCREEN_TILES;
 /** Where a room's hint sits until it is moved, in pixels from the top. */
@@ -54,8 +49,9 @@ export interface DraftLevel {
   /** Replaced to change one, never changed in place: see pieces.ts. */
   rails: Rail[];
   /**
-   * Recorded clears of this room, newest first: proof it can be finished,
-   * and what the title race plays. Optional; painting the room drops them.
+   * The recorded clear of this room: proof it can be finished, and what the
+   * title race plays. Optional; painting the room drops it. A list, as files
+   * can carry several, until the room is recorded again (`setRoute`).
    */
   routes: EncodedRoute[];
 }
@@ -146,12 +142,12 @@ export function cloneLevel(level: DraftLevel): DraftLevel {
   };
 }
 
-/** Keeps a new clear of a room, newest first, as many as a file may carry. */
-export function addRoute(level: DraftLevel, route: EncodedRoute): void {
-  level.routes = [route, ...level.routes].slice(0, MAX_ROUTES_PER_ROOM);
+/** Keeps a new clear of a room, in place of any it had. */
+export function setRoute(level: DraftLevel, route: EncodedRoute): void {
+  level.routes = [route];
 }
 
-/** The draft's routes by level, as `courseRoutesJson` and `finishingRoutes` take them. */
+/** The draft's routes by level, as `courseRoutesJson` and `decodeRoutes` take them. */
 export function draftRoutes(draft: Draft): Map<number, EncodedRoute[]> {
   const out = new Map<number, EncodedRoute[]>();
   draft.levels.forEach((level, i) => {

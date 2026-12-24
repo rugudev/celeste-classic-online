@@ -10,6 +10,7 @@ import {
   fromCourse,
   newDraft,
   problems,
+  setRoute,
   syncMessages,
   toCourse,
 } from '../src/editor/draft.ts';
@@ -121,6 +122,13 @@ describe('brushes that turn', () => {
 });
 
 describe('drafts', () => {
+  it("replaces a room's clears with the one just recorded", () => {
+    const level = blankLevel();
+    level.routes = [[[1, 10]], [[2, 20]]];
+    setRoute(level, [[3, 5]]);
+    expect(level.routes).toEqual([[[3, 5]]]);
+  });
+
   it('start playable: a floor and a place to land, as the summit', () => {
     const draft = newDraft();
     expect(draft.id).toMatch(/^my-/);
@@ -207,6 +215,34 @@ describe('drafts', () => {
       JSON.stringify([draftToJson(draft)]),
     );
     expect(loadPlayableCourses()).toEqual([]);
+  });
+
+  it('say when the browser would not store them, and when it does again', () => {
+    const store = new MemoryStorage();
+    (globalThis as { localStorage?: unknown }).localStorage = store;
+    const draft = newDraft();
+    draft.title = 'first';
+    expect(saveDraft(draft)).toBe(true);
+
+    // Full: what is there still reads, and nothing more goes in.
+    const { setItem } = store;
+    store.setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+    draft.title = 'second';
+    expect(saveDraft(draft)).toBe(false);
+    expect(loadDrafts().map((d) => d.title)).toEqual(['first']);
+    expect(deleteDraft(draft.id)).toBe(false);
+    // A new course has nothing to lose yet, so nothing to warn about.
+    expect(saveDraft(newDraft())).toBe(true);
+
+    store.setItem = setItem;
+    expect(saveDraft(draft)).toBe(true);
+    expect(loadDrafts().map((d) => d.title)).toEqual(['second']);
+
+    // Turned off altogether.
+    store.broken = true;
+    expect(saveDraft(draft)).toBe(false);
   });
 
   it('read back exactly, and refuse what is not a draft', () => {

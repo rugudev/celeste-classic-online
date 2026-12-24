@@ -7,10 +7,12 @@ export function readStored(key: string): unknown {
   }
 }
 
-export function writeStored(key: string, value: unknown): void {
+/** False if it was not written. Most callers carry on with their in-memory state. */
+export function writeStored(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    // Keep playing with the in-memory state.
+    return false;
   }
 }

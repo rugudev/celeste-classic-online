@@ -12,7 +12,7 @@ import type { Course } from './game/course.ts';
 import type { GameData } from './game/types.ts';
 import type { JsonValue } from './net/protocol.ts';
 import type { RoomCourse } from './net/session.ts';
-import { finishingRoutes, parseCourseRoutes, type RouteBook } from './ui/routes.ts';
+import { decodeRoutes, parseCourseRoutes, type RouteBook } from './ui/routes.ts';
 
 /** A course ready to play, with the fingerprint peers compare. */
 export interface CourseEntry {
@@ -78,7 +78,7 @@ export function courseEntry(
  */
 export function courseEntryFromJson(json: unknown, flags: Uint8Array, shared = true): CourseEntry {
   const course = parseCourse(json);
-  const routes = finishingRoutes({ course, flags }, parseCourseRoutes(json, course.levels.length));
+  const routes = decodeRoutes(parseCourseRoutes(json, course.levels.length));
   return courseEntry(course, flags, shared, routes);
 }
 

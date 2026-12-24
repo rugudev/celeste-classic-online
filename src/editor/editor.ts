@@ -33,7 +33,7 @@ import { decodeRoute, parseCourseRoutes, type EncodedRoute } from '../ui/routes.
 import { loadSettings } from '../ui/settings.ts';
 import { CourseMenu } from './course-menu.ts';
 import {
-  addRoute,
+  setRoute,
   altitude,
   blankLevel,
   cloneLevel,
@@ -197,6 +197,8 @@ export class Editor {
    */
   private readonly files = new Map<string, { file: CourseFile; name: string }>();
   private readonly playNote = el('div', 'ed-play-note hidden');
+  /** Shown from a save the browser refused until one that works. */
+  private readonly unsaved = el('p', 'ed-unsaved hidden');
 
   constructor(
     host: HTMLElement,
@@ -239,7 +241,13 @@ export class Editor {
   private build(): void {
     const body = el('div', 'ed-body');
     body.append(this.buildLevels(), this.buildStage(), this.buildTabs());
-    this.root.append(this.buildBar(), body);
+    this.unsaved.setAttribute('role', 'alert');
+    this.unsaved.append(
+      editorIcon('warn'),
+      'Your latest changes are not saved: this browser’s storage is full or turned off. ' +
+        'Use SAVE to keep the course in a file.',
+    );
+    this.root.append(this.buildBar(), body, this.unsaved);
   }
 
   private buildBar(): HTMLElement {
@@ -423,8 +431,13 @@ export class Editor {
   }
 
   private commit(fields = true): void {
-    saveDraft(this.draft);
+    this.store(this.draft);
     this.refresh(fields);
+  }
+
+  /** Saves `draft` to this browser, and says so for as long as it cannot. */
+  private store(draft: Draft): void {
+    this.unsaved.classList.toggle('hidden', saveDraft(draft));
   }
 
   private step(way: 'undo' | 'redo'): void {
@@ -969,10 +982,11 @@ export class Editor {
       const { input, audio } = this;
       const onClear = (route: EncodedRoute): void => {
         // Out of the room: its clear is kept, and recording is done.
-        addRoute(level, route);
-        saveDraft(draft);
+        const replaced = level.routes.length > 0;
+        setRoute(level, route);
+        this.store(draft);
         this.stopRun();
-        this.status.textContent = `Recorded a clear of room ${room + 1} (${level.routes.length} kept).`;
+        this.status.textContent = `${replaced ? 'Replaced the' : 'Recorded a'} clear of room ${room + 1}.`;
       };
       this.run = playRoom({
         ...options,

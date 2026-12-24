@@ -110,7 +110,7 @@ export class RunBar {
         ? 'Stop recording (F6 or Esc)'
         : summit
           ? 'The summit has no way out, so nothing to record'
-          : 'Record a clear of this room: play it alone, and get out (F6)';
+          : `${clears > 0 ? 'Record this room again, replacing its clear' : 'Record a clear of this room'}: play it alone, and get out (F6)`;
   }
 
   /** The checks, and a count on each button: rooms without a clear, and what stops it. */
