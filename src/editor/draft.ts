@@ -13,6 +13,7 @@ import {
   hexToTiles,
   isCourseId,
   parseCourse,
+  parseRails,
   serializeCourse,
   tilesToHex,
 } from '../game/course-file.ts';
@@ -23,6 +24,7 @@ import {
   type Level,
   type LevelHint,
   type LevelProp,
+  type Rail,
 } from '../game/course.ts';
 import { Message, PlayerSpawn } from '../game/objects/index.ts';
 import {
@@ -49,6 +51,8 @@ export interface DraftLevel {
   hintY: number;
   /** Text for each message tile, by cell as `x,y`. */
   messages: Map<string, string>;
+  /** Replaced to change one, never changed in place: see pieces.ts. */
+  rails: Rail[];
   /**
    * Recorded clears of this room, newest first: proof it can be finished,
    * and what the title race plays. Optional; painting the room drops them.
@@ -102,6 +106,7 @@ export function blankLevel(): DraftLevel {
     hintLines: [],
     hintY: HINT_Y,
     messages: new Map(),
+    rails: [],
     routes: [],
   };
 }
@@ -136,6 +141,7 @@ export function cloneLevel(level: DraftLevel): DraftLevel {
     tiles: level.tiles.slice(),
     hintLines: [...level.hintLines],
     messages: new Map(level.messages),
+    rails: [...level.rails],
     routes: [...level.routes],
   };
 }
@@ -189,6 +195,7 @@ function toLevel(level: DraftLevel): Level {
     ...(level.music === null ? {} : { music: level.music }),
     ...(props.length > 0 ? { props } : {}),
     ...(hint ? { hint } : {}),
+    ...(level.rails.length > 0 ? { rails: [...level.rails] } : {}),
   };
 }
 
@@ -236,6 +243,7 @@ export function fromCourse(
         hintLines: [...(level.hint?.lines ?? [])],
         hintY: level.hint?.y ?? HINT_Y,
         messages,
+        rails: [...(level.rails ?? [])],
         routes: [...(routes.get(i) ?? [])],
       };
       syncMessages(draft);
@@ -286,6 +294,8 @@ interface DraftJson {
     hintLines: string[];
     hintY: number;
     messages: Record<string, string>;
+    /** Missing in drafts from before there were any. */
+    rails?: Rail[];
     routes?: EncodedRoute[];
   }[];
 }
@@ -305,6 +315,7 @@ export function draftToJson(draft: Draft): DraftJson {
       hintLines: [...l.hintLines],
       hintY: l.hintY,
       messages: Object.fromEntries(l.messages),
+      rails: [...l.rails],
       routes: [...l.routes],
     })),
   };
@@ -318,6 +329,16 @@ function side(v: unknown): number | null {
   return Number.isInteger(v) && (v as number) >= N && (v as number) <= MAX_LEVEL_SIDE
     ? (v as number)
     : null;
+}
+
+/** A stored room's rails; none if they cannot be read, rather than losing the draft. */
+function storedRails(v: unknown, width: number, height: number): Rail[] {
+  if (v === undefined) return [];
+  try {
+    return parseRails(v, width, height, 'the room');
+  } catch {
+    return [];
+  }
 }
 
 /** A stored draft, or null if it is not one. Kept loose: problems() says what is wrong. */
@@ -347,6 +368,7 @@ export function draftFromJson(json: unknown): Draft | null {
       hintLines: Array.isArray(l.hintLines) ? l.hintLines.map((x) => str(x)) : [],
       hintY: typeof l.hintY === 'number' ? l.hintY : HINT_Y,
       messages,
+      rails: storedRails(l.rails, width, height),
       routes: parseRouteList(l.routes),
     };
     syncMessages(level);

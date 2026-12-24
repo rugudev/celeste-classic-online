@@ -17,7 +17,8 @@ export function allowedSide(tiles: number, other: number): number {
 /**
  * Resizes `level` in place, keeping everything that still fits. Columns are
  * added or taken at the right and rows at the top, so that its floor, and the
- * start on it, stay where they are. Messages move with their tiles, and the
+ * start on it, stay where they are. Messages move with their tiles, and rails
+ * too, unless part of one no longer fits: then it goes. The
  * ground along a side that moved gets its edges picked again. Returns how many
  * tiles down what was there moved.
  */
@@ -36,7 +37,10 @@ export function resizeLevel(level: DraftLevel, width: number, height: number): n
     const [x, y] = key.split(',').map(Number);
     if (inside(x, y + down)) messages.set(`${x},${y + down}`, text);
   }
-  Object.assign(level, { tiles, width, height, messages });
+  const rails = level.rails
+    .map((rail) => ({ ...rail, points: rail.points.map(([x, y]) => [x, y + down] as const) }))
+    .filter((rail) => rail.points.every(([x, y]) => inside(x, y)));
+  Object.assign(level, { tiles, width, height, messages, rails });
 
   // The outermost cells of what was kept, on the sides that moved.
   if (width !== old.width) {

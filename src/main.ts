@@ -788,6 +788,8 @@ async function boot(): Promise<void> {
         // drawn riding a cloud that sits elsewhere in your world - issue #8.
         const phase = session?.platformPhase(platformCycle(world.roomWidth)) ?? null;
         if (phase !== null) world.syncPlatforms(phase);
+        const clock = session?.roomClock() ?? null;
+        if (clock !== null) world.syncRails(clock);
         tickCount++;
 
         noteSplit();

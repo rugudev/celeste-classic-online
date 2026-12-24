@@ -3,11 +3,12 @@
  * course saved from the editor into public/courses passes `npm run lint`
  * untouched. Our own code (MIT).
  *
- * Course files hold only objects, arrays of objects or strings, and plain
- * values, which keeps the rules short: objects always open onto their own
+ * Course files hold only objects, arrays of objects, strings or lists of
+ * numbers, and plain values, which keeps the rules short: objects always open onto their own
  * lines (Prettier keeps an object that was written that way), and an array
  * of plain values stays on one line when it fits the print width, trailing
- * comma included.
+ * comma included. So does a list with one such array in it, but not one with
+ * more: Prettier gives each of those a line.
  */
 
 /** The `printWidth` in .prettierrc.json. */
@@ -22,11 +23,14 @@ function isPlain(v: Json): v is string | number | boolean | null {
 
 function write(value: Json, indent: string, lead: number, trail: number): string {
   if (isPlain(value)) return JSON.stringify(value);
+  const flatten = (list: Json[]): string => `[${list.map((v) => JSON.stringify(v)).join(', ')}]`;
   const inner = indent + INDENT;
   if (Array.isArray(value)) {
     if (value.length === 0) return '[]';
-    if (value.every(isPlain)) {
-      const flat = `[${value.map((v) => JSON.stringify(v)).join(', ')}]`;
+    const [only] = value;
+    const wraps = value.length === 1 && Array.isArray(only) && only.every(isPlain);
+    if (value.every(isPlain) || wraps) {
+      const flat = wraps ? `[${flatten(only)}]` : flatten(value);
       if (lead + flat.length + trail <= PRINT_WIDTH) return flat;
     }
     const items = value.map(

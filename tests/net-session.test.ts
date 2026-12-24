@@ -69,6 +69,8 @@ describe('Session', () => {
       expect(host.platformPhase()).toBe(7);
       // A wider room's platforms take longer to come round.
       expect(host.platformPhase(PLATFORM_CYCLE * 2)).toBe(PLATFORM_CYCLE + 7);
+      // Rails have cycles of their own, so theirs never wraps.
+      expect(host.roomClock()).toBe(PLATFORM_CYCLE * 3 + 7);
     });
 
     it('has no answer with nobody to get an epoch from', async () => {
@@ -86,6 +88,7 @@ describe('Session', () => {
 
       // Better no platforms shared than platforms placed by guesswork.
       expect(alone.platformPhase()).toBeNull();
+      expect(alone.roomClock()).toBeNull();
     });
 
     it('agrees with the host from a joiner whose own clock is well off', async () => {

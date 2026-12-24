@@ -144,7 +144,7 @@ describe('courses with springs on walls', () => {
     expect(parsed.formatVersion).toBe(3);
     // Whatever the file claims.
     expect(courseHash(parseCourse(serializeCourse(parsed)))).toBe(courseHash(parsed));
-    expect(() => parseCourse({ ...serializeCourse(parsed), formatVersion: 4 })).toThrow(/newer/);
+    expect(() => parseCourse({ ...serializeCourse(parsed), formatVersion: 99 })).toThrow(/newer/);
   });
 
   it('leave every other course its format', () => {

@@ -88,11 +88,19 @@ export interface WorldOptions {
   roomTitleType?: ObjectCtor | null;
   /** Spawned by `load_room` for tiles 11 and 12. */
   platformType?: ObjectCtor | null;
+  /** Not from the cart: puts the level's rails in the room, once its tiles have spawned. */
+  spawnRails?: (world: World) => void;
 }
 
 /** Not from the cart: `v` brought into `lo` to `hi`, wrapping round. Left as it is when inside. */
 function wrapInto(v: number, lo: number, hi: number): number {
   return lo + mod(v - lo, hi - lo + 1);
+}
+
+/** Not from the cart: tiles that move about the room, such as a rail's. */
+export interface MovingGround {
+  /** `tileFlagAt`, for them. */
+  flagAt(x: number, y: number, w: number, h: number, flag: number): boolean;
 }
 
 export class World {
@@ -104,6 +112,7 @@ export class World {
   private readonly types: readonly ObjectCtor[];
   private readonly roomTitleType: ObjectCtor | null;
   private readonly platformType: ObjectCtor | null;
+  private readonly spawnRails: ((world: World) => void) | null;
 
   // -- the cart's globals -------------------------------------------------
   /**
@@ -136,6 +145,14 @@ export class World {
    * from, since a thing that has been taken no longer has one of its own.
    */
   roomTicks = 0;
+  /**
+   * Ticks this room's rails have run for. Not from the cart. The same as
+   * `roomTicks`, but with friends it is set to the room's shared clock (see
+   * `syncRails`), which for rails must not wrap: each has a cycle of its own.
+   */
+  railTicks = 0;
+  /** Not from the cart: the ground that moves about this room. Emptied by `loadLevel`. */
+  movingGround: MovingGround[] = [];
   /** Where this room's one-shot things were. Rebuilt by `loadLevel`. */
   private hintSites: HintSite[] = [];
   seconds = 0;
@@ -181,6 +198,7 @@ export class World {
     this.types = options.types ?? [];
     this.roomTitleType = options.roomTitleType ?? null;
     this.platformType = options.platformType ?? null;
+    this.spawnRails = options.spawnRails ?? null;
 
     // The cart builds clouds and particles at cartridge load, before _init.
     this.initClouds();
@@ -330,6 +348,8 @@ export class World {
     this.hasDashed = false;
     this.hasKey = false;
     this.roomTicks = 0;
+    this.railTicks = 0;
+    this.movingGround = [];
     this.hintSites = [];
 
     for (const obj of [...this.objects]) this.destroyObject(obj);
@@ -354,6 +374,8 @@ export class World {
         }
       }
     }
+
+    this.spawnRails?.(this);
 
     if (!this.isTitle() && this.roomTitleType !== null) {
       this.initObject(this.roomTitleType, 0, 0);
@@ -490,6 +512,21 @@ export class World {
       for (const p of platforms) p.catchUp();
       this.roomTicks += 1;
     }
+  }
+
+  /**
+   * Puts the rails on a clock shared with friends. Not from the cart. Pieces
+   * work out where they are from it, so there is nothing to catch up. The
+   * title race does without: a recorded clear only works on the clock it was
+   * recorded with, so its racers each keep their own.
+   */
+  syncRails(ticks: number): void {
+    this.railTicks = ticks;
+  }
+
+  /** Not from the cart: the type whose objects `tile` spawns, if it spawns one. */
+  typeOf(tile: number): ObjectCtor | undefined {
+    return tile === 0 ? undefined : this.types.find((type) => type.tile === tile);
   }
 
   private spawnPlatform(x: number, y: number, dir: number): void {
@@ -638,6 +675,8 @@ export class World {
    * truncates towards the limit, and `i <= limit` with a fractional limit
    * behaves the same way here. The cart's 15 is the last column and row of a
    * 16x16 room.
+   *
+   * Not from the cart: ground that moves counts too, in rooms that have any.
    */
   tileFlagAt(x: number, y: number, w: number, h: number, flag: number): boolean {
     const { width, height } = this.currentLevel;
@@ -646,6 +685,7 @@ export class World {
         if (this.fget(this.tileAt(i, j), flag)) return true;
       }
     }
+    for (const ground of this.movingGround) if (ground.flagAt(x, y, w, h, flag)) return true;
     return false;
   }
 
@@ -743,6 +783,7 @@ export class World {
     }
 
     this.roomTicks += 1;
+    this.railTicks += 1;
 
     // Move then update, per object, in one pass - so a speed set this frame
     // lands next frame, and later objects see earlier ones already moved.

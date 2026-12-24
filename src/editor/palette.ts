@@ -4,6 +4,7 @@
  */
 
 import {
+  TILE_SAW,
   TILE_SPIKE_CEILING,
   TILE_SPIKE_FLOOR,
   TILE_SPIKE_LEFT_WALL,
@@ -82,7 +83,7 @@ export function listed(brush: Brush): Brush {
 export const PALETTE: readonly { readonly name: string; readonly brushes: readonly Brush[] }[] = [
   { name: 'terrain', brushes: [GROUND, tile('crumbling block', FallFloor.tile)] },
   // One button for the spikes, and one for the springs: it shows the way they face.
-  { name: 'hazards', brushes: [SPIKES[0]] },
+  { name: 'hazards', brushes: [SPIKES[0], tile('saw', TILE_SAW)] },
   {
     name: 'objects',
     brushes: [

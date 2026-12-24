@@ -569,10 +569,14 @@ export class Session {
    * back round: `platformCycle` of its width.
    */
   platformPhase(cycle: number = PLATFORM_CYCLE, now: number = this.now()): number | null {
+    const ticks = this.roomClock(now);
+    return ticks === null ? null : ((ticks % cycle) + cycle) % cycle;
+  }
+
+  /** The same clock without the wrap, for rails: ticks since the room opened, or null. */
+  roomClock(now: number = this.now()): number | null {
     const openedAt = this.openedAt();
-    if (openedAt === null) return null;
-    const ticks = Math.floor((now - openedAt) / TICK_MS);
-    return ((ticks % cycle) + cycle) % cycle;
+    return openedAt === null ? null : Math.floor((now - openedAt) / TICK_MS);
   }
 
   /** When the room opened on our own clock, or null if we cannot tell yet. */

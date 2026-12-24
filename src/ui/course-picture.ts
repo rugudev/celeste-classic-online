@@ -11,7 +11,7 @@ import { Gfx, SCREEN_W, type TileSource } from '../engine/gfx.ts';
 import { flr } from '../engine/p8math.ts';
 import type { Level } from '../game/course.ts';
 import { OWN_TYPES, PlayerSpawn } from '../game/objects/index.ts';
-import { drawTurnedTile } from '../game/own/turned-spring.ts';
+import { drawLine, drawOwn, drawPieces } from '../game/own/rail.ts';
 import { drawHint } from '../game/text.ts';
 import type { GameData } from '../game/types.ts';
 
@@ -35,7 +35,7 @@ export function spawnView(level: TileSource): { x: number; y: number } {
 export function drawOwnTile(g: Gfx, tile: number, x: number, y: number): void {
   if (!OWN_TILES.has(tile)) return;
   g.rectfill(x, y, x + 7, y + 7, 0);
-  drawTurnedTile(g, tile, x, y);
+  drawOwn(g, tile, x, y);
 }
 
 /** A room as placed: its tiles and its hint, seen from `view` or else from its spawn. */
@@ -44,10 +44,12 @@ export function drawRoomPicture(g: Gfx, level: Level, view = spawnView(level)): 
   g.camera(0, 0);
   g.rectfill(0, 0, 127, 127, 0);
   g.camera(view.x, view.y);
+  for (const rail of level.rails ?? []) drawLine(g, rail);
   g.map(level, 0, 0, 0, 0, level.width, level.height);
   level.tiles.forEach((tile, i) =>
     drawOwnTile(g, tile, (i % level.width) * 8, flr(i / level.width) * 8),
   );
+  drawPieces(g, level);
   g.camera(0, 0);
   if (level.hint) drawHint(g, level.hint);
 }

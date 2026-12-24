@@ -23,6 +23,7 @@ import {
   CourseError,
   parseCourse,
 } from '../game/course-file.ts';
+import { placeOf } from '../game/own/rail.ts';
 import type { World } from '../game/world.ts';
 import { clampView, drawOwnTile, drawRoomPicture, spawnView } from '../ui/course-picture.ts';
 import { button, el } from '../ui/dom.ts';
@@ -60,6 +61,8 @@ import { LevelSquares } from './level-squares.ts';
 import { MessageBox } from './message-box.ts';
 import { paintTiles } from './paint.ts';
 import { GROUND, PALETTE, listed, turned, type Brush } from './palette.ts';
+import { PathTool, drawHiddenPaths } from './path-tool.ts';
+import { brushRides, cellOf, paintPiece, pieceAt, replaced, spliced } from './pieces.ts';
 import { playRoom, watchClears, type Run, type RunMode } from './playtest.ts';
 import { LINE_H, ROOM_SCALE } from './room-size.ts';
 import { allowedSide, resizeLevel } from './resize.ts';
@@ -90,8 +93,8 @@ const RUN_KEYS: Readonly<Record<string, RunMode>> = { F5: 'play', F6: 'record', 
 
 type Tab = 'paint' | 'level';
 const TABS: readonly Tab[] = ['paint', 'level'];
-/** Painting tiles, or typing the room's hint and messages on it. */
-type Tool = 'paint' | 'text';
+/** Painting tiles, picking what moves, or typing the room's hint and messages on it. */
+type Tool = 'paint' | 'select' | 'text';
 
 interface Cell {
   readonly x: number;
@@ -103,6 +106,15 @@ function cellKey({ x, y }: Cell): string {
   return `${x},${y}`;
 }
 
+interface Stroke {
+  readonly erase: boolean;
+  saved: boolean;
+  /** The piece that moves it began on, by its place in the level's rails: only that is painted. */
+  readonly piece: number | null;
+  /** Nothing is left of that piece: the stroke has nowhere to go on. */
+  wiped?: boolean;
+}
+
 export class Editor {
   private draft: Draft;
   private current = 0;
@@ -112,8 +124,10 @@ export class Editor {
   private tool: Tool = 'paint';
   private readonly history = new History<Draft>();
   /** The stroke in progress, and whether it has already pushed an undo step. */
-  private stroke: { readonly erase: boolean; saved: boolean } | null = null;
+  private stroke: Stroke | null = null;
   private hover: Cell | null = null;
+  /** The same in room pixels: a piece that moves need not stand on the room's cells. */
+  private pointer: Cell | null = null;
   private run: Run | null = null;
 
   private readonly gfx: Gfx;
@@ -151,11 +165,22 @@ export class Editor {
     onType: (cell, text) => this.change(() => this.level.messages.set(cell, text), false),
     onToggle: () => this.drawRoom(),
   });
+  private readonly paths = new PathTool({
+    level: () => this.level,
+    levelKey: () => this.levelKey(),
+    view: () => this.view,
+    inHand: () => this.tool === 'select' && !this.run,
+    beginEdit: () => this.pushUndo(),
+    endEdit: () => this.commit(),
+    redraw: () => this.drawRoom(),
+    say: (text) => (this.status.textContent = text),
+  });
   /** By the brush as `PALETTE` lists it, whichever way it faces now. */
   private readonly brushButtons = new Map<Brush, HTMLButtonElement>();
   private readonly tabButtons = new Map<Tab, HTMLButtonElement>();
   private readonly tabPanels = new Map<Tab, HTMLElement>();
   private readonly paintTool = button('ed-icon', undefined, () => this.setTool('paint'));
+  private readonly selectTool = button('ed-icon', undefined, () => this.setTool('select'));
   private readonly textTool = button('ed-icon', undefined, () => this.setTool('text'));
   private readonly courseTitle = textInput(MAX_COURSE_TITLE, (v) =>
     this.change(() => (this.draft.title = v), false),
@@ -281,17 +306,22 @@ export class Editor {
     canvas.addEventListener('pointermove', (e) => this.onPointer(e, 'move'));
     canvas.addEventListener('pointerleave', () => {
       this.hover = null;
+      this.pointer = null;
+      this.paths.leave();
       this.drawRoom();
     });
     canvas.addEventListener('dblclick', (e) => this.onDoubleClick(e));
-    window.addEventListener('pointerup', () => this.endStroke());
+    window.addEventListener('pointerup', () => {
+      this.endStroke();
+      this.paths.up();
+    });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     this.spacer.append(canvas);
     this.scroller.append(this.spacer);
     this.scroller.addEventListener('scroll', () => this.onScroll());
     const { frame, stage } = this;
-    frame.append(this.scroller, this.hint.node, this.message.node, this.playNote);
+    frame.append(this.scroller, this.hint.node, this.message.node, this.paths.node, this.playNote);
     stage.append(frame);
 
     this.paintTool.title = 'Paint (left click paints, right click erases)';
@@ -300,7 +330,10 @@ export class Editor {
     this.textTool.setAttribute('aria-label', 'Text');
     this.textTool.append(editorIcon('text'));
     const tools = el('div', 'ed-tools');
-    tools.append(this.paintTool, this.textTool, this.status);
+    this.selectTool.title = 'Select: drag a box round anything to make it move (M)';
+    this.selectTool.setAttribute('aria-label', 'Select');
+    this.selectTool.append(editorIcon('select'));
+    tools.append(this.paintTool, this.selectTool, this.textTool, this.status);
 
     middle.append(stage, tools);
     return middle;
@@ -547,7 +580,6 @@ export class Editor {
     for (const [b, node] of this.brushButtons) node.classList.toggle('active', b === entry);
     this.paintTool.replaceChildren(tileIcon(this.gfx, brush));
     this.setTool('paint');
-    this.status.textContent = this.painting();
   }
 
   /** Puts a brush's picture and name on its palette button. */
@@ -564,10 +596,15 @@ export class Editor {
   private setTool(tool: Tool): void {
     this.tool = tool;
     this.paintTool.setAttribute('aria-pressed', String(tool === 'paint'));
+    this.selectTool.setAttribute('aria-pressed', String(tool === 'select'));
     this.textTool.setAttribute('aria-pressed', String(tool === 'text'));
     this.root.classList.toggle('text-tool', tool === 'text');
-    if (tool === 'paint') this.message.close();
-    else
+    if (tool !== 'text') this.message.close();
+    this.paths.open();
+    if (tool === 'paint') {
+      this.showTab('paint');
+      this.status.textContent = this.painting();
+    } else if (tool === 'text')
       this.status.textContent =
         'Type the hint on the room; drag its handle to move it. Click a message tile to write its message.';
     this.drawRoom();
@@ -582,6 +619,11 @@ export class Editor {
   }
 
   // -- a room larger than the screen --------------------------------------------
+
+  /** Which level is on screen. */
+  private levelKey(): string {
+    return `${this.draft.id} ${this.current}`;
+  }
 
   /** Fits the scroll area to the room, on the spawn if it is another level than before. */
   private fitScroll(): void {
@@ -601,7 +643,7 @@ export class Editor {
     stage.style.paddingRight = right > 0 ? `${6 + right}px` : '';
     stage.style.paddingBottom = under > 0 ? `${6 + under}px` : '';
 
-    const viewed = `${this.draft.id} ${this.current}`;
+    const viewed = this.levelKey();
     if (viewed !== this.viewed) {
       this.viewed = viewed;
       this.scrollTo(spawnView(level));
@@ -626,11 +668,13 @@ export class Editor {
     frame.style.setProperty('--grid-x', `${-this.view.x * ROOM_SCALE}px`);
     frame.style.setProperty('--grid-y', `${-this.view.y * ROOM_SCALE}px`);
     this.message.place();
+    this.paths.place();
   }
 
   private onScroll(): void {
     this.readScroll();
     this.hover = null;
+    this.pointer = null;
     this.drawRoom();
   }
 
@@ -667,18 +711,26 @@ export class Editor {
 
   // -- painting -----------------------------------------------------------------
 
-  private cellAt(e: MouseEvent): Cell | null {
+  /** Where the pointer is, in room pixels, or null if it is off the room. */
+  private pointAt(e: MouseEvent): Cell | null {
     const r = this.roomCanvas.getBoundingClientRect();
     const x = ((e.clientX - r.left) / r.width) * SCREEN_W;
     const y = ((e.clientY - r.top) / r.height) * SCREEN_W;
     if (x < 0 || y < 0 || x >= SCREEN_W || y >= SCREEN_W) return null;
-    return { x: Math.floor((x + this.view.x) / 8), y: Math.floor((y + this.view.y) / 8) };
+    return { x: x + this.view.x, y: y + this.view.y };
+  }
+
+  private cellAt(e: MouseEvent): Cell | null {
+    const at = this.pointAt(e);
+    return at && { x: Math.floor(at.x / 8), y: Math.floor(at.y / 8) };
   }
 
   private onPointer(e: PointerEvent, kind: 'down' | 'move'): void {
     if (this.run) return;
     const cell = this.cellAt(e);
+    const at = this.pointAt(e);
     this.hover = cell;
+    this.pointer = at;
     if (this.tool === 'text') {
       if (kind === 'down' && cell) {
         const key = cellKey(cell);
@@ -690,13 +742,24 @@ export class Editor {
       this.drawRoom();
       return;
     }
+    if (this.tool === 'select') {
+      if (at && kind === 'down' && e.button === 0) {
+        this.roomCanvas.setPointerCapture(e.pointerId);
+        this.paths.down(at.x, at.y);
+      } else if (at) this.paths.move(at.x, at.y);
+      return;
+    }
     if (kind === 'down') {
       const paints = e.button === 0 || e.button === 2;
-      this.stroke = paints ? { erase: e.button === 2, saved: false } : null;
+      const erase = e.button === 2;
+      const piece = at ? this.pieceUnder(at, erase) : -1;
+      this.stroke = paints ? { erase, saved: false, piece: piece < 0 ? null : piece } : null;
       this.roomCanvas.setPointerCapture(e.pointerId);
     }
-    if (cell && this.stroke) this.paintCell(cell, this.stroke);
-    else this.drawRoom();
+    if (at && cell && this.stroke) {
+      if (this.stroke.piece !== null) this.paintMoving(at, this.stroke, this.stroke.piece);
+      else this.paintCell(cell, this.stroke);
+    } else this.drawRoom();
     if (cell) {
       const tile = this.level.tiles[cell.y * this.level.width + cell.x];
       this.status.textContent = `cell ${cell.x},${cell.y} · tile ${tile} · ${this.painting()}`;
@@ -705,7 +768,7 @@ export class Editor {
 
   /** Double-clicking the hint or a message tile while painting starts typing there. */
   private onDoubleClick(e: MouseEvent): void {
-    if (this.run || this.tool === 'text') return;
+    if (this.run || this.tool !== 'paint') return;
     const cell = this.cellAt(e);
     if (!cell) return;
     const key = cellKey(cell);
@@ -727,8 +790,28 @@ export class Editor {
     if (stroke?.saved) this.commit();
   }
 
+  /** The piece that moves at a spot, which a stroke from there paints; or -1. */
+  private pieceUnder({ x, y }: Cell, erase: boolean): number {
+    return erase || brushRides(this.brush) ? pieceAt(this.level.rails, x, y) : -1;
+  }
+
+  /** The same for a stroke on a piece that moves. Wiping the last of it takes its path too. */
+  private paintMoving({ x, y }: Cell, stroke: Stroke, i: number): void {
+    const { level } = this;
+    const rail = level.rails[i];
+    if (!rail || stroke.wiped) return;
+    const next = paintPiece(rail, this.brush, x, y, stroke.erase);
+    if (next === rail) return;
+    if (!stroke.saved) this.pushUndo();
+    stroke.wiped = next === null;
+    stroke.saved = true;
+    level.rails = next ? replaced(level.rails, i, next) : spliced(level.rails, i, 1);
+    level.routes = [];
+    this.drawRoom();
+  }
+
   /** One cell of a stroke. A stroke is one undo step, saved when it ends. */
-  private paintCell({ x, y }: Cell, stroke: NonNullable<typeof this.stroke>): void {
+  private paintCell({ x, y }: Cell, stroke: Stroke): void {
     const tiles = this.level.tiles;
     const before = tiles.slice();
     paintTiles(this.level, this.brush, x, y, stroke.erase);
@@ -771,6 +854,7 @@ export class Editor {
       followField(this.levelTitle, level.title);
       this.squares.update(level, rooms[current], current);
     }
+    this.paths.fill();
     this.levelTitle.placeholder = altitude(current);
     this.showFile();
     this.runBar.showChecks(draft);
@@ -816,26 +900,40 @@ export class Editor {
     const g = this.gfx;
     drawRoomPicture(g, toCourse(this.draft).levels[this.current], this.view);
     g.camera(this.view.x, this.view.y);
-    if (this.tool === 'text') {
+    drawHiddenPaths(g, this.level.rails);
+    if (this.tool === 'select') this.paths.draw(g);
+    else if (this.tool === 'text') {
       // Where the messages are, to click.
       for (const cell of this.level.messages.keys()) {
         const [x, y] = cell.split(',').map(Number);
         g.rect(x * 8 - 1, y * 8 - 1, x * 8 + 8, y * 8 + 8, cell === this.message.cell ? 7 : 8);
       }
     } else if (this.hover) {
-      const { x, y } = this.hover;
+      const { x, y, moves } = this.brushSpot(this.hover);
       // Which way it faces, before it is painted.
       if (this.brush.kind === 'tile' && turned(this.brush) && !this.stroke?.erase) {
-        g.rectfill(x * 8, y * 8, x * 8 + 7, y * 8 + 7, 0);
-        g.spr(this.brush.tile, x * 8, y * 8);
-        drawOwnTile(g, this.brush.tile, x * 8, y * 8);
+        g.rectfill(x, y, x + 7, y + 7, 0);
+        g.spr(this.brush.tile, x, y);
+        drawOwnTile(g, this.brush.tile, x, y);
       }
-      const size = this.brush.kind === 'tile' ? this.brush.size : 1;
-      g.rect(x * 8, y * 8, x * 8 + 8 * size - 1, y * 8 + 8 * size - 1, 7);
+      const side = this.brush.kind === 'tile' ? this.brush.size * 8 : 8;
+      // Yellow where it joins a piece that moves.
+      g.rect(x, y, x + side - 1, y + side - 1, moves ? 10 : 7);
     }
     g.camera(0, 0);
     g.present(this.roomCtx);
     this.hint.place();
+  }
+
+  /** Where the brush would paint, in room pixels: on the room, or on a piece that moves. */
+  private brushSpot(cell: Cell): Cell & { moves: boolean } {
+    const { pointer, stroke } = this;
+    const { rails } = this.level;
+    const i = stroke ? (stroke.piece ?? -1) : pointer ? this.pieceUnder(pointer, false) : -1;
+    if (!pointer || !rails[i]) return { x: cell.x * 8, y: cell.y * 8, moves: false };
+    const at = placeOf(rails[i], 0);
+    const [cx, cy] = cellOf(rails[i], pointer.x, pointer.y);
+    return { x: at.x + cx * 8, y: at.y + cy * 8, moves: true };
   }
 
   // -- playtest -----------------------------------------------------------------
@@ -924,6 +1022,8 @@ export class Editor {
         this.setTool('paint');
       }
     } else if (isEditableTarget(e.target)) return false;
+    else if (this.tool === 'select' && !mod && !e.altKey && this.paths.key(e)) return true;
+    else if (e.key === 'Escape' && this.tool === 'select') this.setTool('paint');
     else if (mod && key === 'z') this.step(e.shiftKey ? 'redo' : 'undo');
     else if (mod && key === 'y') this.step('redo');
     else if (e.altKey && e.key.startsWith('Arrow')) {
@@ -933,6 +1033,8 @@ export class Editor {
     } else if (!mod && !e.altKey && key === 't') {
       this.setTool(this.tool === 'text' ? 'paint' : 'text');
       if (this.tool === 'text') this.hint.focus();
+    } else if (!mod && !e.altKey && key === 'm') {
+      this.setTool(this.tool === 'select' ? 'paint' : 'select');
     } else if (!mod && !e.altKey && key === 'r' && this.tool === 'paint') {
       const brush = turned(this.brush, e.shiftKey);
       if (!brush) return false;

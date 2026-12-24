@@ -207,6 +207,14 @@ follow Evercore's choices.
   so they are tiles like the cart's own. Courses with one are format 3, which
   older builds refuse as made by a newer version; all others keep their format
   and hash.
+- **Then: rails — done.** `src/game/own/rail.ts`. A level's `rails` are lines of
+  points with a speed for each stretch and a wait at each point, that a piece of
+  the room moves along: ground, spikes, springs, saws and most of the cart's
+  objects, as a list of tiles. A `Carriage` moves the cart's own objects, which
+  are unchanged, and carries, pushes and crushes the player with its ground. Its
+  place depends only on `World.railTicks`, which with friends follows the room's
+  clock. In the editor, the select tool picks a piece and pulls a path out of it.
+  Format 4, as is a saw. Next: turning arms.
 - A course lists the types it uses. A build that doesn't know one refuses the
   course with a clear message.
 

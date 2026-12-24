@@ -9,7 +9,15 @@
  * comes out is exactly what a fresh world does with those inputs.
  */
 
-import { K_DASH, K_DOWN, K_JUMP, K_LEFT, K_RIGHT, K_UP } from '../src/game/constants.ts';
+import {
+  FLAG_SOLID,
+  K_DASH,
+  K_DOWN,
+  K_JUMP,
+  K_LEFT,
+  K_RIGHT,
+  K_UP,
+} from '../src/game/constants.ts';
 import { fitsScreen } from '../src/game/course.ts';
 import type { Player } from '../src/game/objects/player.ts';
 import type { World } from '../src/game/world.ts';
@@ -53,6 +61,7 @@ const SHARED = new Set([
   'input',
   'roomTitleType',
   'platformType',
+  'rail',
 ]);
 
 /** A deep copy that keeps classes and cycles: every object points at its world. */
@@ -119,7 +128,7 @@ export function playerKey(p: Player): string {
 /**
  * How far each spot of a room is from its way out, in tiles walked through
  * open cells: a guide for the search, which knows nothing of jumping. Blocks
- * that break or crumble count as open. A cell with no way out is infinitely far.
+ * that break, crumble or move count as open. A cell with no way out is infinitely far.
  */
 export function exitDistance(world: World): (x: number, y: number) => number {
   const { width, height } = world.currentLevel;
@@ -128,7 +137,7 @@ export function exitDistance(world: World): (x: number, y: number) => number {
   const reach = (x: number, y: number, d: number): void => {
     if (x < 0 || y < 0 || x >= width || y >= height) return;
     const i = y * width + x;
-    if (dist[i] !== Infinity || world.solidAt(x * 8, y * 8, 8, 8)) return;
+    if (dist[i] !== Infinity || world.fget(world.tileAt(x, y), FLAG_SOLID)) return;
     dist[i] = d;
     queue.push(i);
   };

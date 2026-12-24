@@ -7,7 +7,12 @@
  * strings, music switches), so that mods stay possible to add later.
  */
 
-import { TILE_SPRING_CEILING, TILE_SPRING_LEFT_WALL, TILE_SPRING_RIGHT_WALL } from './constants.ts';
+import {
+  TILE_SAW,
+  TILE_SPRING_CEILING,
+  TILE_SPRING_LEFT_WALL,
+  TILE_SPRING_RIGHT_WALL,
+} from './constants.ts';
 
 const TURNED_SPRINGS: ReadonlySet<number> = new Set([
   TILE_SPRING_LEFT_WALL,
@@ -19,8 +24,10 @@ const TURNED_SPRINGS: ReadonlySet<number> = new Set([
 export const COURSE_FORMAT = 1;
 /** Rooms larger than the screen. Builds before it had no camera. */
 export const COURSE_FORMAT_LARGE = 2;
-/** The newest format: springs on walls and ceilings. */
+/** Springs on walls and ceilings. */
 export const COURSE_FORMAT_SPRINGS = 3;
+/** The newest format: rails, and saws. */
+export const COURSE_FORMAT_RAILS = 4;
 /** The screen, and so the smallest room, in tiles. */
 export const SCREEN_TILES = 16;
 
@@ -44,6 +51,29 @@ export interface LevelHint {
   readonly y: number;
 }
 
+/** A cell a rail goes through: x and y, in tiles from the level's top left. */
+export type RailPoint = readonly [number, number];
+
+/** A tile that rides a rail: how many cells right and down of the rail it is, and which. */
+export type RailCell = readonly [number, number, number];
+
+/** A line of points that a piece of the room moves along, there and back or round and round. */
+export interface Rail {
+  readonly points: readonly RailPoint[];
+  /** Pixels a second, for each stretch: one from each point to the next, and a loop's back to the first. */
+  readonly speed: readonly number[];
+  /** Ticks to wait at each point. */
+  readonly wait: readonly number[];
+  readonly loops: boolean;
+  /** Whether the piece slows down towards each point and speeds up after it. */
+  readonly eased: boolean;
+  /** How the room shows it. */
+  readonly line: 'track' | 'dots' | 'none';
+  /** Where the piece sets off, in pixels along the rail from its first point. */
+  readonly start: number;
+  readonly cells: readonly RailCell[];
+}
+
 /** One room. */
 export interface Level {
   /** Tile numbers, row-major, `width` x `height`. */
@@ -57,6 +87,7 @@ export interface Level {
   readonly music?: number;
   readonly props?: readonly LevelProp[];
   readonly hint?: LevelHint;
+  readonly rails?: readonly Rail[];
 }
 
 export interface Course {
@@ -92,6 +123,7 @@ export function fitsScreen(level: { readonly width: number; readonly height: num
  * a course of ordinary rooms keeps its hash, and older builds can play it.
  */
 export function formatFor(levels: readonly Level[]): number {
+  if (levels.some((l) => l.rails?.length || l.tiles.includes(TILE_SAW))) return COURSE_FORMAT_RAILS;
   if (levels.some((l) => l.tiles.some((t) => TURNED_SPRINGS.has(t)))) return COURSE_FORMAT_SPRINGS;
   return levels.every(fitsScreen) ? COURSE_FORMAT : COURSE_FORMAT_LARGE;
 }

@@ -26,8 +26,10 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { format, resolveConfig } from 'prettier';
 import { parseCourse } from '../src/game/course-file.ts';
+import { TILE_SAW } from '../src/game/constants.ts';
 import { SCREEN_TILES } from '../src/game/course.ts';
 import { CART_TYPES } from '../src/game/objects/index.ts';
+import { isSpikes, railCycle } from '../src/game/own/rail.ts';
 import type { Player } from '../src/game/objects/player.ts';
 import type { GameData } from '../src/game/types.ts';
 import { World } from '../src/game/world.ts';
@@ -66,14 +68,19 @@ function levelWorld(game: GameData, level: number): World {
 /**
  * Unlike the mountain's search, which things in the room are gone or going is
  * part of the state: a crumbling block that has started to shake, or a balloon
- * that has been used, is not the same room as before.
+ * that has been used, is not the same room as before. Nor is one whose saws are
+ * somewhere else.
  */
 function stateKey(world: World, p: Player): string {
   const things = world.objects
     .filter((o) => o.isHiddenFromRoom || (o as { state?: number }).state)
     .map((o) => `${o.x},${o.y},${(o as { state?: number }).state ?? ''}`)
     .join(';');
-  return `${playerKey(p)},${things}`;
+  // Where each rail is in its cycle, to a quarter of a second.
+  const rails = (world.currentLevel.rails ?? []).map((rail) =>
+    Math.floor((world.railTicks % railCycle(rail)) / 8),
+  );
+  return `${playerKey(p)},${things},${rails.join()}`;
 }
 
 /** Searches one room. Returns per-frame buttons that leave it alive, or null. */
@@ -86,6 +93,26 @@ function solve(
   const { width, height } = game.course.levels[level];
   const maxDepth = Math.ceil((MAX_DEPTH * (width * height)) / (SCREEN_TILES * SCREEN_TILES));
   return searchRoom(levelWorld(game, level), { moves, moveLength, maxDepth, stateKey });
+}
+
+/**
+ * Whether a room can be finished without a dash. Rails with nothing but saws and spikes only
+ * make that harder, so a room that needs one without them is not searched with
+ * them: every moment of theirs is another state, and with no way out the search
+ * goes through them all.
+ */
+function solvesWithoutDash(game: GameData, level: number): boolean {
+  const { course } = game;
+  const { rails, ...room } = course.levels[level];
+  if (
+    rails &&
+    rails.every(({ cells }) => cells.every(([, , t]) => t === TILE_SAW || isSpikes(t)))
+  ) {
+    const levels = course.levels.map((l, i) => (i === level ? room : l));
+    const bare = { ...game, course: { ...course, levels } };
+    if (solve(bare, level, WALK_AND_JUMP, 3) === null) return false;
+  }
+  return solve(game, level, WALK_AND_JUMP, 3) !== null;
 }
 
 /** Plays a route in a fresh room: whether it leaves through the top alive. */
@@ -130,7 +157,7 @@ async function main(): Promise<void> {
     const started = Date.now();
     const route = solve(game, level, ALL_MOVES, 4);
     const clumsy = solve(game, level, ALL_MOVES, 8) !== null;
-    const withoutDash = solve(game, level, WALK_AND_JUMP, 3) !== null;
+    const withoutDash = solvesWithoutDash(game, level);
     const took = ((Date.now() - started) / 1000).toFixed(1);
 
     const wrong: string[] = [];

@@ -44,3 +44,5 @@ export const TILE_SPIKE_RIGHT_WALL = 59;
 export const TILE_SPRING_LEFT_WALL = 128;
 export const TILE_SPRING_CEILING = 129;
 export const TILE_SPRING_RIGHT_WALL = 130;
+/** Not from the cart either: a saw. A course with one is format 4. */
+export const TILE_SAW = 131;
