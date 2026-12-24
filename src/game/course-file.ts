@@ -14,7 +14,7 @@ import { TILE_PLATFORM_LEFT, TILE_PLATFORM_RIGHT } from './constants.ts';
 import { CART_TYPES } from './objects/index.ts';
 import {
   COURSE_FORMAT,
-  COURSE_FORMAT_LARGE,
+  COURSE_FORMAT_SPRINGS,
   SCREEN_TILES,
   formatFor,
   type Course,
@@ -241,9 +241,9 @@ function parseLevel(v: unknown, index: number): Level {
 /** Reads a course from JSON, or throws a `CourseError` saying what is wrong with it. */
 export function parseCourse(json: unknown): Course {
   if (!isObject(json)) throw new CourseError('a course should be an object');
-  if (json.formatVersion !== COURSE_FORMAT && json.formatVersion !== COURSE_FORMAT_LARGE) {
+  if (!isInt(json.formatVersion, COURSE_FORMAT, COURSE_FORMAT_SPRINGS)) {
     throw new CourseError(
-      typeof json.formatVersion === 'number' && json.formatVersion > COURSE_FORMAT_LARGE
+      typeof json.formatVersion === 'number' && json.formatVersion > COURSE_FORMAT_SPRINGS
         ? 'this course was made by a newer version of the game'
         : 'this is not a course file the game can read',
     );

@@ -35,3 +35,12 @@ export const TILE_SPIKE_FLOOR = 17;
 export const TILE_SPIKE_CEILING = 27;
 export const TILE_SPIKE_LEFT_WALL = 43;
 export const TILE_SPIKE_RIGHT_WALL = 59;
+
+/**
+ * Not from the cart: our own springs, by the surface they are on. Their
+ * numbers are past the cart's sprites, where no tile has flags, so nothing
+ * but their objects draws them. A course with one is format 3.
+ */
+export const TILE_SPRING_LEFT_WALL = 128;
+export const TILE_SPRING_CEILING = 129;
+export const TILE_SPRING_RIGHT_WALL = 130;

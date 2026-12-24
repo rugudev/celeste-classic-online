@@ -7,10 +7,20 @@
  * strings, music switches), so that mods stay possible to add later.
  */
 
+import { TILE_SPRING_CEILING, TILE_SPRING_LEFT_WALL, TILE_SPRING_RIGHT_WALL } from './constants.ts';
+
+const TURNED_SPRINGS: ReadonlySet<number> = new Set([
+  TILE_SPRING_LEFT_WALL,
+  TILE_SPRING_CEILING,
+  TILE_SPRING_RIGHT_WALL,
+]);
+
 /** The course format every build reads: rooms of one screen. */
 export const COURSE_FORMAT = 1;
-/** The newest format: rooms larger than the screen. Builds before it had no camera. */
+/** Rooms larger than the screen. Builds before it had no camera. */
 export const COURSE_FORMAT_LARGE = 2;
+/** The newest format: springs on walls and ceilings. */
+export const COURSE_FORMAT_SPRINGS = 3;
 /** The screen, and so the smallest room, in tiles. */
 export const SCREEN_TILES = 16;
 
@@ -82,6 +92,7 @@ export function fitsScreen(level: { readonly width: number; readonly height: num
  * a course of ordinary rooms keeps its hash, and older builds can play it.
  */
 export function formatFor(levels: readonly Level[]): number {
+  if (levels.some((l) => l.tiles.some((t) => TURNED_SPRINGS.has(t)))) return COURSE_FORMAT_SPRINGS;
   return levels.every(fitsScreen) ? COURSE_FORMAT : COURSE_FORMAT_LARGE;
 }
 

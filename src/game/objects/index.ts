@@ -27,6 +27,7 @@ import { PlayerSpawn } from './player-spawn.ts';
 import { RoomTitle } from './room-title.ts';
 import { Smoke } from './smoke.ts';
 import { Spring } from './spring.ts';
+import { SpringCeiling, SpringLeftWall, SpringRightWall } from '../own/turned-spring.ts';
 
 export {
   Balloon,
@@ -47,6 +48,9 @@ export {
   RoomTitle,
   Smoke,
   Spring,
+  SpringCeiling,
+  SpringLeftWall,
+  SpringRightWall,
 };
 
 typeRegistry.platform = Platform;
@@ -77,9 +81,12 @@ export const TYPES: readonly ObjectCtor[] = [
   Flag,
 ];
 
-/** Everything `World` needs to run the real cart. */
+/** Our own types, which only our own courses have. */
+export const OWN_TYPES: readonly ObjectCtor[] = [SpringLeftWall, SpringCeiling, SpringRightWall];
+
+/** Everything `World` needs to run the real cart, and courses with our own objects. */
 export const CART_TYPES = {
-  types: TYPES,
+  types: [...TYPES, ...OWN_TYPES],
   roomTitleType: RoomTitle,
   platformType: Platform,
 } as const;

@@ -24,7 +24,7 @@ import {
   parseCourse,
 } from '../game/course-file.ts';
 import type { World } from '../game/world.ts';
-import { clampView, drawRoomPicture, spawnView } from '../ui/course-picture.ts';
+import { clampView, drawOwnTile, drawRoomPicture, spawnView } from '../ui/course-picture.ts';
 import { button, el } from '../ui/dom.ts';
 import { editorIcon, pixelText, uiIcon } from '../ui/icons.ts';
 import { buttonMap } from '../ui/keys.ts';
@@ -59,7 +59,7 @@ import { jsonText } from './json-text.ts';
 import { LevelSquares } from './level-squares.ts';
 import { MessageBox } from './message-box.ts';
 import { paintTiles } from './paint.ts';
-import { GROUND, PALETTE, type Brush } from './palette.ts';
+import { GROUND, PALETTE, listed, turned, type Brush } from './palette.ts';
 import { playRoom, watchClears, type Run, type RunMode } from './playtest.ts';
 import { LINE_H, ROOM_SCALE } from './room-size.ts';
 import { allowedSide, resizeLevel } from './resize.ts';
@@ -107,6 +107,8 @@ export class Editor {
   private draft: Draft;
   private current = 0;
   private brush: Brush = GROUND;
+  /** Brushes that turn, by the one `PALETTE` lists: as last turned, which its button shows and picks. */
+  private readonly facing = new Map<Brush, Brush>();
   private tool: Tool = 'paint';
   private readonly history = new History<Draft>();
   /** The stroke in progress, and whether it has already pushed an undo step. */
@@ -149,6 +151,7 @@ export class Editor {
     onType: (cell, text) => this.change(() => this.level.messages.set(cell, text), false),
     onToggle: () => this.drawRoom(),
   });
+  /** By the brush as `PALETTE` lists it, whichever way it faces now. */
   private readonly brushButtons = new Map<Brush, HTMLButtonElement>();
   private readonly tabButtons = new Map<Tab, HTMLButtonElement>();
   private readonly tabPanels = new Map<Tab, HTMLElement>();
@@ -319,10 +322,10 @@ export class Editor {
     for (const group of PALETTE) {
       const row = el('div', 'ed-palette');
       for (const brush of group.brushes) {
-        const b = button('ed-brush', undefined, () => this.setBrush(brush));
-        b.title = brush.name;
-        b.setAttribute('aria-label', brush.name);
-        b.append(tileIcon(this.gfx, brush));
+        const b = button('ed-brush', undefined, () =>
+          this.setBrush(this.facing.get(brush) ?? brush),
+        );
+        this.faceButton(b, brush);
         this.brushButtons.set(brush, b);
         row.append(b);
       }
@@ -535,10 +538,27 @@ export class Editor {
 
   private setBrush(brush: Brush): void {
     this.brush = brush;
-    for (const [b, node] of this.brushButtons) node.classList.toggle('active', b === brush);
+    const entry = listed(brush);
+    if (turned(brush)) {
+      this.facing.set(entry, brush);
+      const b = this.brushButtons.get(entry);
+      if (b) this.faceButton(b, brush);
+    }
+    for (const [b, node] of this.brushButtons) node.classList.toggle('active', b === entry);
     this.paintTool.replaceChildren(tileIcon(this.gfx, brush));
     this.setTool('paint');
-    this.status.textContent = `painting: ${brush.name}`;
+    this.status.textContent = this.painting();
+  }
+
+  /** Puts a brush's picture and name on its palette button. */
+  private faceButton(b: HTMLButtonElement, brush: Brush): void {
+    b.title = turned(brush) ? `${brush.name} (R to turn)` : brush.name;
+    b.setAttribute('aria-label', brush.name);
+    b.replaceChildren(tileIcon(this.gfx, brush));
+  }
+
+  private painting(): string {
+    return `painting: ${this.brush.name}${turned(this.brush) ? ' · R to turn' : ''}`;
   }
 
   private setTool(tool: Tool): void {
@@ -679,7 +699,7 @@ export class Editor {
     else this.drawRoom();
     if (cell) {
       const tile = this.level.tiles[cell.y * this.level.width + cell.x];
-      this.status.textContent = `cell ${cell.x},${cell.y} · tile ${tile} · painting: ${this.brush.name}`;
+      this.status.textContent = `cell ${cell.x},${cell.y} · tile ${tile} · ${this.painting()}`;
     }
   }
 
@@ -804,6 +824,12 @@ export class Editor {
       }
     } else if (this.hover) {
       const { x, y } = this.hover;
+      // Which way it faces, before it is painted.
+      if (this.brush.kind === 'tile' && turned(this.brush) && !this.stroke?.erase) {
+        g.rectfill(x * 8, y * 8, x * 8 + 7, y * 8 + 7, 0);
+        g.spr(this.brush.tile, x * 8, y * 8);
+        drawOwnTile(g, this.brush.tile, x * 8, y * 8);
+      }
       const size = this.brush.kind === 'tile' ? this.brush.size : 1;
       g.rect(x * 8, y * 8, x * 8 + 8 * size - 1, y * 8 + 8 * size - 1, 7);
     }
@@ -907,6 +933,10 @@ export class Editor {
     } else if (!mod && !e.altKey && key === 't') {
       this.setTool(this.tool === 'text' ? 'paint' : 'text');
       if (this.tool === 'text') this.hint.focus();
+    } else if (!mod && !e.altKey && key === 'r' && this.tool === 'paint') {
+      const brush = turned(this.brush, e.shiftKey);
+      if (!brush) return false;
+      this.setBrush(brush);
     } else return false;
     return true;
   }

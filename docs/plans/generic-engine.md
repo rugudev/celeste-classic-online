@@ -202,6 +202,11 @@ follow Evercore's choices.
 - New types are deterministic (`world.rng`, fixed-point helpers), carry editor
   metadata, and are kept apart from the ported code. They're MIT if entirely
   our own.
+- **First: springs on walls and ceilings — done.** `src/game/own/`, tiles 128 to
+  130, painted with the spring brush and turned with R. They need no settings,
+  so they are tiles like the cart's own. Courses with one are format 3, which
+  older builds refuse as made by a newer version; all others keep their format
+  and hash.
 - A course lists the types it uses. A build that doesn't know one refuses the
   course with a clear message.
 

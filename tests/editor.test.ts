@@ -14,6 +14,15 @@ import {
   toCourse,
 } from '../src/editor/draft.ts';
 import { paintTiles } from '../src/editor/paint.ts';
+import {
+  GROUND,
+  PALETTE,
+  SPIKES,
+  SPRINGS,
+  listed,
+  turned,
+  type Brush,
+} from '../src/editor/palette.ts';
 import { allowedSide, resizeLevel } from '../src/editor/resize.ts';
 import { jsonText } from '../src/editor/json-text.ts';
 import { deleteDraft, loadDrafts, loadPlayableCourses, saveDraft } from '../src/editor/saved.ts';
@@ -62,6 +71,52 @@ describe('the ground brush', () => {
     paintGround(room, 5, 8, false);
     expect(tiles[8 * N + 5]).toBe(0);
     expect(tiles[8 * N + 4]).toBe(groundTile(false, false, false, false));
+  });
+});
+
+describe('brushes that turn', () => {
+  const tileOf = (brush: Brush | null): number | null =>
+    brush?.kind === 'tile' ? brush.tile : null;
+  const all = PALETTE.flatMap((group) => group.brushes);
+  // Up from the floor, right from the left wall, down, then left.
+  const WAYS = [
+    { name: 'spikes', ways: SPIKES, clockwise: [17, 43, 27, 59] },
+    { name: 'springs', ways: SPRINGS, clockwise: [18, 128, 129, 130] },
+  ];
+
+  it.each(WAYS)('$name are one entry in the palette', ({ ways }) => {
+    expect(all.filter((b) => ways.includes(b))).toEqual([ways[0]]);
+    for (const brush of ways) expect(listed(brush)).toBe(ways[0]);
+  });
+
+  it.each(WAYS)(
+    '$name turn clockwise through their four tiles, and back',
+    ({ ways, clockwise }) => {
+      expect(ways.map(tileOf)).toEqual(clockwise);
+      ways.forEach((brush, i) => {
+        expect(tileOf(turned(brush))).toBe(clockwise[(i + 1) % 4]);
+        expect(tileOf(turned(brush, true))).toBe(clockwise[(i + 3) % 4]);
+      });
+    },
+  );
+
+  it.each(WAYS)('$name paint the tile they face, one cell', ({ ways }) => {
+    for (const brush of ways) {
+      const level = blankLevel();
+      const before = level.tiles.slice();
+      paintTiles(level, brush, 5, 5, false);
+      before[5 * N + 5] = tileOf(brush) ?? -1;
+      expect(level.tiles).toEqual(before);
+    }
+  });
+
+  it('leave brushes that face one way alone', () => {
+    const others = all.filter((b) => b !== SPIKES[0] && b !== SPRINGS[0]);
+    expect(others).toContain(GROUND);
+    for (const brush of others) {
+      expect(turned(brush)).toBeNull();
+      expect(listed(brush)).toBe(brush);
+    }
   });
 });
 
