@@ -48,8 +48,9 @@ import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
 import { finishingRoutes, loadRoutes, preferRoutes } from './ui/routes.ts';
 import { buttonMap, loadKeyLayout, shortcutFor } from './ui/keys.ts';
 import type { PeerClimber } from './ui/height-bar.ts';
-import { formatTime, loadProgress, loadSplits, recordFinish } from './ui/bests.ts';
-import { clockTicks, loadBestLevel, SoloRun } from './ui/runs.ts';
+import { formatTime, loadProgress, recordFinish } from './ui/bests.ts';
+import { clockTicks, loadBestLevel, saveBestLevel, SoloRun } from './ui/runs.ts';
+import { loadSplits, recordSplits } from './ui/splits.ts';
 import {
   loadSettings,
   saveSettings,
@@ -280,7 +281,11 @@ async function boot(): Promise<void> {
     if (level !== splits.length + 1 || level > world.course.summitLevel) return;
     const ticks = clockTicks(world);
     splits.push(ticks);
-    if (overlay.current === 'solo') overlay.side.climb.arrive(level, ticks);
+    if (!soloRun) return;
+    overlay.side.climb.arrive(level, ticks);
+    // At once, not on leaving: closing the tab would lose them.
+    recordSplits(playing.game.course, splits);
+    saveBestLevel(playing.game.course, level);
   }
 
   /**
@@ -295,7 +300,8 @@ async function boot(): Promise<void> {
     const { course } = playing.game;
     const ticks = clockTicks(world);
     const berries = world.fruitCount();
-    if (recordFinish(course, ticks, berries, splits))
+    recordSplits(course, splits);
+    if (recordFinish(course, ticks, berries))
       bestNotice.show({
         time: formatTime({ ticks }),
         berries,
@@ -304,7 +310,7 @@ async function boot(): Promise<void> {
       });
     bestEverLevel = summitLevel;
     showBestAltitude(bestEverLevel);
-    overlay.side.climb.setProgress(loadProgress(course), loadSplits(course) !== null);
+    overlay.side.climb.setProgress(loadProgress(course));
     overlay.cards.setCourses(courseCards(), selectedCourse().game.course.id);
   }
 
@@ -358,7 +364,7 @@ async function boot(): Promise<void> {
     soloRun = new SoloRun(playing.game.course);
     const { course } = playing.game;
     overlay.side.setSoloCourse(course.title);
-    overlay.side.beginClimb(loadProgress(course), loadSplits(course));
+    overlay.side.climb.begin(course.summitLevel, loadProgress(course), loadSplits(course));
   }
 
   /** A solo climber switching course: the run so far is filed, and a new one starts. */

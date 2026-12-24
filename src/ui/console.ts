@@ -4,7 +4,6 @@ import type { OverlayCallbacks, ScreenName } from './overlay.ts';
 import { PICO8_PALETTE } from '../engine/palette.ts';
 import { ghostColour } from '../ghosts/render.ts';
 import type { PeerView } from '../net/session.ts';
-import type { CourseProgress } from './bests.ts';
 import { button, el, releaseOnClick } from './dom.ts';
 import { ClimbPanel } from './climb-panel.ts';
 
@@ -189,18 +188,12 @@ export class GameConsole {
   private syncConsoleView(): void {
     const { solo } = this;
     this.gameConsole.classList.toggle('hidden', !this.visible);
-    // Only the times to race need the game's full height.
-    this.gameConsole.classList.toggle('short', solo && !this.climb.racing);
+    // A short course's few heights do not fill it.
+    this.gameConsole.classList.toggle('fitted', solo);
     this.consoleRoomHead.classList.toggle('hidden', solo);
     this.consoleRoomPane.classList.toggle('hidden', solo);
     this.consoleSoloHead.classList.toggle('hidden', !solo);
     this.climb.root.classList.toggle('hidden', !solo);
-  }
-
-  /** A solo climb of a course begins, against its best times. */
-  beginClimb(progress: CourseProgress, splits: readonly number[] | null): void {
-    this.climb.begin(progress, splits);
-    this.syncConsoleView();
   }
 
   /** The room's link, or null outside a room. */

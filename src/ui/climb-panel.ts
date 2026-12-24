@@ -1,12 +1,14 @@
 /**
- * The box beside a solo climb: your bests on the course and, once there is one
- * to compare with, each height's time against your any% best. Our own code
- * (MIT).
+ * The box beside a solo climb: your bests on the course, and each height's time
+ * against the climb you are racing (splits.ts). Our own code (MIT).
  */
 
 import { formatDelta, formatTime, type BestTime, type CourseProgress } from './bests.ts';
 import { el } from './dom.ts';
 import { formatAltitude } from './runs.ts';
+
+/** Stands for a time there is not yet. */
+const UNKNOWN = '??';
 
 interface SplitRow {
   readonly root: HTMLElement;
@@ -14,54 +16,61 @@ interface SplitRow {
   readonly time: HTMLElement;
 }
 
+/** What the times are of: your best, unless that one was not timed at each height. */
+function raced(splits: readonly number[], summit: number, any: BestTime | null): string {
+  if (splits.length === 0) return 'against your best';
+  if (splits.length < summit) {
+    return any ? 'against your furthest timed climb' : 'against your furthest climb';
+  }
+  const ticks = splits[summit - 1];
+  return any && ticks > any.ticks
+    ? `against your ${formatTime({ ticks })} climb`
+    : 'against your best';
+}
+
 export class ClimbPanel {
   readonly root = el('div', 'console-pane climb-panel');
   private readonly bests = el('div', 'climb-bests');
   private readonly highest = el('div', 'climb-highest');
   private readonly highestValue = el('b');
-  private readonly note = el('p', 'climb-note', 'beat it to race your own times here');
   private readonly race = el('div', 'climb-race');
+  private readonly heading = el('div', 'rule');
   private readonly list = el('div', 'climb-splits');
-  /** The best being raced, as it was when the climb began. */
-  private splits: readonly number[] = [];
+  /** The time to beat at each height, as it was when the climb began. */
+  private targets: (number | undefined)[] = [];
   /** A row for each room after the first; the summit's stands apart, at the bottom. */
   private rows: SplitRow[] = [];
 
   constructor() {
     this.highest.append(el('span', '', 'highest climb'), this.highestValue);
-    this.root.append(this.bests, this.highest, this.note, this.race);
+    this.root.append(this.bests, this.highest, this.race);
   }
 
-  /** Whether there is a best to race, which takes the box's full height. */
-  get racing(): boolean {
-    return this.rows.length > 0;
-  }
+  /** A new climb of a course with its top at `summit`, against the times in `splits`. */
+  begin(summit: number, progress: CourseProgress, splits: readonly number[]): void {
+    const { any } = progress;
+    this.targets = Array.from({ length: summit }, (_, i) => splits[i]);
+    // A best from before heights were timed still says when to be at the top.
+    if (summit > 0) this.targets[summit - 1] ??= any?.ticks;
 
-  /** A new climb, against the times in `splits` if there are any. */
-  begin(progress: CourseProgress, splits: readonly number[] | null): void {
-    this.splits = splits ?? [];
-    this.rows = this.splits.map((ticks, i) => {
-      const level = i + 1;
-      const root = el('div', level === this.splits.length ? 'climb-split summit' : 'climb-split');
+    this.rows = this.targets.map((ticks, i) => {
+      const root = el('div', i + 1 === summit ? 'climb-split summit' : 'climb-split');
       const delta = el('span', 'climb-delta');
-      const time = el('span', '', formatTime({ ticks }));
-      root.append(el('span', '', formatAltitude(level, this.splits.length)), delta, time);
+      const time = el('span', '', ticks === undefined ? UNKNOWN : formatTime({ ticks }));
+      root.append(el('span', '', formatAltitude(i + 1, summit)), delta, time);
       return { root, delta, time };
     });
     const roots = this.rows.map((row) => row.root);
+    this.heading.textContent = raced(splits, summit, any);
     this.list.replaceChildren(...roots.slice(0, -1));
-    this.race.replaceChildren(
-      el('div', 'rule', 'against your best'),
-      this.list,
-      ...roots.slice(-1),
-    );
-    this.race.classList.toggle('hidden', !this.racing);
-    this.setProgress(progress, splits !== null);
+    this.race.replaceChildren(this.heading, this.list, ...roots.slice(-1));
+    this.race.classList.toggle('hidden', summit === 0);
+    this.setProgress(progress);
     this.list.scrollTop = 0;
   }
 
-  /** Your bests, which a finish may have just changed, and whether the next climb can race one. */
-  setProgress({ strawberries, any, full }: CourseProgress, raceable: boolean): void {
+  /** Your bests, which a finish may have just changed. */
+  setProgress({ strawberries, any, full }: CourseProgress): void {
     const best = (label: string, time: BestTime | null): HTMLElement => {
       const box = el('div', 'climb-best');
       box.append(
@@ -80,7 +89,6 @@ export class ClimbPanel {
     );
     // A time says more than a height, once there is one.
     this.highest.classList.toggle('hidden', any !== null);
-    this.note.classList.toggle('hidden', any === null || raceable);
   }
 
   setHighest(level: number, summit: number): void {
@@ -91,10 +99,13 @@ export class ClimbPanel {
   arrive(level: number, ticks: number): void {
     const row = this.rows[level - 1];
     if (!row) return;
-    const delta = ticks - this.splits[level - 1];
-    row.delta.textContent = formatDelta(delta);
-    row.delta.classList.toggle('ahead', delta < 0);
-    row.delta.classList.toggle('behind', delta > 0);
+    const target = this.targets[level - 1];
+    if (target !== undefined) {
+      const delta = ticks - target;
+      row.delta.textContent = formatDelta(delta);
+      row.delta.classList.toggle('ahead', delta < 0);
+      row.delta.classList.toggle('behind', delta > 0);
+    }
     row.time.textContent = formatTime({ ticks });
     this.rows[level - 2]?.root.classList.remove('now');
     row.root.classList.add('passed', 'now');

@@ -5,14 +5,7 @@ import type { Course } from '../src/game/course.ts';
 import { CART_TYPES } from '../src/game/objects/index.ts';
 import { strawberryCount } from '../src/game/strawberries.ts';
 import { World } from '../src/game/world.ts';
-import {
-  bestTimes,
-  formatDelta,
-  formatTime,
-  loadProgress,
-  loadSplits,
-  recordFinish,
-} from '../src/ui/bests.ts';
+import { bestTimes, formatDelta, formatTime, loadProgress, recordFinish } from '../src/ui/bests.ts';
 import { clockTicks, loadBestLevel, loadRuns, MAX_RUNS, saveRun, SoloRun } from '../src/ui/runs.ts';
 import { flatRoomMap, loadCartGame } from './helpers/cart.ts';
 import { MemoryStorage } from './helpers/storage.ts';
@@ -159,38 +152,6 @@ it('formats times', () => {
   expect(formatTime({ ticks: 0 })).toBe('0:00.00');
   expect(formatTime({ ticks: 29 })).toBe('0:00.96');
   expect(formatTime({ ticks: 3600 * 30 + 62 * 30 + 1 })).toBe('1:01:02.03');
-});
-
-describe('splits', () => {
-  it('are those of the any% best', () => {
-    expect(loadSplits(TWO)).toBeNull();
-    recordFinish(TWO, 3000, 0, [1000, 3000]);
-    expect(loadSplits(TWO)).toEqual([1000, 3000]);
-    recordFinish(TWO, 3500, 2, [900, 3500]);
-    expect(loadSplits(TWO)).toEqual([1000, 3000]);
-    recordFinish(TWO, 2500, 0, [1200, 2500]);
-    expect(loadSplits(TWO)).toEqual([1200, 2500]);
-  });
-
-  it('are gone with a best that has none, or from other rooms', () => {
-    recordFinish(TWO, 3000, 0, [1000, 3000]);
-    expect(loadSplits(course([FRUIT], [], []))).toBeNull();
-    recordFinish(TWO, 2000, 0);
-    expect(loadSplits(TWO)).toBeNull();
-    saveRun(TWO, oldRun(10, 0));
-    expect(loadSplits(TWO)).toBeNull();
-  });
-
-  it('are ignored unless they fit the course and its best', () => {
-    for (const bad of [[3000], [1000, 2999], [4000, 3000], ['a', 3000], 'x']) {
-      recordFinish(TWO, 3000, 0, [1000, 3000]);
-      const key = 'celeste-classic-online.course.mine.runs.times';
-      store.write(key, JSON.stringify({ ...JSON.parse(store.getItem(key)!), splits: bad }));
-      expect(loadSplits(TWO)).toBeNull();
-      expect(loadProgress(TWO).any).toEqual({ ticks: 3000 });
-      store.removeItem(key);
-    }
-  });
 });
 
 it('formats how far ahead or behind a time is', () => {

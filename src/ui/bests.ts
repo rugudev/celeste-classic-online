@@ -32,8 +32,6 @@ interface StoredBests {
   rooms: string;
   any: BestTime | null;
   full: BestTime | null;
-  /** When the any% best reached each room after the first, in ticks. Older bests have none. */
-  splits?: readonly number[];
 }
 
 /** How far you have got with a course, for the course pickers. */
@@ -68,23 +66,11 @@ function parseTime(value: unknown): BestTime | null {
   return whole === true ? { ticks, whole } : { ticks };
 }
 
-function areSplits(value: unknown): value is readonly number[] {
-  return (
-    Array.isArray(value) &&
-    value.every((t, i) => Number.isInteger(t) && t >= (i > 0 ? value[i - 1] : 0))
-  );
-}
-
 function parseBests(value: unknown): StoredBests | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { rooms, any, full, splits } = value as Partial<StoredBests>;
+  const { rooms, any, full } = value as Partial<StoredBests>;
   if (typeof rooms !== 'string') return null;
-  return {
-    rooms,
-    any: parseTime(any),
-    full: parseTime(full),
-    ...(areSplits(splits) ? { splits } : {}),
-  };
+  return { rooms, any: parseTime(any), full: parseTime(full) };
 }
 
 /** The faster of two times. An exact one wins a tie with one known only to the second. */
@@ -98,16 +84,12 @@ function withFinish(
   time: BestTime,
   berries: number,
   strawberries: number,
-  splits?: readonly number[],
 ): StoredBests {
   const every = strawberries > 0 && berries >= strawberries;
-  const any = faster(bests.any, time);
-  const kept = any === time ? splits : bests.splits;
   return {
     rooms: bests.rooms,
-    any,
+    any: faster(bests.any, time),
     full: every ? faster(bests.full, time) : bests.full,
-    ...(kept ? { splits: kept } : {}),
   };
 }
 
@@ -153,30 +135,14 @@ export function loadProgress(course: Course): CourseProgress {
 /**
  * Files a finish, alone or in a room: the summit reached, and a best if it is
  * one, any% or 100%. Returns whether it is; a first finish always is.
- * `splits` is when the climb reached each room after the first.
  */
-export function recordFinish(
-  course: Course,
-  ticks: number,
-  berries: number,
-  splits?: readonly number[],
-): boolean {
+export function recordFinish(course: Course, ticks: number, berries: number): boolean {
   const strawberries = strawberryCount(course);
   const bests = loadBests(course, strawberries);
-  const next = withFinish(bests, { ticks }, berries, strawberries, splits);
+  const next = withFinish(bests, { ticks }, berries, strawberries);
   writeStored(key(course), next);
   saveBestLevel(course, course.summitLevel);
   return next.any !== bests.any || next.full !== bests.full;
-}
-
-/**
- * When your any% best reached each room after the first, the summit last.
- * Null without one, or for one set before these were kept.
- */
-export function loadSplits(course: Course): readonly number[] | null {
-  const { any, splits } = loadBests(course, strawberryCount(course));
-  if (!any || splits?.length !== course.summitLevel) return null;
-  return splits[splits.length - 1] === any.ticks ? splits : null;
 }
 
 /** `-2.0` or `+0.8`: seconds ahead of or behind a best, over a minute as `+1:02.5`. */

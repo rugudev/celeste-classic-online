@@ -195,13 +195,15 @@ button.primary.console-cta {
   box-shadow: 0 4px 0 var(--accent-deep);
 }
 
-.game-console.short {
+.game-console.fitted {
   height: auto;
+  max-height: var(--game-size, 512px);
 }
 
 /* -- a solo climb (ui/climb-panel.ts) ------------------------------------- */
 
 .climb-panel {
+  flex: 0 1 auto;
   gap: 12px;
   padding: 12px 14px 14px;
   font-size: 13px;
@@ -232,8 +234,7 @@ button.primary.console-cta {
 
 .climb-best .micro-label,
 .climb-best-none,
-.climb-highest,
-.climb-note {
+.climb-highest {
   color: #a79bbd;
 }
 
@@ -243,6 +244,7 @@ button.primary.console-cta {
 }
 
 .climb-highest {
+  flex: none;
   display: flex;
   justify-content: space-between;
 }
@@ -251,13 +253,8 @@ button.primary.console-cta {
   color: var(--fg);
 }
 
-.climb-note {
-  margin: 0;
-  font-size: 12px;
-}
-
 .climb-race {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -265,7 +262,7 @@ button.primary.console-cta {
 }
 
 .climb-splits {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
