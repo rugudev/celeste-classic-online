@@ -13,7 +13,7 @@ import {
   loadSplits,
   recordFinish,
 } from '../src/ui/bests.ts';
-import { clockTicks, loadRuns, MAX_RUNS, saveRun, SoloRun } from '../src/ui/runs.ts';
+import { clockTicks, loadBestLevel, loadRuns, MAX_RUNS, saveRun, SoloRun } from '../src/ui/runs.ts';
 import { flatRoomMap, loadCartGame } from './helpers/cart.ts';
 import { MemoryStorage } from './helpers/storage.ts';
 
@@ -203,13 +203,30 @@ it('formats how far ahead or behind a time is', () => {
   ]);
 });
 
-it("saves a run in ticks of the game's own clock", () => {
-  const world = new World(flatRoomMap(), { ...CART_TYPES, seed: 1 });
-  world.beginGame();
-  const run = new SoloRun(world.course);
-  const idle = { btn: () => false };
-  for (let i = 0; i < 100; i++) world.update(idle);
-  expect(clockTicks(world)).toBe(100);
-  run.finish(world);
-  expect(loadRuns(world.course)[0]).toMatchObject({ seconds: 3, ticks: 100 });
+describe('a solo run', () => {
+  function climb(level: number) {
+    const world = new World(flatRoomMap(), { ...CART_TYPES, seed: 1 });
+    world.beginGame();
+    const run = new SoloRun(world.course);
+    for (let i = 0; i < 100; i++) world.update({ btn: () => false });
+    expect(clockTicks(world)).toBe(100);
+    run.advance(level);
+    run.finish(world);
+    return world.course;
+  }
+
+  it("is saved on finishing, in ticks of the game's own clock", () => {
+    const { summitLevel } = loadCartGame().course;
+    expect(loadRuns(climb(summitLevel))[0]).toMatchObject({
+      seconds: 3,
+      ticks: 100,
+      completed: true,
+    });
+  });
+
+  it('only counts towards the highest climb if it does not finish', () => {
+    const played = climb(4);
+    expect(loadRuns(played)).toEqual([]);
+    expect(loadBestLevel(played)).toBe(4);
+  });
 });

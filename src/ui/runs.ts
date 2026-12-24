@@ -2,9 +2,10 @@
  * Single-player run history, kept in `localStorage`. Our own code (MIT).
  *
  * A run is one attempt at the mountain: it starts when you press "play solo"
- * and ends when you reach the summit or leave. Keeping them lets a player see
- * their own progress - how far they got, how long it took, how often they
- * died - without any of it leaving the machine.
+ * and ends when you reach the summit or leave. One that reaches the summit is
+ * kept, with how long it took and how often you died, without any of it leaving
+ * the machine. One that does not only counts towards the highest room reached.
+ * Histories from before that rule can still hold unfinished runs.
  *
  * Nothing here is important enough to break the game over, so a corrupt or
  * unavailable store is treated as "no history" rather than an error. The runs
@@ -155,17 +156,18 @@ export class SoloRun {
   }
 
   finish(world: World): void {
-    const ticks = clockTicks(world);
-    const seconds = world.minutes * 60 + world.seconds;
-    if (!this.level && !world.deaths && !seconds) return;
+    if (this.level < this.course.summitLevel) {
+      saveBestLevel(this.course, this.level);
+      return;
+    }
     saveRun(this.course, {
       startedAt: this.startedAt,
-      seconds,
-      ticks,
+      seconds: world.minutes * 60 + world.seconds,
+      ticks: clockTicks(world),
       deaths: world.deaths,
       berries: world.fruitCount(),
       level: this.level,
-      completed: this.level === this.course.summitLevel,
+      completed: true,
     });
   }
 }

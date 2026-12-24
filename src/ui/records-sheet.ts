@@ -1,6 +1,6 @@
 /**
  * Your records, over the title screen: every course with its mark and best
- * times, and behind each one the climbs still in its history. Our own code
+ * times, and behind each one the finished climbs still in its history. Our own code
  * (MIT).
  */
 
@@ -9,7 +9,7 @@ import { courseFrame, describeCourse, finishedMark, roomCount } from './course-c
 import type { CourseCard } from './course-card.ts';
 import { button, el } from './dom.ts';
 import { pixelText, skullIcon, strawberryIcon } from './icons.ts';
-import { formatAltitude, loadRuns, type RunRecord } from './runs.ts';
+import { loadRuns, type RunRecord } from './runs.ts';
 
 /** `Today`, `Yesterday` or `21 Dec`, with the year if it is not this one. */
 export function formatDay(at: number, now = Date.now()): string {
@@ -138,7 +138,7 @@ export class RecordsSheet {
     return row;
   }
 
-  /** One course: its bests, and the solo climbs still in its history. */
+  /** One course: its bests, and the finished solo climbs still in its history. */
   private showCourse(course: CourseCard): void {
     const { any, full, strawberries } = course.progress;
     const heading = el('h2', 'records-title', course.title);
@@ -157,17 +157,19 @@ export class RecordsSheet {
     const head = el('div', 'records-course');
     head.append(courseFrame(course, 'records-pic', 'course-square-art'), words);
 
-    const runs = loadRuns({ id: course.id, summitLevel: course.rooms - 1 });
+    const runs = loadRuns({ id: course.id, summitLevel: course.rooms - 1 }).filter(
+      (run) => run.completed,
+    );
     const list = el('div', 'records-scroll');
     list.append(
       runs.length > 0
         ? this.climbs(runs, course)
-        : el('p', 'hint', 'No solo climbs of this course yet.'),
+        : el('p', 'hint', 'No finished solo climbs of this course yet.'),
     );
     const back = button('modal-action', '< ALL RECORDS', () => this.showAll(course.id));
     this.panel.replaceChildren(
       head,
-      el('h3', 'records-note', 'past solo climbs'),
+      el('h3', 'records-note', 'finished solo climbs'),
       list,
       this.actions(back),
     );
@@ -196,7 +198,6 @@ export class RecordsSheet {
         'time',
         ...(berries ? [iconLabel(strawberryIcon(2), 'strawberries')] : []),
         iconLabel(skullIcon(2), 'deaths'),
-        'reached',
       ]),
     );
     const body = el('tbody');
@@ -207,7 +208,6 @@ export class RecordsSheet {
           formatTime(runTime(run)),
           ...(berries ? [String(run.berries)] : []),
           String(run.deaths),
-          formatAltitude(run.level, course.rooms - 1, run.completed),
         ]),
       ),
     );
