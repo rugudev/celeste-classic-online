@@ -4,7 +4,7 @@
  * the one to have instead. Our own code (MIT).
  */
 
-import { button, el, releaseOnClick } from './dom.ts';
+import { button, el } from './dom.ts';
 import {
   ACTION_NAMES,
   DEFAULT_KEYS,
@@ -41,8 +41,6 @@ interface Waiting {
   readonly action: KeyAction;
   readonly code: string | null;
   readonly node: HTMLButtonElement;
-  /** Whether to hand the keyboard back to the game afterwards. */
-  readonly release: boolean;
 }
 
 export class KeySettings {
@@ -60,13 +58,11 @@ export class KeySettings {
 
   constructor(
     private readonly onChange: (bindings: KeyBindings) => void,
-    private readonly blurOnPointer: boolean,
     private readonly previews: SettingsPreviewBank | null,
   ) {
     const heading = el('div', 'rule', 'controls');
     this.resetButton.title = 'Reset the controls to the defaults';
     this.resetButton.setAttribute('aria-label', this.resetButton.title);
-    if (blurOnPointer) releaseOnClick(this.resetButton);
     heading.append(this.resetButton);
 
     this.note.setAttribute('aria-live', 'polite');
@@ -142,10 +138,10 @@ export class KeySettings {
       'aria-label',
       code === null ? `Add a key for ${name}` : `Change ${label} for ${name}`,
     );
-    node.addEventListener('click', (e) => {
+    node.addEventListener('click', () => {
       const again = this.waiting?.node === node;
       this.stop();
-      if (!again) this.wait({ action, code, node, release: this.blurOnPointer && e.detail > 0 });
+      if (!again) this.wait({ action, code, node });
     });
     return node;
   }
@@ -176,7 +172,6 @@ export class KeySettings {
     window.removeEventListener('keydown', this.onKeyDown, true);
     window.removeEventListener('click', this.onClick, true);
     waiting.node.classList.remove('waiting');
-    if (waiting.release) waiting.node.blur();
     this.say(IDLE_NOTE);
   }
 
@@ -227,10 +222,9 @@ export class KeySettings {
   };
 
   /** Stops waiting, applies `next`, and puts the focus back on the key `code` (null: the +). */
-  private finish({ action, release }: Waiting, next: KeyBindings, code: string | null): void {
+  private finish({ action }: Waiting, next: KeyBindings, code: string | null): void {
     this.stop();
     if (next !== this.bindings) this.onChange(next);
-    if (release) return;
     const index = code === null ? -1 : next[action].indexOf(code);
     const nodes = this.moves.get(action)?.keys.querySelectorAll('button');
     nodes?.[index < 0 ? nodes.length - 1 : index]?.focus();

@@ -8,7 +8,7 @@
  * new values back through `sync`.
  */
 
-import { button, el, releaseOnClick } from './dom.ts';
+import { button, el } from './dom.ts';
 import { pixelText, uiIcon } from './icons.ts';
 import { KeySettings } from './key-settings.ts';
 import {
@@ -22,43 +22,6 @@ import { type Preferences, isSilent, toggleSound, DEFAULT_PREFERENCES } from './
 export interface SettingsMenuCallbacks {
   onChange(patch: Partial<Preferences>): void;
   onClose(): void;
-}
-
-/**
- * A row of mutually exclusive buttons. Radios in all but looks: a segmented
- * control is one tap on a phone, where a select would be two and a native
- * radio is a target too small to hit.
- */
-class Segmented<T> {
-  readonly root = el('div', 'seg');
-  private readonly buttons: { value: T; node: HTMLButtonElement }[] = [];
-
-  constructor(
-    label: string,
-    options: readonly { value: T; text: string }[],
-    onPick: (v: T) => void,
-    blurOnPointer = false,
-  ) {
-    this.root.setAttribute('role', 'radiogroup');
-    this.root.setAttribute('aria-label', label);
-    for (const { value, text } of options) {
-      const node = button('', text, () => onPick(value));
-      node.setAttribute('role', 'radio');
-      if (blurOnPointer) releaseOnClick(node);
-      this.buttons.push({ value, node });
-      this.root.append(node);
-    }
-  }
-
-  set(value: T): void {
-    for (const { value: v, node } of this.buttons) {
-      node.setAttribute('aria-checked', String(v === value));
-    }
-  }
-
-  setDisabled(disabled: boolean): void {
-    for (const { node } of this.buttons) node.disabled = disabled;
-  }
 }
 
 /** Animation step duration for multi-frame visual previews (dashes). */
@@ -139,33 +102,33 @@ function paintPreviewView(
 }
 
 const PLAYER_SETTINGS = {
-  players: { key: 'showGhosts', label: 'other players' },
+  players: { key: 'showGhosts', label: 'climbers' },
   names: { key: 'showNames', label: 'name tags' },
   dashes: { key: 'dashEffects', label: 'dash effects' },
   hints: { key: 'roomHints', label: 'room hints' },
 } as const satisfies Record<SettingPreviewKey, { key: keyof Preferences; label: string }>;
 
 /**
- * Reusable preference controls, mounted either inside the live desktop side
- * console or inside the modal settings dialog on title/narrow/touch screens.
+ * The preference controls, for the title card's settings and the menu over a
+ * climb.
  */
 export class SettingsControls {
   readonly root = el('div', 'settings-controls');
-  private readonly playersHint = el('p', 'hint small');
+  /** What you see of the others in a room: nothing a solo climb needs. */
+  private readonly players = el('div', 'settings-players');
 
   private readonly muteBtn: HTMLButtonElement;
   private readonly volume = el('input', 'slider');
   private readonly volumeValue = el('span', 'value');
-  private readonly controls = new Map<SettingPreviewKey, Segmented<boolean>>();
+  private readonly controls = new Map<SettingPreviewKey, HTMLButtonElement>();
   private readonly keys: KeySettings;
   private readonly previews: SettingsPreviewBank | null;
   private readonly infoButtons = new Map<SettingPreviewKey, HTMLButtonElement>();
-  private readonly infoRows = new Map<SettingPreviewKey, HTMLElement>();
   private lastPrefs: Readonly<Preferences> = DEFAULT_PREFERENCES;
 
   /** Floating hover/focus card mounted on document.body so overflow never clips it. */
   private popover: PreviewView | null = null;
-  /** Inline drawer mounted below a row on touch screens (no hover). */
+  /** Inline drawer mounted below the switches on touch screens (no hover). */
   private inlineDrawer: PreviewView | null = null;
   private activeKey: SettingPreviewKey | null = null;
   private activeMode: 'float' | 'inline' | null = null;
@@ -175,25 +138,13 @@ export class SettingsControls {
   constructor(
     onChange: (patch: Partial<Preferences>) => void,
     options: {
-      blurOnPointer?: boolean;
       previews?: SettingsPreviewBank;
     } = {},
   ) {
-    const blurOnPointer = options.blurOnPointer === true;
     this.previews = options.previews ?? null;
-
-    const onOff = [
-      { value: true, text: 'on' },
-      { value: false, text: 'off' },
-    ] as const;
-    const showHide = [
-      { value: true, text: 'show' },
-      { value: false, text: 'hide' },
-    ] as const;
 
     this.muteBtn = button('mute-btn', undefined, () => onChange(toggleSound(this.lastPrefs)));
     this.muteBtn.append(uiIcon('soundOn', 2));
-    if (blurOnPointer) releaseOnClick(this.muteBtn);
 
     this.volume.type = 'range';
     this.volume.min = '0';
@@ -206,72 +157,51 @@ export class SettingsControls {
       const unmute = this.lastPrefs.muted && volume > 0;
       onChange({ volume, ...(unmute ? { muted: false } : {}) });
     });
-    if (blurOnPointer) {
-      // A focused range slider eats arrow keys via isEditableTarget, so hand
-      // focus back to the game as soon as a pointer drag finishes.
-      this.volume.addEventListener('pointerup', () => this.volume.blur());
-      this.volume.addEventListener('change', () => this.volume.blur());
-    }
+    const toggle = (previewKey: SettingPreviewKey): HTMLElement => {
+      const { key, label } = PLAYER_SETTINGS[previewKey];
+      const wrap = el('div', 'settings-toggle');
+      const control = button('', label, () => onChange({ [key]: !this.lastPrefs[key] }));
+      control.setAttribute('role', 'switch');
+      this.controls.set(previewKey, control);
+      wrap.append(control);
+      if (!this.previews) return wrap;
 
-    const row = (infoKey: SettingPreviewKey): HTMLElement => {
-      const { key, label: ariaLabel } = PLAYER_SETTINGS[infoKey];
-      const control = new Segmented(
-        ariaLabel,
-        infoKey === 'dashes' ? onOff : showHide,
-        (value) => onChange({ [key]: value }),
-        blurOnPointer,
-      );
-      this.controls.set(infoKey, control);
-      const label = infoKey;
-      const wrap = el('div', 'settings-row-wrap');
-      const node = el('div', 'row');
-      const labelGroup = el('span', 'label-group');
-      labelGroup.append(el('span', 'label', label));
+      const show = (): void => {
+        if (!this.isTouch()) this.showPreview(previewKey, control, 'float');
+      };
+      const hide = (): void => {
+        if (this.activeMode === 'float' && this.activeKey === previewKey) this.hidePreview();
+      };
+      wrap.addEventListener('mouseenter', show);
+      wrap.addEventListener('mouseleave', hide);
+      control.addEventListener('focus', () => {
+        if (control.matches(':focus-visible')) show();
+      });
+      control.addEventListener('blur', hide);
 
-      if (this.previews) {
-        const infoBtn = button('info-btn', undefined, () => {
-          const mode = this.isTouch() ? 'inline' : 'float';
-          if (this.activeMode === mode && this.activeKey === infoKey) this.hidePreview();
-          else this.showPreview(infoKey, infoBtn, mode);
-        });
-        infoBtn.setAttribute('aria-label', `About ${label} setting`);
-        infoBtn.append(uiIcon('info', 1));
-
-        const show = () => {
-          if (!this.isTouch()) this.showPreview(infoKey, infoBtn, 'float');
-        };
-        const hide = () => {
-          if (this.activeMode === 'float' && this.activeKey === infoKey) this.hidePreview();
-        };
-        infoBtn.addEventListener('mouseenter', show);
-        infoBtn.addEventListener('focus', show);
-        infoBtn.addEventListener('mouseleave', hide);
-        infoBtn.addEventListener('blur', hide);
-        if (blurOnPointer) releaseOnClick(infoBtn);
-
-        this.infoButtons.set(infoKey, infoBtn);
-        this.infoRows.set(infoKey, wrap);
-        labelGroup.append(infoBtn);
-      }
-
-      node.append(labelGroup, control.root);
-      wrap.append(node);
+      // A touch screen has no hover, so there a button shows the preview.
+      const info = button('info-btn', undefined, () => {
+        if (this.activeMode === 'inline' && this.activeKey === previewKey) this.hidePreview();
+        else this.showPreview(previewKey, info, 'inline');
+      });
+      info.setAttribute('aria-label', `About ${label}`);
+      info.append(uiIcon('info', 1));
+      this.infoButtons.set(previewKey, info);
+      wrap.append(info);
       return wrap;
     };
+    const toggles = el('div', 'settings-toggles');
+    toggles.append(...(Object.keys(PLAYER_SETTINGS) as SettingPreviewKey[]).map(toggle));
+    this.players.setAttribute('role', 'group');
+    this.players.setAttribute('aria-label', 'friends on your screen');
+    this.players.append(el('div', 'rule', 'friends on your screen'), toggles);
 
-    this.keys = new KeySettings((keys) => onChange({ keys }), blurOnPointer, this.previews);
+    this.keys = new KeySettings((keys) => onChange({ keys }), this.previews);
 
     const soundRow = el('div', 'row sound-row');
     soundRow.append(this.muteBtn, this.volume, this.volumeValue);
 
-    this.root.append(
-      el('div', 'rule', 'sound'),
-      soundRow,
-      el('div', 'rule', 'other players'),
-      ...(Object.keys(PLAYER_SETTINGS) as SettingPreviewKey[]).map(row),
-      this.playersHint,
-      this.keys.root,
-    );
+    this.root.append(el('div', 'rule', 'sound'), soundRow, this.players, this.keys.root);
   }
 
   private isTouch(): boolean {
@@ -293,9 +223,7 @@ export class SettingsControls {
     const popW = popoverEl.offsetWidth || 304;
     const popH = popoverEl.offsetHeight || 200;
     const anchorRect = anchor.getBoundingClientRect();
-    const panelRect = (
-      anchor.closest('.game-console, .screen') ?? this.root
-    ).getBoundingClientRect();
+    const panelRect = (anchor.closest('.screen') ?? this.root).getBoundingClientRect();
 
     let left = panelRect.right + gap;
     let top = anchorRect.top + anchorRect.height / 2 - popH / 2;
@@ -335,7 +263,7 @@ export class SettingsControls {
     this.renderActivePreview(view);
     if (mode === 'inline') {
       this.inlineDrawer = view;
-      this.infoRows.get(key)?.append(view.root);
+      this.players.append(view.root);
     } else {
       view.root.classList.add('visible');
       this.positionPopover(view.root, anchor);
@@ -390,8 +318,9 @@ export class SettingsControls {
     this.syncInfoButtonStates();
   }
 
-  setSoloHint(solo: boolean): void {
-    this.playersHint.textContent = solo ? 'these apply when you play with friends' : '';
+  /** Leaves out what only matters with others around. */
+  setSolo(solo: boolean): void {
+    this.players.classList.toggle('hidden', solo);
   }
 
   focusFirst(): void {
@@ -417,8 +346,8 @@ export class SettingsControls {
 
     for (const [preview, control] of this.controls) {
       const { key } = PLAYER_SETTINGS[preview];
-      control.set(prefs[key]);
-      control.setDisabled(key !== 'showGhosts' && !prefs.showGhosts);
+      control.setAttribute('aria-checked', String(prefs[key]));
+      control.disabled = key !== 'showGhosts' && !prefs.showGhosts;
     }
 
     this.keys.sync(prefs.keys);
@@ -476,7 +405,7 @@ export class SettingsMenu {
   open(prefs: Readonly<Preferences>, solo: boolean): void {
     this.sync(prefs);
     this.status.textContent = solo ? 'paused' : 'the climb carries on while this is open';
-    this.controls.setSoloHint(solo);
+    this.controls.setSolo(solo);
 
     if (!this.opened) {
       const active = document.activeElement;

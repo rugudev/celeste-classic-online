@@ -48,7 +48,7 @@ import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
 import { finishingRoutes, loadRoutes, preferRoutes } from './ui/routes.ts';
 import { buttonMap, loadKeyLayout, shortcutFor } from './ui/keys.ts';
 import type { PeerClimber } from './ui/height-bar.ts';
-import { formatTime, loadProgress, recordFinish } from './ui/bests.ts';
+import { formatTime, loadProgress, loadSplits, recordFinish } from './ui/bests.ts';
 import { clockTicks, loadBestLevel, SoloRun } from './ui/runs.ts';
 import {
   loadSettings,
@@ -216,12 +216,14 @@ async function boot(): Promise<void> {
 
   /** Whether this climb has reached the summit, so its finish is filed once. */
   let climbFinished = false;
+  /** When this climb reached each room after the first, in the game clock's ticks. */
+  let splits: number[] = [];
 
   let bestEverLevel = loadBestLevel(playing.game.course);
 
   /** Shows the best altitude on the course being played. */
   function showBestAltitude(level: number): void {
-    overlay.side.setBestAltitude(level, playing.game.course.summitLevel);
+    overlay.side.climb.setHighest(level, playing.game.course.summitLevel);
   }
 
   function titleRace(): Attract {
@@ -253,6 +255,7 @@ async function boot(): Promise<void> {
     world = makeWorld(entry.game, audio);
     world.beginGame();
     climbFinished = false;
+    splits = [];
     bestNotice.hide();
     tickCount = 0;
     resetControls();
@@ -271,6 +274,15 @@ async function boot(): Promise<void> {
     showBestAltitude(bestEverLevel);
   }
 
+  /** Times the climb's arrival in a new room. */
+  function noteSplit(): void {
+    const level = world.levelIndex();
+    if (level !== splits.length + 1 || level > world.course.summitLevel) return;
+    const ticks = clockTicks(world);
+    splits.push(ticks);
+    if (overlay.current === 'solo') overlay.side.climb.arrive(level, ticks);
+  }
+
   /**
    * Files a finish on reaching the summit, alone or in a room. Not on a course
    * the host sent: it is not in the picker, and its id may be one of yours.
@@ -283,7 +295,7 @@ async function boot(): Promise<void> {
     const { course } = playing.game;
     const ticks = clockTicks(world);
     const berries = world.fruitCount();
-    if (recordFinish(course, ticks, berries))
+    if (recordFinish(course, ticks, berries, splits))
       bestNotice.show({
         time: formatTime({ ticks }),
         berries,
@@ -292,6 +304,7 @@ async function boot(): Promise<void> {
       });
     bestEverLevel = summitLevel;
     showBestAltitude(bestEverLevel);
+    overlay.side.climb.setProgress(loadProgress(course), loadSplits(course) !== null);
     overlay.cards.setCourses(courseCards(), selectedCourse().game.course.id);
   }
 
@@ -343,7 +356,9 @@ async function boot(): Promise<void> {
   function beginSoloRun(): void {
     beginClimb(selectedCourse());
     soloRun = new SoloRun(playing.game.course);
-    overlay.side.setSoloCourse(playing.game.course.title);
+    const { course } = playing.game;
+    overlay.side.setSoloCourse(course.title);
+    overlay.side.beginClimb(loadProgress(course), loadSplits(course));
   }
 
   /** A solo climber switching course: the run so far is filed, and a new one starts. */
@@ -645,10 +660,7 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-    // Escape closes whichever overlay is up (settings modal or narrow chat
-    // sheet). On wide desktop multiplayer, settings live beside the canvas so
-    // Esc flips the console tab instead of blocking the live climb; in solo it
-    // opens the pause/settings modal.
+    // Escape closes whichever overlay is up, or else opens the settings.
     if (e.key === 'Escape') {
       if (records.isOpen) {
         records.close();
@@ -660,11 +672,7 @@ async function boot(): Promise<void> {
         overlay.side.chat.closeChatSheet();
         resetControls();
       } else if (!isEditableTarget(e.target)) {
-        if (overlay.consoleVisible && overlay.current === 'playing') {
-          overlay.side.toggleConsoleSettingsTab();
-        } else {
-          openSettings();
-        }
+        openSettings();
       }
       e.preventDefault();
       return;
@@ -743,6 +751,7 @@ async function boot(): Promise<void> {
         if (phase !== null) world.syncPlatforms(phase);
         tickCount++;
 
+        noteSplit();
         noteFinish();
         if (soloRun?.advance(world.levelIndex())) {
           showBestAltitude(Math.max(bestEverLevel, soloRun.level));
@@ -770,7 +779,7 @@ async function boot(): Promise<void> {
         // there is no player, and it keeps the last colour.
         const player = world.objects.find((o) => o.isPlayer) as Player | undefined;
         if (player) touch.setHairColour(cssColour(hairColour(player.djump, world.frames)));
-        clock.set(world.minutes * 60 + world.seconds, world.deaths);
+        clock.set(world);
         heightBar.set(
           world.course,
           world.levelIndex(),

@@ -13,23 +13,60 @@
   gap: 9px;
 }
 
-.settings-row-wrap {
+.settings-players {
   display: flex;
   flex-direction: column;
+  gap: 9px;
+}
+
+.settings-toggles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
 
-.settings-controls .label-group {
-  width: 82px;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
+.settings-toggle {
+  position: relative;
+  display: flex;
 }
 
-.settings-controls .label {
-  width: auto;
+.settings-toggle button[role='switch'] {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 0;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* The box that fills in when it is on. */
+.settings-toggle button[role='switch']::before {
+  content: '';
+  flex: none;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 2px solid var(--muted);
+}
+
+.settings-toggle button[aria-checked='true']::before {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.settings-toggle button[aria-checked='false'] {
+  color: var(--muted);
+}
+
+.settings-toggle button[role='switch']:hover:not(:disabled) {
+  color: var(--fg);
+  background: var(--border);
+  border-color: var(--border);
 }
 
 .sound-row {
@@ -41,19 +78,21 @@
   opacity: 0.4;
 }
 
+/* Only where nothing can hover over the switch itself. */
 button.info-btn {
-  display: inline-flex;
+  display: none;
+  position: absolute;
+  top: 0;
+  right: 0;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 32px;
+  height: 100%;
   padding: 0;
-  flex: none;
   color: var(--muted);
   background: transparent;
   border: 1px solid transparent;
   border-radius: 0;
-  cursor: help;
 }
 
 button.info-btn:hover,
@@ -70,12 +109,10 @@ button.info-btn:active {
 }
 
 body.touch-mode button.info-btn {
-  width: 24px;
-  height: 24px;
-  cursor: pointer;
+  display: inline-flex;
 }
 
-/* Floating visual preview card for hovered/focused (i) buttons. Mounted on
+/* Floating visual preview card for hovered/focused switches. Mounted on
    document.body with fixed positioning so scrollable panels never clip it. */
 .settings-popover {
   position: fixed;
@@ -185,47 +222,8 @@ body.touch-mode button.info-btn {
   line-height: 1.4;
 }
 
-.settings-controls .hint:empty,
 .settings .hint:empty {
   display: none;
-}
-
-.hint.small {
-  font-size: 11px;
-  min-height: 0;
-}
-
-.seg {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-}
-
-.seg button {
-  flex: 1;
-  min-width: 0;
-  padding: 5px 0;
-  border-radius: 0;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.seg button + button {
-  margin-left: -1px;
-}
-
-.seg button:hover {
-  background: var(--accent-deep);
-  border-color: var(--accent-deep);
-  color: var(--fg);
-}
-
-.seg button[aria-checked='true'],
-.seg button[aria-checked='true']:hover {
-  position: relative;
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
 }
 
 .slider {
@@ -248,8 +246,8 @@ body.touch-mode button.info-btn {
   font-variant-numeric: tabular-nums;
 }
 
-body.touch-mode .seg button {
-  padding: 9px 0;
+body.touch-mode .settings-toggle button[role='switch'] {
+  height: 40px;
 }
 
 /* -- keyboard controls ---------------------------------------------------- */

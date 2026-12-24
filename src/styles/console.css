@@ -21,9 +21,12 @@
   border-bottom: 1px solid var(--border);
 }
 
-/* The course, in the head beside the room code or the best altitude. */
+/* The course, in the head beside the room code or on its own. */
 .console-course {
   flex: 1;
+}
+
+.console-room + .console-course {
   margin-left: 8px;
 }
 
@@ -136,47 +139,6 @@ button.roomline-copy:focus-visible .px {
   border-radius: 0;
 }
 
-.console-tabs {
-  flex: none;
-  display: flex;
-  border-bottom: 1px solid var(--border);
-}
-
-.console-tab {
-  flex: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 9px 8px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
-  background: #08090e;
-  border: 0;
-  border-right: 1px solid var(--border);
-  border-radius: 0;
-}
-
-.console-tab:last-child {
-  border-right: 0;
-}
-
-.console-tab:hover {
-  background: #151724;
-  border-color: var(--border);
-  color: var(--fg);
-}
-
-.console-tab.active,
-.console-tab.active:hover {
-  background: #000;
-  color: var(--fg);
-  box-shadow: inset 0 -2px 0 var(--accent);
-}
-
 .console-pane {
   flex: 1;
   min-height: 0;
@@ -233,10 +195,124 @@ button.primary.console-cta {
   box-shadow: 0 4px 0 var(--accent-deep);
 }
 
-.console-settings {
-  padding: 12px 14px;
-  gap: 8px;
+.game-console.short {
+  height: auto;
+}
+
+/* -- a solo climb (ui/climb-panel.ts) ------------------------------------- */
+
+.climb-panel {
+  gap: 12px;
+  padding: 12px 14px 14px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.climb-bests {
+  flex: none;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+}
+
+.climb-best {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  line-height: 24px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.climb-best .micro-label {
+  line-height: normal;
+}
+
+.climb-best .micro-label,
+.climb-best-none,
+.climb-highest,
+.climb-note {
+  color: #a79bbd;
+}
+
+.climb-best-time {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.climb-highest {
+  display: flex;
+  justify-content: space-between;
+}
+
+.climb-highest b {
+  color: var(--fg);
+}
+
+.climb-note {
+  margin: 0;
+  font-size: 12px;
+}
+
+.climb-race {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.climb-splits {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.climb-split {
+  display: grid;
+  grid-template-columns: 1fr 72px 84px;
+  align-items: center;
+  height: 29px;
+  padding: 0 10px;
+  text-align: right;
+  color: #a79bbd;
+}
+
+.climb-split > :first-child {
+  text-align: left;
+}
+
+.climb-split.passed {
+  color: var(--fg);
+}
+
+.climb-split.now {
+  font-weight: 700;
+  background: var(--surface);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.climb-split.summit {
+  flex: none;
+  height: 36px;
+  font-weight: 700;
+  color: var(--warn);
+  border-top: 1px solid var(--border);
+}
+
+.climb-delta {
+  font-weight: 700;
+}
+
+.climb-delta.ahead {
+  color: #00e436;
+}
+
+.climb-delta.behind {
+  color: #ff5c8a;
 }
 
 .console-notice {

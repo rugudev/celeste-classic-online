@@ -4,10 +4,9 @@ import type { OverlayCallbacks, ScreenName } from './overlay.ts';
 import { PICO8_PALETTE } from '../engine/palette.ts';
 import { ghostColour } from '../ghosts/render.ts';
 import type { PeerView } from '../net/session.ts';
+import type { CourseProgress } from './bests.ts';
 import { button, el, releaseOnClick } from './dom.ts';
-import { formatAltitude } from './runs.ts';
-import { SettingsControls } from './settings-menu.ts';
-import type { SettingsPreviewBank } from './settings-preview.ts';
+import { ClimbPanel } from './climb-panel.ts';
 
 /** Your own Madeline keeps red hair across the game, mountain gauge and roster. */
 const SELF_PALETTE_INDEX = 8;
@@ -94,7 +93,7 @@ export class GameConsole {
   private readonly lineCopyBtn = button('roomline-copy', undefined, () =>
     this.copyFromCode(this.lineRoomLabel, 'ROOM', 'COPIED'),
   );
-  /** The course played, in the head beside the room code or the best altitude. */
+  /** The course played, in the head beside the room code or on its own. */
   private readonly roomCourse = new CourseField(() => this.callbacks.onSwitchCourse());
   private readonly soloCourse = new CourseField(() => this.callbacks.onSwitchCourse());
   /** The same in the narrow layout's room line. */
@@ -103,29 +102,17 @@ export class GameConsole {
     this.callbacks.onSwitchCourse(),
   );
   private readonly consoleSoloHead = el('div', 'console-head hidden');
-  private readonly soloBestValue = el('span', 'console-code', '100 M');
-  private readonly consoleTabs = el('div', 'console-tabs');
-  private readonly roomTabBtn = button('console-tab active', 'ROOM', () =>
-    this.setConsoleTab('room'),
-  );
-  private readonly settingsTabBtn = button('console-tab', 'SETTINGS', () =>
-    this.setConsoleTab('settings'),
-  );
+  readonly climb = new ClimbPanel();
   private readonly consoleRoomPane = el('div', 'console-pane');
   private readonly consoleHostAlone = el('div', 'console-empty');
   private readonly hostAloneCode = el('span', 'console-empty-code');
   private readonly hostAloneCopyBtn = button('primary console-cta', 'COPY INVITE LINK', () =>
     this.copyShareLink(this.hostAloneCopyBtn, 'COPY INVITE LINK'),
   );
-  private readonly roomTabLabel = el('span', '', 'ROOM');
-  private readonly consoleSettingsPane = el('div', 'console-pane console-settings hidden');
-  readonly consoleSettings: SettingsControls;
   readonly consoleNotice = el('div', 'notice console-notice hidden');
 
   readonly roster = el('div', 'roster');
   readonly roomLine = el('div', 'roomline');
-  /** Active tab inside the desktop multiplayer console. */
-  private consoleTab: 'room' | 'settings' = 'room';
   /** Current room share parameters for copy-link buttons. */
   private activeRoomCode: string | null = null;
   private readonly copyTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
@@ -136,16 +123,8 @@ export class GameConsole {
   constructor(
     private readonly callbacks: OverlayCallbacks,
     private readonly playerName: () => string,
-    previews?: SettingsPreviewBank,
   ) {
-    this.consoleSettings = new SettingsControls(
-      (patch) => this.callbacks.onPreferencesChange(patch),
-      { blurOnPointer: true, ...(previews ? { previews } : {}) },
-    );
-
-    this.chat = new RoomChat(callbacks, this.consoleRoomPane, this.consoleHostAlone, () =>
-      this.setConsoleTab('room'),
-    );
+    this.chat = new RoomChat(callbacks, this.consoleRoomPane, this.consoleHostAlone);
     const roomInfo = el('div', 'console-head-info console-room');
     this.consoleCopyBtn.append(this.consoleRoomCode, editorIcon('copy', 2));
     this.lineCopyBtn.append(this.lineRoomCode, editorIcon('copy', 2));
@@ -155,20 +134,10 @@ export class GameConsole {
     roomInfo.append(this.roomLabel, this.consoleCopyBtn);
     this.consoleRoomHead.append(roomInfo, this.roomCourse.root);
 
-    const soloInfo = el('div', 'console-head-info');
-    soloInfo.append(el('span', 'micro-label', 'SOLO CLIMB · BEST'), this.soloBestValue);
-    this.consoleSoloHead.append(soloInfo, this.soloCourse.root);
+    this.consoleSoloHead.append(this.soloCourse.root);
     this.soloCourse.setEditable(true, 'Climb another course');
 
-    this.consoleTabs.setAttribute('role', 'tablist');
-    this.roomTabBtn.replaceChildren(this.roomTabLabel, this.chat.roomTabBadge);
-    this.roomTabBtn.setAttribute('role', 'tab');
-    this.roomTabBtn.setAttribute('aria-selected', 'true');
-    this.settingsTabBtn.setAttribute('role', 'tab');
-    this.settingsTabBtn.setAttribute('aria-selected', 'false');
     releaseOnClick(
-      this.roomTabBtn,
-      this.settingsTabBtn,
       this.consoleCopyBtn,
       this.lineCopyBtn,
       this.hostAloneCopyBtn,
@@ -176,7 +145,6 @@ export class GameConsole {
       this.soloCourse.pick,
       this.lineCourseBtn,
     );
-    this.consoleTabs.append(this.roomTabBtn, this.settingsTabBtn);
 
     const aloneTitle = el('span', 'micro-label', 'WAITING FOR CLIMBERS');
     const aloneCopy = el(
@@ -188,28 +156,14 @@ export class GameConsole {
 
     this.consoleRoomPane.append(this.consoleHostAlone);
 
-    this.consoleSettingsPane.append(this.consoleSettings.root);
-
     this.gameConsole.setAttribute('aria-label', 'Session panel');
     this.gameConsole.append(
       this.consoleRoomHead,
       this.consoleSoloHead,
-      this.consoleTabs,
       this.consoleRoomPane,
-      this.consoleSettingsPane,
+      this.climb.root,
       this.consoleNotice,
     );
-  }
-
-  setConsoleTab(tab: 'room' | 'settings'): void {
-    this.consoleTab = tab;
-    const isSettings = tab === 'settings';
-    this.roomTabBtn.classList.toggle('active', !isSettings);
-    this.roomTabBtn.setAttribute('aria-selected', String(!isSettings));
-    this.settingsTabBtn.classList.toggle('active', isSettings);
-    this.settingsTabBtn.setAttribute('aria-selected', String(isSettings));
-    if (!isSettings) this.chat.clearUnread();
-    this.syncConsoleView();
   }
 
   layout(screen: ScreenName, wide: boolean) {
@@ -231,36 +185,22 @@ export class GameConsole {
     this.chat.reset();
   }
 
-  /** Syncs which sections of the desktop left console are shown right now. */
+  /** Shows a room's sections or a solo climb's, if the console is out at all. */
   private syncConsoleView(): void {
-    const solo = this.solo;
-    const visible = this.visible;
-    this.gameConsole.classList.toggle('hidden', !visible);
-    if (!visible) {
-      this.consoleSettings.hidePreview();
-      return;
-    }
-
+    const { solo } = this;
+    this.gameConsole.classList.toggle('hidden', !this.visible);
+    // Only the times to race need the game's full height.
+    this.gameConsole.classList.toggle('short', solo && !this.climb.racing);
     this.consoleRoomHead.classList.toggle('hidden', solo);
+    this.consoleRoomPane.classList.toggle('hidden', solo);
     this.consoleSoloHead.classList.toggle('hidden', !solo);
-    this.consoleTabs.classList.toggle('hidden', solo);
-
-    const showSettings = solo || this.consoleTab === 'settings';
-    this.consoleRoomPane.classList.toggle('hidden', showSettings);
-    this.consoleSettingsPane.classList.toggle('hidden', !showSettings);
-    if (!showSettings) this.consoleSettings.hidePreview();
-    this.consoleSettings.setSoloHint(solo);
+    this.climb.root.classList.toggle('hidden', !solo);
   }
 
-  /** Updates the solo panel's best-altitude readout, on a course whose summit is `summit`. */
-  setBestAltitude(level: number, summit: number): void {
-    this.soloBestValue.textContent = formatAltitude(level, summit).toUpperCase();
-  }
-
-  /** Flips between Room and Settings tabs inside the desktop multiplayer console. */
-  toggleConsoleSettingsTab(): void {
-    if (!this.visible || this.solo) return;
-    this.setConsoleTab(this.consoleTab === 'settings' ? 'room' : 'settings');
+  /** A solo climb of a course begins, against its best times. */
+  beginClimb(progress: CourseProgress, splits: readonly number[] | null): void {
+    this.climb.begin(progress, splits);
+    this.syncConsoleView();
   }
 
   /** The room's link, or null outside a room. */
@@ -379,7 +319,6 @@ export class GameConsole {
     const hosting = players.some((p) => p.isSelf && p.isHost);
     this.roomCourse.setEditable(hosting, 'Switch the room to another course');
     this.lineCourseBtn.classList.toggle('hidden', !hosting);
-    this.roomTabLabel.textContent = players.length > 0 ? `ROOM (${players.length})` : 'ROOM';
 
     this.chat.mount(this.visible, players.length);
   }

@@ -23,7 +23,6 @@ export class RoomChat {
   private readonly chatSheet = el('div', 'screen chat-sheet');
   private readonly chatSheetBody = el('div', 'chat-sheet-body');
   readonly chatToast = el('div', 'chat-toast hidden');
-  readonly roomTabBadge = el('span', 'unread-badge hidden');
   readonly chatToggleButton = button('topbar-icon chat-toggle', undefined, () =>
     this.setChatSheetOpen(!this.chatSheetOpen),
   );
@@ -39,7 +38,6 @@ export class RoomChat {
     private readonly callbacks: Pick<OverlayCallbacks, 'onChatFocus' | 'onSendChat'>,
     private readonly consoleRoomPane: HTMLElement,
     private readonly consoleHostAlone: HTMLElement,
-    private readonly showRoom: () => void,
   ) {
     this.chatToggleButton.append(uiIcon('chat'), this.chatToggleBadge);
     this.chatToggleButton.setAttribute('aria-label', 'Room chat');
@@ -138,10 +136,9 @@ export class RoomChat {
     return this.chatSheetOpen;
   }
 
-  /** Brings chat into view (switching tabs or opening the narrow sheet) and focuses it. */
+  /** Brings chat into view (opening the narrow sheet) and focuses it. */
   openChatInput(): void {
     if (this.wideGame) {
-      this.showRoom();
       this.consoleHostAlone.classList.add('hidden');
       this.chatBox.classList.remove('hidden');
     } else {
@@ -152,16 +149,11 @@ export class RoomChat {
   }
 
   private isChatVisible(): boolean {
-    return this.wideGame
-      ? !this.consoleRoomPane.classList.contains('hidden') &&
-          !this.chatBox.classList.contains('hidden')
-      : this.chatSheetOpen;
+    return this.wideGame ? !this.chatBox.classList.contains('hidden') : this.chatSheetOpen;
   }
 
   private syncUnreadBadges(): void {
     const hasUnread = this.unreadCount > 0;
-    this.roomTabBadge.textContent = this.unreadCount > 9 ? '9+' : String(this.unreadCount);
-    this.roomTabBadge.classList.toggle('hidden', !hasUnread);
     this.chatToggleBadge.classList.toggle('hidden', !hasUnread);
   }
 

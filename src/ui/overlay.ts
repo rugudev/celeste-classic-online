@@ -42,7 +42,7 @@ export class Overlay {
   private readonly leaveButton = button('topbar-btn', undefined, () => this.callbacks.onLeave());
   /** Right-aligned topbar actions. */
   private readonly topbarToggles = el('div', 'topbar-toggles');
-  /** Gear button in topbar (used on invite, narrow viewports, and touch mode). */
+  /** Gear button in the top bar, during a climb and on an invite. */
   private readonly settingsButton = button('topbar-icon', undefined, () =>
     this.callbacks.onOpenSettings(),
   );
@@ -67,7 +67,7 @@ export class Overlay {
       () => this.side.chat.openChatInput(),
     );
     this.cards = new Landing(callbacks, sprites, this.controls.cardMuteButton, previews);
-    this.side = new GameConsole(callbacks, () => this.cards.name, previews);
+    this.side = new GameConsole(callbacks, () => this.cards.name);
     this.buildTopbarControls();
     host.append(
       this.cards.panel,
@@ -142,13 +142,11 @@ export class Overlay {
     const inGame = this.inGame;
     if (inGame) {
       const toggles: HTMLElement[] = [];
-      // On wide desktops settings & chat live inline inside the console; on
-      // narrow or touch screens topbar buttons open them as overlay sheets.
-      if (!this.wideGame) {
-        if (this.cards.current === 'playing') toggles.push(this.side.chat.chatToggleButton);
-        toggles.push(this.settingsButton);
+      // On wide desktops the chat is in the console; elsewhere a button opens it.
+      if (!this.wideGame && this.cards.current === 'playing') {
+        toggles.push(this.side.chat.chatToggleButton);
       }
-      toggles.push(this.controls.muteButton);
+      toggles.push(this.settingsButton, this.controls.muteButton);
       this.topbarToggles.replaceChildren(...toggles);
       // The wordmark stays the bar's first child so entering a game cannot shift it.
       // Leave follows it, and takes the corner when the wordmark drops on narrow phones.
@@ -198,10 +196,9 @@ export class Overlay {
     this.controls.line.classList.toggle('controls-reserved', !this.inGame && wide);
   }
 
-  /** Keeps the inline desktop settings synced with the player's preferences. */
+  /** Keeps the key hints and the title card's settings synced with the player's preferences. */
   syncPreferences(prefs: Readonly<Preferences>): void {
     this.controls.setKeys(prefs.keys);
-    this.side.consoleSettings.sync(prefs);
     this.cards.landingSettings.sync(prefs);
   }
 
@@ -229,7 +226,6 @@ export class Overlay {
     this.cards.show(screen, detail);
 
     this.controls.chatGroup.classList.toggle('hidden', screen !== 'playing');
-    if (screen === 'playing') this.side.setConsoleTab('room');
     if (!this.inGame) {
       this.side.reset();
       this.setNotice('');

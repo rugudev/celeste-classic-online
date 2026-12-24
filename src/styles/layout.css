@@ -367,14 +367,15 @@ button.topbar-icon:focus-visible {
 }
 
 .climb-time,
-.climb-deaths {
+.climb-deaths,
+.climb-berries {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-/* The skull is narrower than the stopwatch: keep both numbers in line. */
-.climb-deaths .px {
+/* Narrower than the stopwatch: keep the numbers in line. */
+:is(.climb-deaths, .climb-berries) .px {
   margin-inline: 2px;
 }
 
