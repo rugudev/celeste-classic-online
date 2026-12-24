@@ -74,6 +74,15 @@
   border-color: var(--border);
 }
 
+/* Beside its switch: why that is off. */
+.settings-note {
+  align-self: center;
+  margin: 0;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--muted);
+}
+
 .sound-row {
   gap: 10px;
 }

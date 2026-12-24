@@ -60,6 +60,7 @@ import {
   suggestName,
   type Preferences,
 } from './ui/settings.ts';
+import { motion } from './ui/motion.ts';
 import { SettingsMenu } from './ui/settings-menu.ts';
 import { SettingsPreviewBank } from './ui/settings-preview.ts';
 import { TouchControls } from './ui/touch.ts';
@@ -121,6 +122,8 @@ function updateUrlHash(code: string | null): void {
 }
 
 async function boot(): Promise<void> {
+  const settings = loadSettings();
+  motion.choose(settings.animations);
   const assetBase = `${import.meta.env.BASE_URL}assets/`;
   const [assets, recordedRoutes, searchedRoutes] = await Promise.all([
     loadCartAssets(),
@@ -145,7 +148,6 @@ async function boot(): Promise<void> {
     topbar,
     assets.sprites,
   );
-  const settings = loadSettings();
   const input = new Input(buttonMap(settings.keys));
   input.attach(window);
 
@@ -477,6 +479,7 @@ async function boot(): Promise<void> {
     if (patch.muted !== undefined) audio.setMuted(settings.muted);
     else if (patch.volume !== undefined) showSoundState?.();
     if (patch.keys !== undefined) input.setBindings(buttonMap(settings.keys));
+    if (patch.animations !== undefined) motion.choose(settings.animations);
     if (patch.roomHints !== undefined) attract.showHints(settings.roomHints);
     saveSettings(settings);
     menu.sync(settings);

@@ -633,37 +633,37 @@ button.shelf-tag:disabled:hover {
   opacity: 0.45;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  /* The name keeps its "..." and stays still. */
-  .shelf-cart[aria-pressed='true'] .shelf-cart-long,
-  .shelf-cart:hover .shelf-cart-long {
-    text-overflow: ellipsis;
-  }
+/* Without animations: `still` is put on the root element by ui/motion.ts. In
+   :where(), so these weigh no more than what they change. */
+/* The name keeps its "..." and stays still. */
+:where(.still) .shelf-cart[aria-pressed='true'] .shelf-cart-long,
+:where(.still) .shelf-cart:hover .shelf-cart-long {
+  text-overflow: ellipsis;
+}
 
-  .shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-name-text,
-  .shelf-cart:hover .shelf-cart-long .shelf-cart-name-text {
-    display: inline;
-    animation: none;
-  }
+:where(.still) .shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-name-text,
+:where(.still) .shelf-cart:hover .shelf-cart-long .shelf-cart-name-text {
+  display: inline;
+  animation: none;
+}
 
-  .shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-name-copy,
-  .shelf-cart:hover .shelf-cart-long .shelf-cart-name-copy {
-    display: none;
-  }
+:where(.still) .shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-name-copy,
+:where(.still) .shelf-cart:hover .shelf-cart-long .shelf-cart-name-copy {
+  display: none;
+}
 
-  /* Nothing caught mid-motion: the loose ones and the taped labels stand straight. */
-  .shelf-cart-body,
-  .shelf-cart-label.shelf-cart-taped,
-  .shelf-cart-tape {
-    rotate: none;
-  }
+/* Nothing caught mid-motion: the loose ones and the taped labels stand straight. */
+:where(.still) .shelf-cart-body,
+:where(.still) .shelf-cart-label.shelf-cart-taped,
+:where(.still) .shelf-cart-tape {
+  rotate: none;
+}
 
-  .shelf-cart,
-  .shelf-cart-body,
-  .shelf-maker,
-  .shelf-maker-board,
-  .shelf-all,
-  button.shelf-tag {
-    transition: none;
-  }
+:where(.still) .shelf-cart,
+:where(.still) .shelf-cart-body,
+:where(.still) .shelf-maker,
+:where(.still) .shelf-maker-board,
+:where(.still) .shelf-all,
+:where(.still) button.shelf-tag {
+  transition: none;
 }

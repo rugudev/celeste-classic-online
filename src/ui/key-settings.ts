@@ -18,6 +18,7 @@ import {
   type KeyAction,
   type KeyBindings,
 } from './keys.ts';
+import { motion } from './motion.ts';
 import { blitPreviewFrame, type SettingsPreviewBank } from './settings-preview.ts';
 
 const ROWS: readonly (readonly KeyAction[])[] = [
@@ -55,6 +56,7 @@ export class KeySettings {
   private bindings: KeyBindings | null = null;
   private waiting: Waiting | null = null;
   private timer: ReturnType<typeof setInterval> | undefined;
+  private visible = false;
 
   constructor(
     private readonly onChange: (bindings: KeyBindings) => void,
@@ -72,12 +74,16 @@ export class KeySettings {
 
     // The climbers move only while they can be seen.
     new IntersectionObserver((entries) => {
-      if (entries[entries.length - 1].isIntersecting) this.play();
+      this.visible = entries[entries.length - 1].isIntersecting;
+      if (this.visible) this.play();
       else {
         clearInterval(this.timer);
         this.stop();
       }
     }).observe(this.root);
+    motion.onChange(() => {
+      if (this.visible) this.play();
+    });
   }
 
   private buildRow(actions: readonly KeyAction[]): HTMLElement {
@@ -112,7 +118,7 @@ export class KeySettings {
   private play(): void {
     clearInterval(this.timer);
     this.paint(null);
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!motion.on) return;
     let tick = 0;
     this.timer = setInterval(() => this.paint(tick++), FRAME_MS);
   }

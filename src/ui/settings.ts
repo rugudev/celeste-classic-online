@@ -39,6 +39,8 @@ export interface Settings {
    * that draws what your own climb has already dealt with, so it can go.
    */
   roomHints: boolean;
+  /** Whether the page's animations play, or null to follow the system (motion.ts). */
+  animations: boolean | null;
   /** The keyboard controls. */
   keys: KeyBindings;
   /** The course last chosen for solo play and hosting, by id. */
@@ -48,7 +50,14 @@ export interface Settings {
 /** The preferences a player can change in the settings menu. */
 export type Preferences = Pick<
   Settings,
-  'muted' | 'volume' | 'showGhosts' | 'showNames' | 'dashEffects' | 'roomHints' | 'keys'
+  | 'muted'
+  | 'volume'
+  | 'showGhosts'
+  | 'showNames'
+  | 'dashEffects'
+  | 'roomHints'
+  | 'animations'
+  | 'keys'
 >;
 
 export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
@@ -58,6 +67,7 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
   showNames: true,
   dashEffects: true,
   roomHints: true,
+  animations: null,
   keys: DEFAULT_KEYS,
 };
 
@@ -91,6 +101,7 @@ export function loadSettings(): Settings {
     showNames: bool(s.showNames, d.showNames),
     dashEffects: bool(s.dashEffects, d.dashEffects),
     roomHints: bool(s.roomHints, d.roomHints),
+    animations: typeof s.animations === 'boolean' ? s.animations : d.animations,
     keys: parseKeys(s.keys),
     course: typeof s.course === 'string' ? s.course : 'classic',
   };

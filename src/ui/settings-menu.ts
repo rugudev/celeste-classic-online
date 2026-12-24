@@ -11,6 +11,7 @@
 import { button, el } from './dom.ts';
 import { pixelText, uiIcon } from './icons.ts';
 import { KeySettings } from './key-settings.ts';
+import { motion } from './motion.ts';
 import {
   blitPreviewFrame,
   type SettingPreviewKey,
@@ -120,6 +121,9 @@ export class SettingsControls {
   private readonly volume = el('input', 'slider');
   private readonly volumeValue = el('span', 'value');
   private readonly controls = new Map<SettingPreviewKey, HTMLButtonElement>();
+  private readonly animations: HTMLButtonElement;
+  /** Why the animations are off, if it was not the player who turned them off. */
+  private readonly animationsNote = el('p', 'settings-note');
   private readonly keys: KeySettings;
   private readonly previews: SettingsPreviewBank | null;
   private readonly infoButtons = new Map<SettingPreviewKey, HTMLButtonElement>();
@@ -195,12 +199,31 @@ export class SettingsControls {
     this.players.setAttribute('aria-label', 'friends on your screen');
     this.players.append(el('div', 'rule', 'friends on your screen'), toggles);
 
+    this.animations = button('', 'animations', () => onChange({ animations: !motion.on }));
+    this.animations.setAttribute('role', 'switch');
+    this.animationsNote.id = 'animations-note';
+    this.animations.setAttribute('aria-describedby', this.animationsNote.id);
+    const animationsWrap = el('div', 'settings-toggle');
+    animationsWrap.append(this.animations);
+    const motionRow = el('div', 'settings-toggles');
+    motionRow.append(animationsWrap, this.animationsNote);
+    // What is in effect can change on its own, with the system's preference.
+    motion.onChange(() => this.showMotion());
+    this.showMotion();
+
     this.keys = new KeySettings((keys) => onChange({ keys }), this.previews);
 
     const soundRow = el('div', 'row sound-row');
     soundRow.append(this.muteBtn, this.volume, this.volumeValue);
 
-    this.root.append(el('div', 'rule', 'sound'), soundRow, this.players, this.keys.root);
+    this.root.append(
+      el('div', 'rule', 'sound'),
+      soundRow,
+      el('div', 'rule', 'motion'),
+      motionRow,
+      this.players,
+      this.keys.root,
+    );
   }
 
   private isTouch(): boolean {
@@ -324,6 +347,12 @@ export class SettingsControls {
 
   focusFirst(): void {
     this.muteBtn.focus();
+  }
+
+  /** Shows what is really in effect, whether the player or the system decided it. */
+  private showMotion(): void {
+    this.animations.setAttribute('aria-checked', String(motion.on));
+    this.animationsNote.textContent = motion.offBySystem ? 'off: your system reduces motion' : '';
   }
 
   /** Shows the given values, e.g. after mute was toggled from the keyboard. */

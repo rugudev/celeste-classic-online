@@ -23,6 +23,7 @@ import {
 } from './course-card.ts';
 import { button, el } from './dom.ts';
 import { blocksIcon, flagIcon } from './icons.ts';
+import { motion } from './motion.ts';
 
 /** Past this many courses the shelf has a way to the course page. */
 const BROWSE_FROM = 13;
@@ -344,13 +345,10 @@ export class CourseShelf {
     for (const child of [...this.row.children]) {
       if (!wanted.has(child as HTMLButtonElement)) child.remove();
     }
-    const motion =
-      animate &&
-      this.root.isConnected &&
-      !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const moves = animate && this.root.isConnected && motion.on;
     // Without motion every one goes straight to its place; with it, only those
     // coming into the page do.
-    const still = motion ? [...wanted.keys()].filter((c) => !c.isConnected) : [...wanted.keys()];
+    const still = moves ? [...wanted.keys()].filter((c) => !c.isConnected) : [...wanted.keys()];
     for (const cart of still) cart.classList.add('shelf-still');
     for (const [cart, d] of wanted) {
       cart.style.setProperty('--x', `${xAt(d)}px`);

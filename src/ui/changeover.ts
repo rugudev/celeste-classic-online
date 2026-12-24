@@ -16,6 +16,7 @@
 import { SCREEN_W } from '../engine/gfx.ts';
 import { TICK_MS } from '../engine/loop.ts';
 import { el } from './dom.ts';
+import { motion } from './motion.ts';
 
 /** From the press until the cartridge is home, in ticks. */
 export const PLUG_TICKS = 19;
@@ -50,10 +51,6 @@ export function copyCircle(onto: Uint8Array, from: Uint8Array, radius: number): 
     const dy = Math.floor(i / SCREEN_W) - SLOT.y;
     if (dx * dx + dy * dy <= radius * radius) onto[i] = from[i];
   }
-}
-
-function still(): boolean {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 /** A copy of part of the page, only to look at. */
@@ -106,7 +103,7 @@ export class Changeover {
    */
   plug(show: () => void): void {
     this.cancel();
-    if (still()) {
+    if (!motion.on) {
       show();
       return;
     }
@@ -119,7 +116,7 @@ export class Changeover {
   /** From the landing page into a climb. */
   start(show: () => void, plugged = false): void {
     this.cancel();
-    if (still()) {
+    if (!motion.on) {
       show();
       return;
     }
@@ -152,7 +149,7 @@ export class Changeover {
   /** From a climb back to the landing page. */
   end(show: () => void): void {
     this.cancel();
-    if (still()) {
+    if (!motion.on) {
       show();
       return;
     }
