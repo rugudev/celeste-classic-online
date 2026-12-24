@@ -1,7 +1,7 @@
 {
   "name": "celeste-classic-online",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "description": "Browser-based, serverless P2P racing mode for Celeste Classic",
   "scripts": {
