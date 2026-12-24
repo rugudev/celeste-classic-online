@@ -1063,12 +1063,61 @@ body {
 }
 
 .ed-brush {
+  position: relative;
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
   padding: 0;
   background: #000;
+}
+
+/* The arrow on what a click turns: on a palette button, in the corner its
+   picture leaves empty (`data-way`, quarters clockwise from up), and in the
+   room beside the piece. */
+.ed-turn-mark {
+  position: absolute;
+  z-index: 1;
+  padding: 1px;
+  color: #ffec27;
+  pointer-events: none;
+  background: #000;
+}
+
+.ed-brush .ed-turn-mark {
+  top: 2px;
+  right: 2px;
+}
+
+.ed-brush .ed-turn-mark[data-way='2'] {
+  top: auto;
+  bottom: 2px;
+}
+
+.ed-brush .ed-turn-mark[data-way='3'] {
+  right: auto;
+  left: 2px;
+}
+
+/* A cloud's, on the side it moves to. */
+.ed-heading-mark {
+  position: absolute;
+  top: 50%;
+  color: #ffec27;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.ed-heading-mark.left {
+  left: 1px;
+}
+
+.ed-heading-mark.right {
+  right: 1px;
+}
+
+.ed-brush.active .ed-turn-mark {
+  color: var(--fg);
 }
 
 .ed-brush.active {

@@ -24,9 +24,17 @@ import {
   CourseError,
   parseCourse,
 } from '../game/course-file.ts';
+import { TILE_PLATFORM_RIGHT } from '../game/constants.ts';
 import { placeOf } from '../game/own/rail.ts';
 import type { World } from '../game/world.ts';
-import { clampView, drawOwnTile, drawRoomPicture, spawnView } from '../ui/course-picture.ts';
+import {
+  clampView,
+  drawCloud,
+  drawOwnTile,
+  drawRoomPicture,
+  isCloud,
+  spawnView,
+} from '../ui/course-picture.ts';
 import { button, el } from '../ui/dom.ts';
 import { editorIcon, pixelText, uiIcon } from '../ui/icons.ts';
 import { buttonMap } from '../ui/keys.ts';
@@ -61,7 +69,16 @@ import { jsonText } from './json-text.ts';
 import { LevelSquares } from './level-squares.ts';
 import { MessageBox } from './message-box.ts';
 import { paintTiles } from './paint.ts';
-import { GROUND, PALETTE, listed, turned, type Brush } from './palette.ts';
+import {
+  GROUND,
+  PALETTE,
+  facing,
+  facingAs,
+  heading,
+  listed,
+  turned,
+  type Brush,
+} from './palette.ts';
 import { PathTool, drawHiddenPaths } from './path-tool.ts';
 import { brushRides, cellOf, paintPiece, pieceAt, replaced, spliced } from './pieces.ts';
 import { playRoom, watchClears, type Run, type RunMode } from './playtest.ts';
@@ -73,11 +90,13 @@ import {
   blurFocus,
   field,
   followField,
+  headingMark,
   iconButton,
   sizeInput,
   textInput,
   tileIcon,
   toolButton,
+  turnMark,
 } from './widgets.ts';
 
 /** Songs the cart's own rooms start, and "stop". */
@@ -116,6 +135,16 @@ interface Stroke {
   wiped?: boolean;
 }
 
+/** A press on a piece the brush paints: let go there, it turns; dragged off, it paints. */
+interface Tap {
+  readonly at: Cell;
+  readonly cell: Cell;
+  /** The cell the piece is kept in: a cloud reaches past its own. */
+  readonly home: Cell;
+  /** The brush that painted the piece as it is. */
+  readonly placed: Brush;
+}
+
 export class Editor {
   private draft: Draft;
   private current = 0;
@@ -126,6 +155,7 @@ export class Editor {
   private readonly history = new History<Draft>();
   /** The stroke in progress, and whether it has already pushed an undo step. */
   private stroke: Stroke | null = null;
+  private tap: Tap | null = null;
   private hover: Cell | null = null;
   /** The same in room pixels: a piece that moves need not stand on the room's cells. */
   private pointer: Cell | null = null;
@@ -146,6 +176,8 @@ export class Editor {
   private view = { x: 0, y: 0 };
   /** The level the view was last put on the spawn of. */
   private viewed = '';
+  /** Beside a piece in the room that a click would turn. */
+  private readonly turnMark = turnMark();
   private readonly status = el('span', 'ed-status');
   private readonly squares: LevelSquares;
   private readonly runBar = new RunBar((mode) => this.toggleRun(mode));
@@ -330,16 +362,25 @@ export class Editor {
     });
     canvas.addEventListener('dblclick', (e) => this.onDoubleClick(e));
     window.addEventListener('pointerup', () => {
+      this.endTap();
       this.endStroke();
       this.paths.up();
     });
+    window.addEventListener('pointercancel', () => (this.tap = null));
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     this.spacer.append(canvas);
     this.scroller.append(this.spacer);
     this.scroller.addEventListener('scroll', () => this.onScroll());
     const { frame, stage } = this;
-    frame.append(this.scroller, this.hint.node, this.message.node, this.paths.node, this.playNote);
+    frame.append(
+      this.scroller,
+      this.hint.node,
+      this.message.node,
+      this.paths.node,
+      this.turnMark,
+      this.playNote,
+    );
     stage.append(frame);
 
     this.paintTool.title = 'Paint (left click paints, right click erases)';
@@ -373,9 +414,7 @@ export class Editor {
     for (const group of PALETTE) {
       const row = el('div', 'ed-palette');
       for (const brush of group.brushes) {
-        const b = button('ed-brush', undefined, () =>
-          this.setBrush(this.facing.get(brush) ?? brush),
-        );
+        const b = button('ed-brush', undefined, () => this.pressBrush(brush));
         this.faceButton(b, brush);
         this.brushButtons.set(brush, b);
         row.append(b);
@@ -598,6 +637,12 @@ export class Editor {
     });
   }
 
+  /** A palette button picks its brush, and turns the one already in hand. */
+  private pressBrush(entry: Brush): void {
+    const inHand = this.tool === 'paint' && listed(this.brush) === entry;
+    this.setBrush((inHand && turned(this.brush)) || (this.facing.get(entry) ?? entry));
+  }
+
   private setBrush(brush: Brush): void {
     this.brush = brush;
     const entry = listed(brush);
@@ -613,13 +658,20 @@ export class Editor {
 
   /** Puts a brush's picture and name on its palette button. */
   private faceButton(b: HTMLButtonElement, brush: Brush): void {
-    b.title = turned(brush) ? `${brush.name} (R to turn)` : brush.name;
+    const way = facing(brush);
+    const to = heading(brush);
+    b.title = turned(brush) ? `${brush.name} (click again or R to ${this.turning()})` : brush.name;
     b.setAttribute('aria-label', brush.name);
     b.replaceChildren(tileIcon(this.gfx, brush));
+    if (to) b.append(headingMark(to));
+    if (way === null) return;
+    const mark = turnMark();
+    mark.dataset.way = String(way);
+    b.append(mark);
   }
 
   private painting(): string {
-    return `painting: ${this.brush.name}${turned(this.brush) ? ' · R to turn' : ''}`;
+    return `painting: ${this.brush.name}${turned(this.brush) ? ` · R to ${this.turning()}` : ''}`;
   }
 
   private setTool(tool: Tool): void {
@@ -778,21 +830,80 @@ export class Editor {
       } else if (at) this.paths.move(at.x, at.y);
       return;
     }
-    if (kind === 'down') {
+    const placed = this.stroke ? null : this.turnable();
+    if (kind === 'down' && e.button === 0 && at && cell && placed) {
+      this.roomCanvas.setPointerCapture(e.pointerId);
+      this.tap = { at, cell, home: this.homeCell(cell, at), placed };
+      return;
+    }
+    if (kind === 'move' && this.tap) {
+      const { tap } = this;
+      if (cell && cellKey(cell) === cellKey(tap.cell)) return;
+      this.tap = null;
+      this.startStroke(tap.at, false);
+      this.paintAt(tap.at, tap.cell);
+    } else if (kind === 'down') {
       const paints = e.button === 0 || e.button === 2;
-      const erase = e.button === 2;
-      const piece = at ? this.pieceUnder(at, erase) : -1;
-      this.stroke = paints ? { erase, saved: false, piece: piece < 0 ? null : piece } : null;
+      this.stroke = null;
+      if (paints && at) {
+        const erase = e.button === 2;
+        this.startStroke(at, erase);
+        if (erase && cell) this.paintAt(at, this.homeCell(cell, at));
+      }
       this.roomCanvas.setPointerCapture(e.pointerId);
     }
-    if (at && cell && this.stroke) {
-      if (this.stroke.piece !== null) this.paintMoving(at, this.stroke, this.stroke.piece);
-      else this.paintCell(cell, this.stroke);
-    } else this.drawRoom();
-    if (cell) {
-      const tile = this.level.tiles[cell.y * this.level.width + cell.x];
-      this.status.textContent = `cell ${cell.x},${cell.y} · tile ${tile} · ${this.painting()}`;
+    if (at && cell && this.stroke) this.paintAt(at, cell);
+    else this.drawRoom();
+    if (cell) this.sayCell(cell);
+  }
+
+  /** What is at a cell, and what the brush in hand would do there. */
+  private sayCell({ x, y }: Cell): void {
+    const tile = this.level.tiles[y * this.level.width + x];
+    const placed = this.stroke ? null : this.turnable();
+    const does = placed ? `${placed.name} · click to ${this.turning(placed)}` : this.painting();
+    this.status.textContent = `cell ${x},${y} · tile ${tile} · ${does}`;
+  }
+
+  /** The piece under the pointer, as the brush that painted it, if a click would turn it. */
+  private turnable(): Brush | null {
+    const { hover, pointer, level } = this;
+    if (this.tool !== 'paint' || !hover || !pointer) return null;
+    const rail = level.rails[this.pieceUnder(pointer, false)];
+    if (!rail) {
+      const { x, y } = this.homeCell(hover, pointer);
+      return facingAs(this.brush, level.tiles[y * level.width + x]);
     }
+    const [cx, cy] = cellOf(rail, pointer.x, pointer.y);
+    const under = rail.cells.find(([x, y]) => x === cx && y === cy);
+    return under ? facingAs(this.brush, under[2]) : null;
+  }
+
+  /** The cell of the cloud whose end is at a spot in an empty cell, or else the cell itself. */
+  private homeCell(cell: Cell, at: Cell): Cell {
+    const { tiles, width } = this.level;
+    const x = cell.x + (at.x - cell.x * 8 < 4 ? -1 : 1);
+    const row = cell.y * width;
+    const reached = tiles[row + cell.x] === 0 && x >= 0 && x < width && isCloud(tiles[row + x]);
+    return reached ? { x, y: cell.y } : cell;
+  }
+
+  /** What another click does to a brush that turns, in words. */
+  private turning(brush = this.brush): string {
+    return heading(brush) ? 'change direction' : 'turn';
+  }
+
+  /** Turns the piece that was clicked, and the brush with it, as one edit. */
+  private endTap(): void {
+    const { tap } = this;
+    this.tap = null;
+    const brush = tap && turned(tap.placed);
+    if (!tap || !brush || this.run || this.tool !== 'paint') return;
+    this.setBrush(brush);
+    this.startStroke(tap.at, false);
+    this.paintAt(tap.at, tap.home);
+    this.endStroke();
+    this.sayCell(tap.cell);
   }
 
   /** Double-clicking the hint or a message tile while painting starts typing there. */
@@ -801,6 +912,8 @@ export class Editor {
     const cell = this.cellAt(e);
     if (!cell) return;
     const key = cellKey(cell);
+    // Two quick clicks there were two turns.
+    if (this.turnable()) return;
     // The hint is fixed to the screen, not the room.
     const y = cell.y * 8 - this.view.y;
     const { hintY, hintLines } = this.level;
@@ -817,6 +930,19 @@ export class Editor {
     const stroke = this.stroke;
     this.stroke = null;
     if (stroke?.saved) this.commit();
+  }
+
+  private startStroke(at: Cell, erase: boolean): void {
+    const piece = this.pieceUnder(at, erase);
+    this.stroke = { erase, saved: false, piece: piece < 0 ? null : piece };
+  }
+
+  /** One dab of the stroke in progress. */
+  private paintAt(at: Cell, cell: Cell): void {
+    const { stroke } = this;
+    if (!stroke) return;
+    if (stroke.piece !== null) this.paintMoving(at, stroke, stroke.piece);
+    else this.paintCell(cell, stroke);
   }
 
   /** The piece that moves at a spot, which a stroke from there paints; or -1. */
@@ -926,11 +1052,13 @@ export class Editor {
   }
 
   private drawRoom(): void {
+    this.turnMark.classList.add('hidden');
     if (this.run) return;
     const g = this.gfx;
     drawRoomPicture(g, toCourse(this.draft).levels[this.current], this.view);
     g.camera(this.view.x, this.view.y);
     drawHiddenPaths(g, this.level.rails);
+    this.drawHeadings();
     if (this.tool === 'select') this.paths.draw(g);
     else if (this.tool === 'text') {
       // Where the messages are, to click.
@@ -940,19 +1068,66 @@ export class Editor {
       }
     } else if (this.hover) {
       const { x, y, moves } = this.brushSpot(this.hover);
-      // Which way it faces, before it is painted.
-      if (this.brush.kind === 'tile' && turned(this.brush) && !this.stroke?.erase) {
-        g.rectfill(x, y, x + 7, y + 7, 0);
-        g.spr(this.brush.tile, x, y);
-        drawOwnTile(g, this.brush.tile, x, y);
+      if (!this.stroke && this.turnable()) this.drawTurnable(x, y);
+      else if (heading(this.brush) && !this.stroke?.erase) this.drawCloudBrush(x, y);
+      else {
+        // Which way it faces, before it is painted.
+        if (this.brush.kind === 'tile' && turned(this.brush) && !this.stroke?.erase) {
+          g.rectfill(x, y, x + 7, y + 7, 0);
+          g.spr(this.brush.tile, x, y);
+          drawOwnTile(g, this.brush.tile, x, y);
+        }
+        const side = this.brush.kind === 'tile' ? this.brush.size * 8 : 8;
+        // Yellow where it joins a piece that moves.
+        g.rect(x, y, x + side - 1, y + side - 1, moves ? 10 : 7);
       }
-      const side = this.brush.kind === 'tile' ? this.brush.size * 8 : 8;
-      // Yellow where it joins a piece that moves.
-      g.rect(x, y, x + side - 1, y + side - 1, moves ? 10 : 7);
     }
     g.camera(0, 0);
     g.present(this.roomCtx);
     this.hint.place();
+  }
+
+  /** A small arrow at the end each cloud moves to: its picture is the same both ways. */
+  private drawHeadings(): void {
+    const { tiles, width } = this.level;
+    tiles.forEach((tile, i) => {
+      if (isCloud(tile)) this.drawHeading(tile, (i % width) * 8, Math.floor(i / width) * 8);
+    });
+  }
+
+  private drawHeading(tile: number, x: number, y: number): void {
+    const right = tile === TILE_PLATFORM_RIGHT;
+    // Under the cloud where the room ends beside it.
+    const ends = right ? x + 15 >= this.level.width * 8 : x < 8;
+    const at = ends ? x + (right ? 5 : 2) : x + (right ? 14 : -7);
+    const top = ends ? y + 5 : y;
+    this.gfx.rectfill(at, top, at, top + 2, 10);
+    this.gfx.pset(at + (right ? 1 : -1), top + 1, 10);
+  }
+
+  /** The cloud the brush would place, and which way it would go. */
+  private drawCloudBrush(x: number, y: number): void {
+    if (this.brush.kind !== 'tile') return;
+    drawCloud(this.gfx, x, y);
+    this.drawHeading(this.brush.tile, x, y);
+    this.gfx.rect(x - 5, y - 2, x + 12, y + 7, 7);
+  }
+
+  /** Rings the piece at a spot in room pixels, with the turn mark at its corner. */
+  private drawTurnable(x: number, y: number): void {
+    if (heading(this.brush) && this.hover && this.pointer) {
+      const home = this.homeCell(this.hover, this.pointer);
+      // Its arrow is always there: a cloud is not turned, only sent the other way.
+      this.gfx.rect(home.x * 8 - 5, y - 2, home.x * 8 + 12, y + 7, 10);
+      return;
+    }
+    this.gfx.rect(x - 1, y - 1, x + 8, y + 8, 10);
+    const { turnMark: mark, view } = this;
+    // On its left where the room ends on its right.
+    const left = x - view.x > SCREEN_W - 13 ? x - view.x - 5 : x - view.x + 10;
+    mark.style.left = `${left * ROOM_SCALE}px`;
+    mark.style.top = `${Math.max(0, y - view.y - 1) * ROOM_SCALE}px`;
+    mark.classList.remove('hidden');
   }
 
   /** Where the brush would paint, in room pixels: on the room, or on a piece that moves. */

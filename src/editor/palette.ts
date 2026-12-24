@@ -4,6 +4,8 @@
  */
 
 import {
+  TILE_PLATFORM_LEFT,
+  TILE_PLATFORM_RIGHT,
   TILE_SAW,
   TILE_SPIKE_CEILING,
   TILE_SPIKE_FLOOR,
@@ -52,27 +54,49 @@ type FourWays = readonly [Brush, Brush, Brush, Brush];
 
 /** The spikes, one brush facing four ways, clockwise by where they point. */
 export const SPIKES: FourWays = [
-  tile('spikes, floor', TILE_SPIKE_FLOOR),
-  tile('spikes, left wall', TILE_SPIKE_LEFT_WALL),
-  tile('spikes, ceiling', TILE_SPIKE_CEILING),
-  tile('spikes, right wall', TILE_SPIKE_RIGHT_WALL),
+  tile('spikes, pointing up', TILE_SPIKE_FLOOR),
+  tile('spikes, pointing right', TILE_SPIKE_LEFT_WALL),
+  tile('spikes, pointing down', TILE_SPIKE_CEILING),
+  tile('spikes, pointing left', TILE_SPIKE_RIGHT_WALL),
 ];
 
 /** The springs, the same way: the cart's on the floor, and ours. */
 export const SPRINGS: FourWays = [
-  tile('spring, floor', Spring.tile),
-  tile('spring, left wall', TILE_SPRING_LEFT_WALL),
-  tile('spring, ceiling', TILE_SPRING_CEILING),
-  tile('spring, right wall', TILE_SPRING_RIGHT_WALL),
+  tile('spring, throwing up', Spring.tile),
+  tile('spring, throwing right', TILE_SPRING_LEFT_WALL),
+  tile('spring, throwing down', TILE_SPRING_CEILING),
+  tile('spring, throwing left', TILE_SPRING_RIGHT_WALL),
 ];
 
-const waysOf = (brush: Brush): FourWays | undefined =>
-  [SPIKES, SPRINGS].find((ways) => ways.includes(brush));
+/** The clouds: one brush too, but it has a direction to move in, not a way to face. */
+export const CLOUDS: readonly [Brush, Brush] = [
+  tile('cloud, moving left', TILE_PLATFORM_LEFT),
+  tile('cloud, moving right', TILE_PLATFORM_RIGHT),
+];
 
-/** The brush turned a quarter clockwise, or the other way; null if it faces only one way. */
+const waysOf = (brush: Brush): readonly Brush[] | undefined =>
+  [SPIKES, SPRINGS, CLOUDS].find((ways) => ways.includes(brush));
+
+/** The brush turned a quarter clockwise, or the other way, or a cloud sent back; null if it has only one way. */
 export function turned(brush: Brush, back = false): Brush | null {
   const ways = waysOf(brush);
-  return ways ? ways[(ways.indexOf(brush) + (back ? 3 : 1)) % 4] : null;
+  return ways ? ways[(ways.indexOf(brush) + (back ? ways.length - 1 : 1)) % ways.length] : null;
+}
+
+/** Which way a brush faces, in quarters clockwise from up; null if it does not turn. */
+export function facing(brush: Brush): number | null {
+  return [SPIKES, SPRINGS].find((ways) => ways.includes(brush))?.indexOf(brush) ?? null;
+}
+
+/** Which way a cloud's brush sends it; null for any other. */
+export function heading(brush: Brush): 'left' | 'right' | null {
+  const at = CLOUDS.indexOf(brush);
+  return at < 0 ? null : at === 0 ? 'left' : 'right';
+}
+
+/** The brush that paints the same object as `brush`, facing as `tile` does; null if `tile` is another. */
+export function facingAs(brush: Brush, tile: number): Brush | null {
+  return waysOf(brush)?.find((way) => way.kind === 'tile' && way.tile === tile) ?? null;
 }
 
 /** The brush `PALETTE` lists for this one: itself, or the way it first faces. */
@@ -82,7 +106,7 @@ export function listed(brush: Brush): Brush {
 
 export const PALETTE: readonly { readonly name: string; readonly brushes: readonly Brush[] }[] = [
   { name: 'terrain', brushes: [GROUND, tile('crumbling block', FallFloor.tile)] },
-  // One button for the spikes, and one for the springs: it shows the way they face.
+  // One button each for the spikes, the springs and the clouds: it shows which way they go.
   { name: 'hazards', brushes: [SPIKES[0], tile('saw', TILE_SAW)] },
   {
     name: 'objects',
@@ -95,8 +119,7 @@ export const PALETTE: readonly { readonly name: string; readonly brushes: readon
       tile('key', Key.tile),
       tile('chest (opens with the key)', Chest.tile),
       tile('breakable wall', FakeWall.tile, 2),
-      tile('cloud, moving left', 11),
-      tile('cloud, moving right', 12),
+      CLOUDS[0],
       tile('message', Message.tile),
       tile('big chest', BigChest.tile, 2),
       tile('summit flag', Flag.tile),

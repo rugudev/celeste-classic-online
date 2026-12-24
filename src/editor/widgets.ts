@@ -3,7 +3,7 @@
 import type { Gfx } from '../engine/gfx.ts';
 import { MAX_LEVEL_SIDE } from '../game/course-file.ts';
 import { SCREEN_TILES } from '../game/course.ts';
-import { drawOwnTile } from '../ui/course-picture.ts';
+import { drawCloud, drawOwnTile, isCloud } from '../ui/course-picture.ts';
 import { button, el } from '../ui/dom.ts';
 import { editorIcon, type EditorIconName } from '../ui/icons.ts';
 import type { Brush } from './palette.ts';
@@ -69,10 +69,26 @@ export function toolButton(
   return b;
 }
 
+/** The small arrow on what a click turns. */
+export function turnMark(): HTMLElement {
+  const mark = el('span', 'ed-turn-mark');
+  mark.append(editorIcon('turn'));
+  return mark;
+}
+
+/** The small arrow on the side a cloud moves to. */
+export function headingMark(way: 'left' | 'right'): HTMLElement {
+  const mark = el('span', `ed-heading-mark ${way}`);
+  mark.append(editorIcon(way));
+  return mark;
+}
+
 /** A small canvas showing one tile, for palette buttons. */
 export function tileIcon(gfx: Gfx, brush: Brush): HTMLCanvasElement {
   const canvas = el('canvas', 'ed-tile');
-  const size = brush.kind === 'tile' ? brush.size : 1;
+  const cloud = brush.kind === 'tile' && isCloud(brush.tile);
+  // A cloud is two tiles wide.
+  const size = cloud ? 2 : brush.kind === 'tile' ? brush.size : 1;
   canvas.width = 8 * size;
   canvas.height = 8 * size;
   const ctx = canvas.getContext('2d');
@@ -81,6 +97,7 @@ export function tileIcon(gfx: Gfx, brush: Brush): HTMLCanvasElement {
   gfx.camera(0, 0);
   gfx.rectfill(0, 0, 127, 127, 0);
   if (brush.kind === 'ground') gfx.spr(37, 0, 0);
+  else if (cloud) drawCloud(gfx, 4, 6);
   else gfx.spr(brush.tile, 0, 0, size, size);
   if (brush.kind === 'tile') drawOwnTile(gfx, brush.tile, 0, 0);
   // Copy just the corner the tile was drawn in.

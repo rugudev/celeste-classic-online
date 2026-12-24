@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Gfx } from '../src/engine/gfx.ts';
+import { drawRoomPicture } from '../src/ui/course-picture.ts';
 import { GROUND_TILES, groundTile, paintGround } from '../src/editor/autotile.ts';
 import {
   blankLevel,
@@ -16,10 +18,14 @@ import {
 } from '../src/editor/draft.ts';
 import { paintTiles } from '../src/editor/paint.ts';
 import {
+  CLOUDS,
   GROUND,
   PALETTE,
   SPIKES,
   SPRINGS,
+  facing,
+  facingAs,
+  heading,
   listed,
   turned,
   type Brush,
@@ -34,7 +40,7 @@ import {
   saveReceived,
 } from '../src/editor/saved.ts';
 import { courseHash, parseCourse, serializeCourse } from '../src/game/course-file.ts';
-import { CART_TYPES, Message, PlayerSpawn } from '../src/game/objects/index.ts';
+import { CART_TYPES, Message, Platform, PlayerSpawn } from '../src/game/objects/index.ts';
 import { World } from '../src/game/world.ts';
 import { format, resolveConfig } from 'prettier';
 import { classicCourse } from '../src/game/classic-course.ts';
@@ -117,11 +123,68 @@ describe('brushes that turn', () => {
     }
   });
 
+  it.each(WAYS)('$name are known by their tile, whichever way the brush faces', ({ ways }) => {
+    ways.forEach((way, i) => {
+      expect(facing(way)).toBe(i);
+      for (const brush of ways) expect(facingAs(brush, tileOf(way) ?? -1)).toBe(way);
+    });
+  });
+
+  it('have the clouds among them, which only change direction', () => {
+    const [left, right] = CLOUDS;
+    expect(CLOUDS.map(tileOf)).toEqual([11, 12]);
+    expect(CLOUDS.map(heading)).toEqual(['left', 'right']);
+    expect(CLOUDS.map(facing)).toEqual([null, null]);
+    expect(all.filter((b) => CLOUDS.includes(b))).toEqual([left]);
+    for (const back of [false, true]) {
+      expect(turned(left, back)).toBe(right);
+      expect(turned(right, back)).toBe(left);
+    }
+    expect(facingAs(left, 12)).toBe(right);
+    expect(heading(SPIKES[0])).toBeNull();
+  });
+
+  it('show a cloud whole, where the game starts it', () => {
+    const { flags } = loadCartMap();
+    // Every tile filled, each in its own colour.
+    const sprites = Uint8Array.from({ length: 128 * 128 }, (_, i) => ((i >> 3) % 15) + 1);
+    for (const cloud of CLOUDS) {
+      const draft = newDraft();
+      const [level] = draft.levels;
+      level.tiles.fill(0);
+      paintTiles(level, cloud, 5, 5, false);
+      const course = toCourse(draft);
+      const g = new Gfx({ sprites, flags });
+      drawRoomPicture(g, course.levels[0], { x: 0, y: 0 });
+      const world = new World({ course, flags }, CART_TYPES);
+      world.beginGame();
+      const platform = world.objects.find((o) => o instanceof Platform);
+      const game = new Gfx({ sprites, flags });
+      game.rectfill(0, 0, 127, 127, 0);
+      platform?.draw(game);
+      let lit = 0;
+      for (let y = 0; y < 128; y++) {
+        for (let x = 0; x < 128; x++) {
+          if (game.pget(x, y) !== 0) lit++;
+          if (g.pget(x, y) !== game.pget(x, y)) throw new Error(`they differ at ${x},${y}`);
+        }
+      }
+      expect(lit).toBe(16 * 8);
+    }
+  });
+
+  it('do not take one object for another', () => {
+    expect(facingAs(SPIKES[0], tileOf(SPRINGS[0]) ?? -1)).toBeNull();
+    expect(facingAs(SPIKES[0], 0)).toBeNull();
+    expect(facingAs(GROUND, 17)).toBeNull();
+  });
+
   it('leave brushes that face one way alone', () => {
-    const others = all.filter((b) => b !== SPIKES[0] && b !== SPRINGS[0]);
+    const others = all.filter((b) => ![SPIKES[0], SPRINGS[0], CLOUDS[0]].includes(b));
     expect(others).toContain(GROUND);
     for (const brush of others) {
       expect(turned(brush)).toBeNull();
+      expect(facing(brush)).toBeNull();
       expect(listed(brush)).toBe(brush);
     }
   });

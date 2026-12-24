@@ -242,7 +242,6 @@ describe('a piece of the room', () => {
     expect(stay.map((b) => b.name)).toEqual([
       'player',
       'cloud, moving left',
-      'cloud, moving right',
       'message',
       'big chest',
       'summit flag',
