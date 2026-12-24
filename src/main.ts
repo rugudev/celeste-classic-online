@@ -19,12 +19,13 @@ import { platformCycle } from './game/objects/platform.ts';
 import type { Player } from './game/objects/player.ts';
 import { CART_TYPES } from './game/objects/index.ts';
 import { classicGame } from './game/classic-course.ts';
-import { loadPlayableCourses } from './editor/saved.ts';
+import { loadPlayableCourses, saveReceived } from './editor/saved.ts';
 import {
   courseEntry,
   loadBundledCourses,
   orderCourses,
   resolveRoomCourse,
+  sameContent,
   roomCourse,
   type CourseEntry,
 } from './courses.ts';
@@ -175,20 +176,22 @@ async function boot(): Promise<void> {
   });
   const classicEntry = courseEntry(classic.course, classic.flags, true, routes);
   const bundled = await loadBundledCourses(`${import.meta.env.BASE_URL}courses/`, assets.flags);
-  // Made in the editor, in this browser: sent to whoever joins a room on one.
-  const made = loadPlayableCourses().map(({ course, routes: clears }) =>
+  // Made in the editor or saved from a room, in this browser: sent to whoever joins a room on one.
+  let made = loadPlayableCourses().map(({ course, routes: clears }) =>
     courseEntry(course, assets.flags, false, decodeRoutes(clears)),
   );
   /**
    * Every course this build can play, in the order they are offered: those
    * COURSE_ORDER names (courses.ts), then classic, the shipped ones and your own.
    */
-  const courses: readonly CourseEntry[] = orderCourses([classicEntry, ...bundled, ...made]);
+  let courses: readonly CourseEntry[] = orderCourses([classicEntry, ...bundled, ...made]);
   /** The course picked for solo play and hosting. */
   const selectedCourse = (): CourseEntry =>
     courses.find((c) => c.game.course.id === settings.course) ?? classicEntry;
   /** The course of the climb on screen: the one picked, or the room's. */
   let playing = selectedCourse();
+  /** The same course among `courses`, whose best times it counts for: none if a host sent one you do not have. */
+  let kept: CourseEntry | undefined = playing;
   let world = makeWorld(playing.game, audio);
   /**
    * The race that plays itself behind the title screens, on the course
@@ -227,8 +230,8 @@ async function boot(): Promise<void> {
     overlay.side.climb.setHighest(level, playing.game.course.summitLevel);
   }
 
-  function titleRace(): Attract {
-    const race = new Attract(playing.game, playing.routes);
+  function titleRace(entry = playing): Attract {
+    const race = new Attract(entry.game, entry.routes);
     race.showHints(settings.roomHints);
     return race;
   }
@@ -236,6 +239,9 @@ async function boot(): Promise<void> {
   /** Makes `entry` the course on screen, with your best on it. */
   function setPlaying(entry: CourseEntry): void {
     playing = entry;
+    kept = courses.includes(entry)
+      ? entry
+      : made.find((c) => sameContent(c.game.course, entry.game.course));
     bestEverLevel = loadBestLevel(entry.game.course);
     showBestAltitude(bestEverLevel);
   }
@@ -289,15 +295,16 @@ async function boot(): Promise<void> {
   }
 
   /**
-   * Files a finish on reaching the summit, alone or in a room. Not on a course
-   * the host sent: it is not in the picker, and its id may be one of yours.
+   * Files a finish on reaching the summit, alone or in a room. On a course the
+   * host sent, only once you have saved it, and as the copy you saved: until
+   * then it is not in the picker, and its id may be one of yours.
    */
   function noteFinish(): void {
     const { summitLevel } = world.course;
     if (climbFinished || summitLevel === 0 || world.levelIndex() !== summitLevel) return;
     climbFinished = true;
-    if (!courses.includes(playing)) return;
-    const { course } = playing.game;
+    if (!kept) return;
+    const { course } = kept.game;
     const ticks = clockTicks(world);
     const berries = world.fruitCount();
     recordSplits(course, splits);
@@ -394,6 +401,38 @@ async function boot(): Promise<void> {
     beginSoloRun();
   }
 
+  /** Offers to save the room's course: not a built-in one, nor to the host of their own. */
+  function showSave(players: readonly PeerView[]): void {
+    const state = playing.shared ? 'none' : !kept ? 'offer' : isHosting(players) ? 'none' : 'saved';
+    overlay.side.setSave(state);
+  }
+
+  /**
+   * Keeps the room's course among your own, to play, host or edit. It is the
+   * one picked when you are back at the title screen.
+   */
+  function saveRoomCourse(): void {
+    if (!session || playing.shared || kept) return;
+    const sent = playing.game.course;
+    const course = saveReceived(sent);
+    if (!course) {
+      overlay.setNotice(
+        'It could not be saved: this browser’s storage is full or turned off. Delete a course in the editor, then try again.',
+      );
+      return;
+    }
+    kept = courseEntry(course, assets.flags, false);
+    // First of yours, as the editor's latest is after a reload.
+    made = [kept, ...made];
+    courses = orderCourses([classicEntry, ...bundled, ...made]);
+    settings.course = course.id;
+    saveSettings(settings);
+    attract = titleRace(kept);
+    overlay.cards.setCourses(courseCards(), course.id);
+    overlay.setNotice(course.title === sent.title ? '' : `saved beside yours, as ${course.title}`);
+    showSave(session.roster());
+  }
+
   function enterRoom(code: string, rawName: string, isHost: boolean): void {
     tearDownSession();
     const name = rawName.trim() || suggestName();
@@ -432,6 +471,8 @@ async function boot(): Promise<void> {
           closeCourseSheet();
           beginClimb(next);
           overlay.side.setCourse(next.game.course.title);
+          overlay.setNotice('');
+          showSave(room.roster());
           const host = by === null ? undefined : room.roster().find((p) => p.id === by);
           if (host) {
             overlay.side.chat.addChat({
@@ -453,6 +494,7 @@ async function boot(): Promise<void> {
         changeover.start(() => showLaidOut('playing'));
         overlay.side.setRoom(code);
         overlay.side.setRoster(room.roster());
+        showSave(room.roster());
       },
       failed(detail) {
         exitPlay();
@@ -460,6 +502,8 @@ async function boot(): Promise<void> {
       },
       roster: (players) => {
         overlay.side.setRoster(players);
+        // Before the room is joined, `playing` is not its course yet.
+        if (session) showSave(players);
         // Hosting can pass to someone else while the sheet is open.
         if (!isHosting(players)) closeCourseSheet();
       },
@@ -520,6 +564,7 @@ async function boot(): Promise<void> {
     {
       onSolo: () => startSolo(),
       onSwitchCourse: () => openCourseSheet(),
+      onSaveCourse: () => saveRoomCourse(),
       onPickCourse: (id) => chooseCourse(id),
       onHost: (name) => {
         // Reuse the last room: a host who reloads would otherwise come back
@@ -592,9 +637,10 @@ async function boot(): Promise<void> {
     return courses.map((entry) => ({
       id: entry.game.course.id,
       title: entry.game.course.title,
+      author: entry.game.course.author ?? '',
       rooms: entry.game.course.summitLevel + 1,
       progress: loadProgress(entry.game.course),
-      mine: !entry.shared,
+      custom: !entry.shared,
       picture: coursePicture(entry.game, assets.sprites),
     }));
   }

@@ -77,6 +77,29 @@ class CourseField {
   }
 }
 
+/** Whether the room's course can be saved: it is not yours to save, it can be, or you have it. */
+export type SaveState = 'none' | 'offer' | 'saved';
+
+/** SAVE beside the course's name, which becomes a tick and SAVED. */
+class SaveButton {
+  readonly root: HTMLButtonElement;
+
+  constructor(onSave: () => void) {
+    this.root = button('course-save hidden', undefined, onSave);
+  }
+
+  show(state: SaveState): void {
+    const saved = state === 'saved';
+    this.root.classList.toggle('hidden', state === 'none');
+    this.root.disabled = saved;
+    this.root.title = saved ? 'In your courses' : 'Save this course to your own';
+    this.root.replaceChildren(
+      saved ? el('span', 'course-save-tick', '✓') : editorIcon('save', 2),
+      saved ? 'SAVED' : 'SAVE',
+    );
+  }
+}
+
 export class GameConsole {
   readonly chat: RoomChat;
   readonly gameConsole = el('aside', 'game-console hidden');
@@ -101,6 +124,9 @@ export class GameConsole {
   private readonly lineCourseBtn = button('tiny hidden', 'CHANGE', () =>
     this.callbacks.onSwitchCourse(),
   );
+  /** SAVE, in the room's head and in the narrow layout's room line. */
+  private readonly roomSave = new SaveButton(() => this.callbacks.onSaveCourse());
+  private readonly lineSave = new SaveButton(() => this.callbacks.onSaveCourse());
   private readonly consoleSoloHead = el('div', 'console-head hidden');
   readonly climb = new ClimbPanel();
   private readonly consoleRoomPane = el('div', 'console-pane');
@@ -132,7 +158,7 @@ export class GameConsole {
       b.title = 'Copy the link to this room';
     }
     roomInfo.append(this.roomLabel, this.consoleCopyBtn);
-    this.consoleRoomHead.append(roomInfo, this.roomCourse.root);
+    this.consoleRoomHead.append(roomInfo, this.roomCourse.root, this.roomSave.root);
 
     this.consoleSoloHead.append(this.soloCourse.root);
     this.soloCourse.setEditable(true, 'Climb another course');
@@ -144,6 +170,8 @@ export class GameConsole {
       this.roomCourse.pick,
       this.soloCourse.pick,
       this.lineCourseBtn,
+      this.roomSave.root,
+      this.lineSave.root,
     );
 
     const aloneTitle = el('span', 'micro-label', 'WAITING FOR CLIMBERS');
@@ -182,6 +210,7 @@ export class GameConsole {
     this.roster.replaceChildren();
     this.roomCourse.setEditable(false);
     this.lineCourseBtn.classList.add('hidden');
+    this.setSave('none');
     this.chat.reset();
   }
 
@@ -264,6 +293,7 @@ export class GameConsole {
       this.lineCopyBtn,
       this.lineCourseName,
       this.lineCourseBtn,
+      this.lineSave.root,
     );
   }
 
@@ -272,6 +302,12 @@ export class GameConsole {
     this.roomCourse.set(title);
     this.soloCourse.set(title);
     this.lineCourseName.textContent = title;
+  }
+
+  /** Whether SAVE is beside the room's course, or a tick once you have it. */
+  setSave(state: SaveState): void {
+    this.roomSave.show(state);
+    this.lineSave.show(state);
   }
 
   /** The narrow layout's line in a solo climb: the course, and a way to switch it. */

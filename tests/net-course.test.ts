@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { courseEntry, resolveRoomCourse, roomCourse } from '../src/courses.ts';
+import { courseEntry, resolveRoomCourse, roomCourse, sameContent } from '../src/courses.ts';
 import { classicCourse } from '../src/game/classic-course.ts';
 import { parseCourse } from '../src/game/course-file.ts';
 import { Session } from '../src/net/session.ts';
@@ -139,6 +139,19 @@ describe('resolveRoomCourse', () => {
       /doesn't have/,
     );
     expect(resolveRoomCourse([classic], null, map.flags)).toMatch(/didn't say/);
+  });
+
+  it('says who made it to whoever joins', () => {
+    const signed = courseEntry({ ...custom.game.course, author: 'juniper' }, map.flags, false);
+    const joined = resolveRoomCourse([], roomCourse(signed), map.flags);
+    expect(typeof joined === 'string' ? joined : joined.game.course.author).toBe('juniper');
+  });
+
+  it('is the same course under another name, id or author, but not with other rooms', () => {
+    const { course } = custom.game;
+    const renamed = { ...course, id: 'my-other', title: 'Other', author: 'robin' };
+    expect(sameContent(course, renamed)).toBe(true);
+    expect(sameContent(course, { ...course, levels: [...course.levels].reverse() })).toBe(false);
   });
 
   it('turns away sent data that is broken, or not the course named', () => {

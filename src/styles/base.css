@@ -10,6 +10,10 @@
   --accent-active: #d90042;
   --accent-deep: #7e2553;
   --warn: #ffa300;
+  /* A course's author band: shipped with the game, or made in the editor.
+     Neither is the blue of the ground in the rooms behind them. */
+  --builtin: #00e436;
+  --custom: #ffa300;
 }
 
 * {

@@ -4,12 +4,14 @@
  * chosen one is in the middle, plugged into the rail and lit, with < and >
  * either side, and the courses before and after it stacked beyond them, each
  * behind the one nearer it and leaning out, loose; each step slides the row
- * one place. Built-in courses wear a printed sticker, your own a label taped
- * on, the tape saying YOURS. Only the few in view are in the page. Tags hanging
+ * one place. Each has its title over its first room and who made it in a band
+ * under it, green for built-in courses and orange for custom ones, as their tags
+ * are. Only the few in view are in the page. Tags hanging
  * from the edge's left end filter what the row goes through. Our own code (MIT).
  */
 
 import {
+  authorText,
   courseFilters,
   courseFrame,
   describeCourse,
@@ -17,6 +19,7 @@ import {
   bestsText,
   finishedMark,
   inFilter,
+  showAuthor,
   showBests,
   type CourseCard,
   type CourseFilter,
@@ -46,11 +49,20 @@ const NAME_GAP = 24;
 /** How much of each turn a long name rests at its start (as in the CSS's keyframes). */
 const NAME_REST = 0.15;
 
-/** A taped label's tilt (degrees): a little askew, the same each time for a course. */
+/** A custom course's label's tilt (degrees): a little askew, the same each time for a course. */
 function tiltOf(id: string): number {
   let hash = 0;
   for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) | 0;
   return [-2, -1, 1, 2][Math.abs(hash) % 4] ?? 0;
+}
+
+/** `text` for a line that goes round if it is too long: a second copy follows the first, a gap behind. */
+function turningText(text: string): HTMLSpanElement {
+  const node = el('span', 'shelf-cart-text', text);
+  const copy = el('span', 'shelf-cart-copy', text);
+  copy.setAttribute('aria-hidden', 'true');
+  node.append(copy);
+  return node;
 }
 
 /** Which way along the row a key goes: -1, 1, or 0 for neither. */
@@ -135,8 +147,8 @@ export class CourseShelf {
     for (const cart of this.carts.values()) cart.remove();
     this.carts.clear();
     this.chosen = courses.some((c) => c.id === selected) ? selected : (courses[0]?.id ?? '');
-    // With no courses of your own, YOURS cannot be the one in use.
-    if (!courses.some((c) => c.mine) && this.tag === 'mine') this.tag = 'all';
+    // With no custom courses, CUSTOM cannot be the one in use.
+    if (!courses.some((c) => c.custom) && this.tag === 'custom') this.tag = 'all';
     this.place(false);
   }
 
@@ -223,26 +235,25 @@ export class CourseShelf {
     size.append(flagIcon(1), String(course.rooms));
     picture.append(size);
     picture.append(finishedMark(course.progress) ?? '');
-    const name = el('span', 'shelf-cart-name');
-    // A second copy follows the first, a gap behind, for a long name going round.
-    const text = el('span', 'shelf-cart-name-text', course.title);
-    const copy = el('span', 'shelf-cart-name-copy', course.title);
-    copy.setAttribute('aria-hidden', 'true');
-    text.append(copy);
-    name.append(text);
+    const name = el('span', 'shelf-cart-name shelf-cart-line');
+    name.append(turningText(course.title));
+    const author = el('span', 'shelf-cart-author shelf-cart-line');
+    showAuthor(author, course, turningText(authorText(course)));
     const label = el('span', 'shelf-cart-label');
-    if (course.mine) {
-      // Yours: a paper label taped on by hand, a little askew, the tape saying whose.
-      label.classList.add('shelf-cart-taped');
+    if (course.custom) {
+      // Custom: a paper label stuck on by hand, a little askew.
+      label.classList.add('shelf-cart-stuck');
       label.style.setProperty('--tilt', `${tiltOf(course.id)}deg`);
-      label.append(el('span', 'shelf-cart-tape', 'YOURS'), picture, name);
-    } else {
-      // Built in: a printed sticker, the name along its top.
-      label.append(name, picture);
     }
+    label.append(name, picture, author);
     body.append(el('span', 'shelf-cart-grip'), label);
     cart.append(body);
     return cart;
+  }
+
+  /** The title and the author, each fitted to the cartridge. */
+  private fitLines(cart: HTMLButtonElement): void {
+    for (const line of cart.querySelectorAll<HTMLElement>('.shelf-cart-line')) this.fitLine(line);
   }
 
   /**
@@ -251,9 +262,8 @@ export class CourseShelf {
    * copy following it in from the other side (in the CSS). Measured once, as it
    * comes into the page.
    */
-  private fitName(cart: HTMLButtonElement): void {
-    const name = cart.querySelector<HTMLElement>('.shelf-cart-name');
-    if (!name || name.dataset.fitted) return;
+  private fitLine(name: HTMLElement): void {
+    if (name.dataset.fitted) return;
     // Not laid out yet (the shelf is hidden): measured when it next is.
     if (name.clientWidth === 0) return;
     name.dataset.fitted = '1';
@@ -262,7 +272,7 @@ export class CourseShelf {
     if (over <= 0) return;
     // One turn: the name's own width and the gap before the copy, measured
     // while the copy is still hidden, before it is marked as long.
-    const text = name.querySelector<HTMLElement>('.shelf-cart-name-text');
+    const text = name.querySelector<HTMLElement>('.shelf-cart-text');
     const turn = (text?.offsetWidth ?? 0) + NAME_GAP;
     name.classList.add('shelf-cart-long');
     name.style.setProperty('--turn', `${turn}px`);
@@ -271,16 +281,17 @@ export class CourseShelf {
   }
 
   /**
-   * The tags with their counts; YOURS is greyed out until you have made a
-   * course. Returns how much of the edge they take.
+   * The tags with their counts; CUSTOM is greyed out until there is a
+   * custom course. Returns how much of the edge they take.
    */
   private fillTags(): number {
     const tags = courseFilters(this.courses).map(({ filter, label, count }) => {
       const b = button('shelf-tag', undefined, () => this.show(filter));
       b.setAttribute('aria-pressed', String(filter === this.tag));
-      if (filter === 'mine' && count === 0) {
+      if (filter === 'custom' && count === 0) {
         b.disabled = true;
-        b.title = 'No courses of your own yet: make one in the course editor';
+        b.title =
+          'No custom courses yet: make one in the course editor, or save one in a friend’s room';
       }
       b.append(label, el('span', 'shelf-tag-count', String(count)));
       return b;
@@ -360,7 +371,7 @@ export class CourseShelf {
       cart.setAttribute('aria-pressed', String(d === 0));
       if (!cart.isConnected) this.row.append(cart);
     }
-    for (const cart of still) this.fitName(cart);
+    for (const cart of still) this.fitLines(cart);
     if (still.length > 0) {
       void this.row.offsetWidth; // so they take their places before moving on
       for (const cart of still) cart.classList.remove('shelf-still');

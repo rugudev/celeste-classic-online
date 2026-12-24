@@ -11,21 +11,23 @@ import { strawberryIcon } from './icons.ts';
 export interface CourseCard {
   id: string;
   title: string;
+  /** Who made it, or '' if it does not say. */
+  author: string;
   /** Rooms up to and including the summit. */
   rooms: number;
   /** Whether you have finished it, and your best times. */
   progress: CourseProgress;
-  /** Made in this browser's editor, rather than shipped with the game. */
-  mine: boolean;
+  /** Made in the editor, by you or by a friend, rather than shipped with the game. */
+  custom: boolean;
   /** Its first room, as a picture (a data URL), or '' for none. */
   picture: string;
 }
 
 /** The categories courses are shown by. */
-export type CourseFilter = 'all' | 'builtin' | 'mine';
+export type CourseFilter = 'all' | 'builtin' | 'custom';
 
 export function inFilter(course: CourseCard, filter: CourseFilter): boolean {
-  return filter === 'all' || course.mine === (filter === 'mine');
+  return filter === 'all' || course.custom === (filter === 'custom');
 }
 
 /** Every category, in the order it is offered, with how many courses it has. */
@@ -36,7 +38,7 @@ export function courseFilters(
   return [
     { filter: 'all', label: 'ALL', count: count('all') },
     { filter: 'builtin', label: 'BUILT-IN', count: count('builtin') },
-    { filter: 'mine', label: 'YOURS', count: count('mine') },
+    { filter: 'custom', label: 'CUSTOM', count: count('custom') },
   ];
 }
 
@@ -51,7 +53,8 @@ export function describeCourse(b: HTMLButtonElement, course: CourseCard): void {
   const { finished, full } = course.progress;
   const state = full ? ['finished with every strawberry'] : finished ? ['finished'] : [];
   const times = bestsText(course);
-  const parts = [course.title, rooms, ...state, ...(times ? [times] : [])];
+  const by = course.author ? [`by ${course.author}`] : [];
+  const parts = [course.title, ...by, rooms, ...state, ...(times ? [times] : [])];
   b.title = parts.join(' · ');
   b.setAttribute('aria-label', parts.join(', '));
 }
@@ -86,6 +89,18 @@ export function showBests(line: HTMLElement, course: CourseCard | undefined): vo
       return best;
     }),
   );
+}
+
+/** What a course's tag says: who made it, or without a name only which kind it is. */
+export function authorText({ author, custom }: CourseCard): string {
+  return (author || (custom ? 'custom' : 'built-in')).toUpperCase();
+}
+
+/** Fills `tag` with who made `course`, in the colour of a built-in or a custom one. */
+export function showAuthor(tag: HTMLElement, course: CourseCard, ...text: (Node | string)[]): void {
+  tag.classList.add('course-author');
+  tag.classList.toggle('course-author-custom', course.custom);
+  tag.replaceChildren(...(text.length > 0 ? text : [authorText(course)]));
 }
 
 /** A frame around the course's first room, empty if it has no picture. */

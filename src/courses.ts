@@ -82,6 +82,12 @@ export function courseEntryFromJson(json: unknown, flags: Uint8Array, shared = t
   return courseEntry(course, flags, shared, routes);
 }
 
+/** Whether two courses play the same, whatever they are called and whoever made them. */
+export function sameContent(a: Course, b: Course): boolean {
+  const content = (course: Course): string => courseHash({ ...course, id: '', title: '' });
+  return content(a) === content(b);
+}
+
 /** What a host tells its room about the course it plays. */
 export function roomCourse(entry: CourseEntry): RoomCourse {
   const { course } = entry.game;

@@ -18,6 +18,7 @@ import type { Pico8Audio } from '../engine/audio.ts';
 import { Input, isEditableTarget } from '../engine/input.ts';
 import type { CartAssets } from '../assets.ts';
 import {
+  MAX_COURSE_AUTHOR,
   MAX_COURSE_TITLE,
   MAX_LEVEL_TITLE,
   CourseError,
@@ -185,6 +186,9 @@ export class Editor {
   private readonly courseTitle = textInput(MAX_COURSE_TITLE, (v) =>
     this.change(() => (this.draft.title = v), false),
   );
+  private readonly author = textInput(MAX_COURSE_AUTHOR, (v) =>
+    this.change(() => (this.draft.author = v), false),
+  );
   private readonly levelTitle = textInput(MAX_LEVEL_TITLE, (v) => this.nameLevel(v));
   private readonly music = el('select', 'field');
   private readonly widthField = sizeInput('Width in tiles');
@@ -215,7 +219,7 @@ export class Editor {
       onMove: (from, before) => this.moveLevel(from, before),
       onTitle: (title) => this.nameLevel(title),
     });
-    this.draft = loadDrafts()[0] ?? newDraft();
+    this.draft = loadDrafts()[0] ?? this.blankDraft();
     const ctx = this.roomCanvas.getContext('2d');
     if (!ctx) throw new Error('this browser cannot draw the editor');
     this.roomCtx = ctx;
@@ -267,14 +271,20 @@ export class Editor {
     this.courseTitle.placeholder = 'Untitled';
     this.courseTitle.title = 'The course’s title: shown on the course page and the title card';
     this.courseTitle.setAttribute('aria-label', 'Course title');
-    this.courseTitle.addEventListener('input', () => this.sizeTitle());
+    this.courseTitle.addEventListener('input', () => this.sizeFields());
     titled.append(this.courseTitle, this.courseMenu.toggle, this.courseMenu.menu);
-    heading.append(name, titled);
+    const by = el('label', 'ed-author');
+    this.author.placeholder = 'no author';
+    this.author.title = 'Who made the course: shown on its tag';
+    this.author.setAttribute('aria-label', 'Author');
+    this.author.addEventListener('input', () => this.sizeFields());
+    by.append('by', this.author);
+    heading.append(name, titled, by);
     const file = el('div', 'ed-file-tools');
     file.setAttribute('role', 'group');
     file.setAttribute('aria-label', 'File');
     file.append(
-      toolButton('new', 'NEW', () => this.show(newDraft())),
+      toolButton('new', 'NEW', () => this.show(this.blankDraft())),
       toolButton('open', 'OPEN', () => void this.openFromFile()),
       this.saveButton,
     );
@@ -461,7 +471,7 @@ export class Editor {
   private deleteCourse(): void {
     if (!confirm(`Delete "${this.draft.title}"? This cannot be undone.`)) return;
     deleteDraft(this.draft.id);
-    this.show(loadDrafts()[0] ?? newDraft());
+    this.show(loadDrafts()[0] ?? this.blankDraft());
   }
 
   /**
@@ -525,10 +535,16 @@ export class Editor {
     }
   }
 
-  /** The title field is as wide as the title, so its ▾ follows it. */
-  private sizeTitle(): void {
-    const input = this.courseTitle;
-    input.style.width = `${Math.max(input.value.length, input.placeholder.length, 4) + 1}ch`;
+  /** The title and author fields are as wide as what is in them, so the title's ▾ follows it. */
+  private sizeFields(): void {
+    for (const input of [this.courseTitle, this.author]) {
+      input.style.width = `${Math.max(input.value.length, input.placeholder.length, 4) + 1}ch`;
+    }
+  }
+
+  /** A new course, by you: the name you play under. */
+  private blankDraft(): Draft {
+    return newDraft(Math.random, loadSettings().name);
   }
 
   /** Which file Save writes to, in its tooltip. */
@@ -855,7 +871,8 @@ export class Editor {
     if (fields) {
       this.squares.show(draft.levels, rooms, current);
       this.courseTitle.value = draft.title;
-      this.sizeTitle();
+      this.author.value = draft.author;
+      this.sizeFields();
       this.levelTitle.value = level.title;
       this.music.value = level.music === null ? '' : String(level.music);
       this.widthField.value = String(level.width);

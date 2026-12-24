@@ -67,6 +67,8 @@ export interface Draft {
    */
   fileId: string;
   title: string;
+  /** Who made it, or empty for nobody named. */
+  author: string;
   /** The banner's "lesson 3 of 10" word, or empty for altitude-style banners. */
   levelLabel: string;
   levels: DraftLevel[];
@@ -107,22 +109,23 @@ export function blankLevel(): DraftLevel {
   };
 }
 
-export function newDraft(random: () => number = Math.random): Draft {
+export function newDraft(random: () => number = Math.random, author = ''): Draft {
   return {
     id: newCourseId(random),
     fileId: '',
     title: 'My course',
+    author,
     levelLabel: '',
     levels: [blankLevel()],
   };
 }
 
 /**
- * Whether the draft is still just as `newDraft` made it, apart from its id:
+ * Whether the draft is still just as `newDraft` made it, apart from its id and author:
  * nothing worth keeping, so it is not stored or offered as a course.
  */
 export function isBlank(draft: Draft): boolean {
-  const content = (d: Draft): string => JSON.stringify({ ...draftToJson(d), id: '' });
+  const content = (d: Draft): string => JSON.stringify({ ...draftToJson(d), id: '', author: '' });
   return draft.levels.length === 1 && content(draft) === content(newDraft(() => 0));
 }
 
@@ -205,6 +208,7 @@ export function toCourse(draft: Draft, forFile = false): Course {
     formatVersion: formatFor(levels),
     id: forFile && draft.fileId ? draft.fileId : draft.id,
     title: draft.title.trim() || 'Untitled',
+    ...(draft.author.trim() ? { author: draft.author.trim() } : {}),
     levels,
     summitLevel: draft.levels.length - 1,
     ...(draft.levelLabel.trim() ? { levelLabel: draft.levelLabel.trim() } : {}),
@@ -226,6 +230,7 @@ export function fromCourse(
     id: ours ? course.id : newCourseId(random),
     fileId: ours ? '' : course.id,
     title: course.title,
+    author: course.author ?? '',
     levelLabel: course.levelLabel ?? '',
     levels: course.levels.slice(0, course.summitLevel + 1).map((level, i) => {
       const messages = new Map<string, string>();
@@ -279,6 +284,8 @@ interface DraftJson {
   id: string;
   fileId: string;
   title: string;
+  /** Missing in drafts from before there was one. */
+  author?: string;
   levelLabel: string;
   levels: {
     tiles: string;
@@ -301,6 +308,7 @@ export function draftToJson(draft: Draft): DraftJson {
     id: draft.id,
     fileId: draft.fileId,
     title: draft.title,
+    author: draft.author,
     levelLabel: draft.levelLabel,
     levels: draft.levels.map((l) => ({
       tiles: tilesToHex(l.tiles),
@@ -375,6 +383,7 @@ export function draftFromJson(json: unknown): Draft | null {
     id: j.id,
     fileId: isCourseId(j.fileId) ? j.fileId : '',
     title: str(j.title),
+    author: str(j.author),
     levelLabel: str(j.levelLabel),
     levels,
   };

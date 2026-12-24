@@ -6,12 +6,14 @@
  */
 
 import type { Course } from '../game/course.ts';
+import { MAX_COURSE_TITLE } from '../game/course-file.ts';
 import type { EncodedRoute } from '../ui/routes.ts';
 import { readStored, writeStored } from '../ui/storage.ts';
 import {
   draftFromJson,
   draftRoutes,
   draftToJson,
+  fromCourse,
   isBlank,
   problems,
   toCourse,
@@ -50,6 +52,31 @@ export function deleteDraft(id: string): boolean {
   const all = stored();
   const others = all.filter((json) => draftFromJson(json)?.id !== id);
   return others.length === all.length || writeStored(KEY, others);
+}
+
+/** `title` with the first number after it that no course in `titles` has. */
+function numbered(title: string, titles: ReadonlySet<string>): string {
+  for (let n = 2; ; n++) {
+    const tail = ` ${n}`;
+    const name = title.slice(0, MAX_COURSE_TITLE - tail.length).trimEnd() + tail;
+    if (!titles.has(name)) return name;
+  }
+}
+
+/**
+ * Keeps a course a room's host sent among your own. It keeps its id, and so
+ * its hash, unless one of yours has that id: then it is another version of
+ * that course, and goes beside it under an id and a title of its own. Never
+ * writes over a draft. Null if it could not be kept.
+ */
+export function saveReceived(course: Course): Course | null {
+  const drafts = loadDrafts();
+  const taken = drafts.some((draft) => draft.id === course.id);
+  const title = taken ? numbered(course.title, new Set(drafts.map((d) => d.title))) : course.title;
+  // An id that is not one of ours gives a draft a new one.
+  const draft = { ...fromCourse(taken ? { ...course, id: 'copy', title } : course), fileId: '' };
+  if (isBlank(draft) || problems(draft).length > 0 || !saveDraft(draft)) return null;
+  return toCourse(draft);
 }
 
 /** A draft that can be played: its course, and the clears recorded for its rooms. */

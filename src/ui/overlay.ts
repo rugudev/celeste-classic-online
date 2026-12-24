@@ -15,6 +15,8 @@ export interface OverlayCallbacks {
   onPickCourse(id: string): void;
   /** A room's host or a solo climber asked to switch course. */
   onSwitchCourse(): void;
+  /** Keep the room's course among your own. */
+  onSaveCourse(): void;
   onHost(name: string): void;
   onJoin(code: string, name: string): void;
   onLeave(): void;

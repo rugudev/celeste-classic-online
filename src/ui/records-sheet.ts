@@ -123,7 +123,11 @@ export class RecordsSheet {
     const words = el('span', 'records-words');
     words.append(
       el('span', 'records-title', course.title),
-      el('span', 'records-note', `${roomCount(course.rooms)}${course.mine ? ', yours' : ''}`),
+      el(
+        'span',
+        'records-note',
+        `${roomCount(course.rooms)}${course.author ? `, by ${course.author}` : ''}`,
+      ),
     );
     name.append(courseFrame(course, 'records-pic', 'course-square-art'), words);
     const mark = el('span', 'records-mark');

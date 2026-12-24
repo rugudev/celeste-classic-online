@@ -26,7 +26,13 @@ import {
 } from '../src/editor/palette.ts';
 import { allowedSide, resizeLevel } from '../src/editor/resize.ts';
 import { jsonText } from '../src/editor/json-text.ts';
-import { deleteDraft, loadDrafts, loadPlayableCourses, saveDraft } from '../src/editor/saved.ts';
+import {
+  deleteDraft,
+  loadDrafts,
+  loadPlayableCourses,
+  saveDraft,
+  saveReceived,
+} from '../src/editor/saved.ts';
 import { courseHash, parseCourse, serializeCourse } from '../src/game/course-file.ts';
 import { CART_TYPES, Message, PlayerSpawn } from '../src/game/objects/index.ts';
 import { World } from '../src/game/world.ts';
@@ -251,6 +257,67 @@ describe('drafts', () => {
     expect(draftFromJson({ ...draftToJson(draft), id: 'tutorial' })).toBeNull();
     expect(draftFromJson({ ...draftToJson(draft), levels: [] })).toBeNull();
     expect(draftFromJson('nonsense')).toBeNull();
+  });
+});
+
+describe('a course saved from a friend’s room', () => {
+  const sent = { ...toCourse(fromCourse(tutorial)), title: 'Cinder Caves', author: 'juniper' };
+
+  it('is kept as it was sent: its id, its fingerprint and who made it', () => {
+    const kept = saveReceived(sent);
+    expect(kept && courseHash(kept)).toBe(courseHash(sent));
+    expect(kept).toMatchObject({ id: sent.id, author: 'juniper' });
+    expect(loadPlayableCourses().map((c) => courseHash(c.course))).toEqual([courseHash(sent)]);
+  });
+
+  it('goes beside one of yours with its id, and never over it', () => {
+    saveReceived(sent);
+    const first = JSON.stringify(loadDrafts()[0]);
+    const again = saveReceived(sent);
+    expect(again?.id).toMatch(/^my-/);
+    expect(again?.id).not.toBe(sent.id);
+    expect(again?.title).toBe('Cinder Caves 2');
+    expect(saveReceived({ ...sent, title: 'Cinder Caves' })?.title).toBe('Cinder Caves 3');
+    expect(loadDrafts()).toHaveLength(3);
+    expect(JSON.stringify(loadDrafts()[2])).toBe(first);
+    const long = saveReceived({ ...sent, title: 'x'.repeat(40) });
+    expect(long?.title).toBe(`${'x'.repeat(38)} 2`);
+  });
+
+  it('never takes the id of a course that comes with the game', () => {
+    const kept = saveReceived({ ...sent, id: 'classic' });
+    expect(kept?.id).toMatch(/^my-/);
+    expect(loadDrafts()[0].fileId).toBe('');
+  });
+
+  it('says when it could not be kept', () => {
+    const store = new MemoryStorage();
+    store.broken = true;
+    (globalThis as { localStorage?: unknown }).localStorage = store;
+    expect(saveReceived(sent)).toBeNull();
+    // Two places to land: the editor would not call it playable.
+    const [room, ...rest] = sent.levels;
+    const tiles = room.tiles.slice();
+    tiles[0] = tiles[1] = PlayerSpawn.tile;
+    store.broken = false;
+    expect(saveReceived({ ...sent, levels: [{ ...room, tiles }, ...rest] })).toBeNull();
+    expect(loadDrafts()).toEqual([]);
+  });
+});
+
+describe('who made a course', () => {
+  it('starts as the name given, and alone is not worth keeping', () => {
+    const draft = newDraft(Math.random, 'robin');
+    expect(toCourse(draft).author).toBe('robin');
+    expect(saveDraft(draft)).toBe(true);
+    expect(loadDrafts()).toEqual([]);
+    expect(toCourse({ ...draft, author: ' ' })).not.toHaveProperty('author');
+  });
+
+  it('is nobody in drafts from before there was one', () => {
+    const { author, ...old } = draftToJson(newDraft(Math.random, 'robin'));
+    expect(author).toBe('robin');
+    expect(draftFromJson(old)?.author).toBe('');
   });
 });
 

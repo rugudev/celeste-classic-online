@@ -360,7 +360,7 @@ button.shelf-step[aria-disabled='true']:focus-visible {
   outline-offset: 2px;
 }
 
-/* A built-in course's printed sticker: its name along the top, in a band. */
+/* The label: the title, the course's first room, and who made it in a band. */
 .shelf-cart-label {
   display: flex;
   flex-direction: column;
@@ -370,15 +370,9 @@ button.shelf-step[aria-disabled='true']:focus-visible {
   box-shadow: 0 3px 0 rgba(0, 0, 0, 0.45);
 }
 
-.shelf-cart-label > .shelf-cart-name {
-  padding: 1px 3px;
-  background: #c2c3c7;
-}
-
-/* Yours: a paper label taped on, a little askew (--tilt from course-shelf.ts),
-   its name under the picture. */
-.shelf-cart-label.shelf-cart-taped {
-  position: relative;
+/* A custom course's: a paper label stuck on by hand, a little askew (--tilt
+   from course-shelf.ts). */
+.shelf-cart-label.shelf-cart-stuck {
   margin-top: 2px;
   padding: 3px;
   border: 0;
@@ -388,55 +382,27 @@ button.shelf-step[aria-disabled='true']:focus-visible {
   rotate: var(--tilt, 0deg);
 }
 
-.shelf-cart-taped > .shelf-cart-name {
-  padding: 1px 0 0;
-  color: #1d2b53;
-  background: none;
-}
-
-.shelf-cart-tape {
-  position: absolute;
-  z-index: 1;
-  top: -6px;
-  left: 50%;
-  width: 44px;
-  height: 11px;
-  margin-left: -22px;
-  font-size: 8px;
-  font-weight: 700;
-  line-height: 11px;
-  letter-spacing: 0.06em;
-  color: #000;
-  background: #ffa300;
-  box-shadow:
-    inset 0 -2px 0 rgba(0, 0, 0, 0.28),
-    0 1px 0 rgba(0, 0, 0, 0.4);
-  rotate: calc(var(--tilt, 0deg) * -1.5);
-}
-
+/* A little of the room's top and bottom is cut off, to leave room for the band. */
 .shelf-cart-pic {
   position: relative;
   display: block;
-  aspect-ratio: 1;
-  margin: 1px;
+  height: 59px;
+  overflow: hidden;
   background: #000;
-}
-
-.shelf-cart-taped > .shelf-cart-pic {
-  margin: 0;
 }
 
 .shelf-cart-art {
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: cover;
   image-rendering: pixelated;
 }
 
 .shelf-cart-rooms {
   position: absolute;
   left: 2px;
-  bottom: 2px;
+  top: 2px;
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -448,17 +414,28 @@ button.shelf-step[aria-disabled='true']:focus-visible {
   background: rgba(0, 0, 0, 0.8);
 }
 
-.shelf-cart-name {
-  font-size: 10px;
+.shelf-cart-line {
   font-weight: 700;
-  line-height: 1.2;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.shelf-cart-name {
+  padding: 1px 3px;
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.shelf-cart-author {
+  flex: none;
+  padding: 0 2px;
+  font-size: 9px;
+  line-height: 13px;
+}
+
 /* A long name's copy, there only while it goes round. */
-.shelf-cart-name-copy {
+.shelf-cart-copy {
   display: none;
   padding-left: 24px;
 }
@@ -473,14 +450,14 @@ button.shelf-step[aria-disabled='true']:focus-visible {
   text-overflow: clip;
 }
 
-.shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-name-text,
-.shelf-cart:hover .shelf-cart-long .shelf-cart-name-text {
+.shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-text,
+.shelf-cart:hover .shelf-cart-long .shelf-cart-text {
   display: inline-block;
   animation: shelf-name-turn var(--turn-time, 6s) linear infinite;
 }
 
-.shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-name-copy,
-.shelf-cart:hover .shelf-cart-long .shelf-cart-name-copy {
+.shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-copy,
+.shelf-cart:hover .shelf-cart-long .shelf-cart-copy {
   display: inline;
 }
 
@@ -559,7 +536,7 @@ button.shelf-tag {
   letter-spacing: 0.04em;
   white-space: nowrap;
   color: #000;
-  background: #c2c3c7;
+  background: var(--kind, #c2c3c7);
   border: 0;
   border-radius: 0;
   /* The string's length: each tag hangs lower than the last. */
@@ -582,7 +559,9 @@ button.shelf-tag::before {
   border-left: 1px dashed #c2c3c7;
 }
 
+/* BUILT-IN and CUSTOM, in the colours of those courses' bands. */
 button.shelf-tag:nth-child(2) {
+  --kind: var(--builtin);
   --drop: 14px;
   rotate: 4deg;
 }
@@ -590,6 +569,7 @@ button.shelf-tag:nth-child(2) {
 /* The last, below the others: its string comes down between them, from a
    left set in course-shelf.ts. */
 button.shelf-tag.shelf-tag-low {
+  --kind: var(--custom);
   --drop: 34px;
   position: absolute;
   top: 0;
@@ -598,7 +578,7 @@ button.shelf-tag.shelf-tag-low {
 }
 
 .shelf-tag-count {
-  color: #5f574f;
+  color: #1d2b53;
 }
 
 /* The one in use hangs straight, in red. */
@@ -624,7 +604,7 @@ button.shelf-tag:focus-visible {
   outline-offset: 2px;
 }
 
-/* YOURS before there is a course of your own: greyed out, and it stays
+/* CUSTOM before there is a custom course: greyed out, and it stays
    crooked and grey under the mouse. */
 button.shelf-tag:disabled,
 button.shelf-tag:disabled:hover {
@@ -641,21 +621,20 @@ button.shelf-tag:disabled:hover {
   text-overflow: ellipsis;
 }
 
-:where(.still) .shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-name-text,
-:where(.still) .shelf-cart:hover .shelf-cart-long .shelf-cart-name-text {
+:where(.still) .shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-text,
+:where(.still) .shelf-cart:hover .shelf-cart-long .shelf-cart-text {
   display: inline;
   animation: none;
 }
 
-:where(.still) .shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-name-copy,
-:where(.still) .shelf-cart:hover .shelf-cart-long .shelf-cart-name-copy {
+:where(.still) .shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-copy,
+:where(.still) .shelf-cart:hover .shelf-cart-long .shelf-cart-copy {
   display: none;
 }
 
-/* Nothing caught mid-motion: the loose ones and the taped labels stand straight. */
+/* Nothing caught mid-motion: the loose ones and the stuck-on labels stand straight. */
 :where(.still) .shelf-cart-body,
-:where(.still) .shelf-cart-label.shelf-cart-taped,
-:where(.still) .shelf-cart-tape {
+:where(.still) .shelf-cart-label.shelf-cart-stuck {
   rotate: none;
 }
 

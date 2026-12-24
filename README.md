@@ -16,6 +16,10 @@ sideways, up and diagonally, springs, balloons and crumbling blocks), then
 two that put them together. Courses are JSON files in `public/courses/`,
 played by the same engine as the mountain.
 
+The tag at the foot of a course says who made it: green for the ones that come
+with the game, orange for custom ones. The editor has a field for the author.
+Playing a friend's course in their room, SAVE keeps a copy among your own.
+
 A course can carry recorded clears of its rooms, in an optional `routes`
 field. They prove those rooms can be finished, and when the course is picked
 the race behind the title card plays them. The editor (`/editor.html`)

@@ -3,7 +3,7 @@ import { isLanding, showsLandingPage, type LandingScreen, type ScreenName } from
 import type { ConnectionError } from '../net/connection.ts';
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
-import { editorLink, roomCount, showBests, type CourseCard } from './course-card.ts';
+import { editorLink, roomCount, showAuthor, showBests, type CourseCard } from './course-card.ts';
 import { CourseGrid } from './course-grid.ts';
 import { CourseShelf } from './course-shelf.ts';
 import { button, el } from './dom.ts';
@@ -75,6 +75,7 @@ export class Landing {
   private readonly choiceThumb = el('img', 'course-banner-pic');
   private readonly choiceName = el('span', 'course-choice-name');
   private readonly choiceRooms = el('span');
+  private readonly choiceAuthor = el('span', 'course-choice-author');
   private readonly choiceBests = el('span', 'course-choice-bests');
   /** The course page: every course as a square of its first room, the chosen one lit. */
   private readonly courseGrid = new CourseGrid((id) => this.pickCourse(id));
@@ -282,7 +283,7 @@ export class Landing {
     const rooms = el('span', 'course-choice-rooms');
     rooms.append(flagIcon(2), this.choiceRooms);
     const text = el('span', 'course-choice-text');
-    text.append(this.choiceName, rooms, this.choiceBests);
+    text.append(this.choiceName, rooms, this.choiceBests, this.choiceAuthor);
     // The call to action, in words, in the bottom right corner.
     this.choiceOpen.append(this.choiceThumb, text, el('span', 'course-go', 'CHANGE COURSE >'));
   }
@@ -315,9 +316,10 @@ export class Landing {
     this.choiceName.textContent = course.title.toUpperCase();
     this.choiceRooms.textContent = rooms;
     showBests(this.choiceBests, course);
+    showAuthor(this.choiceAuthor, course);
     this.choiceOpen.setAttribute(
       'aria-label',
-      `Course: ${course.title}, ${rooms}. See all courses`,
+      `Course: ${course.title}${course.author ? ` by ${course.author}` : ''}, ${rooms}. See all courses`,
     );
     this.choiceOpen.title = 'See all courses';
   }

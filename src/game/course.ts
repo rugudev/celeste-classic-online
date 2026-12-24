@@ -94,6 +94,8 @@ export interface Course {
   readonly formatVersion: number;
   readonly id: string;
   readonly title: string;
+  /** Who made it, for its tag. Missing if they did not say. */
+  readonly author?: string;
   /**
    * Played in order. The climb is everything before `summitLevel`; levels
    * after the summit are not part of it (the cart's title screen is one).

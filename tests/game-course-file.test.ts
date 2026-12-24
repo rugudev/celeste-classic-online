@@ -7,6 +7,7 @@ import {
   CourseError,
   parseCourse,
   serializeCourse,
+  textHash,
   type CourseJson,
 } from '../src/game/course-file.ts';
 import { CART_TYPES, Message, PlayerSpawn } from '../src/game/objects/index.ts';
@@ -33,6 +34,19 @@ describe('course files', () => {
     const json = serializeCourse(classic);
     json.levels[0] = { ...json.levels[0], title: 'changed' };
     expect(courseHash(parseCourse(json))).not.toBe(courseHash(classic));
+  });
+
+  it('say who made them, without it counting in the fingerprint', () => {
+    const plain = parseCourse(fixture());
+    const course = parseCourse({ ...fixture(), author: ' juniper ' });
+    expect(course.author).toBe('juniper');
+    expect(serializeCourse(course).author).toBe('juniper');
+    // Builds from before there was one hash the course as it is without it.
+    expect(courseHash(course)).toBe(courseHash(plain));
+    expect(courseHash(plain)).toBe(textHash(JSON.stringify(serializeCourse(plain))));
+    expect(parseCourse({ ...fixture(), author: '  ' })).not.toHaveProperty('author');
+    expect(() => parseCourse({ ...fixture(), author: 'x'.repeat(25) })).toThrow(CourseError);
+    expect(() => parseCourse({ ...fixture(), author: 7 })).toThrow(CourseError);
   });
 
   it('play: the test course loads its levels, props and summit', () => {

@@ -21,6 +21,33 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* Keeps the room's course, then says it is kept. */
+button.course-save {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 9px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  border-radius: 0;
+}
+
+button.course-save:disabled,
+button.course-save:disabled:hover {
+  opacity: 1;
+  cursor: default;
+  background: none;
+  border-color: transparent;
+}
+
+.course-save-tick {
+  color: #00e436;
+}
+
 /* The course, in the head beside the room code or on its own. */
 .console-course {
   flex: 1;

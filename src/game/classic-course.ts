@@ -79,6 +79,7 @@ export function classicCourse(map: MapData): Course {
     formatVersion: COURSE_FORMAT,
     id: 'classic',
     title: 'Celeste Classic',
+    author: 'Maddy & Noel',
     levels,
     titleLevel: TITLE_LEVEL,
     summitLevel: SUMMIT_LEVEL,

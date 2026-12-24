@@ -51,6 +51,7 @@ const MAX_RAIL_WAIT = 300;
 /** Further than any rail goes; past its own end, a piece sets off from there. */
 const MAX_RAIL_START = 65535;
 export const MAX_COURSE_TITLE = 40;
+export const MAX_COURSE_AUTHOR = 24;
 export const MAX_LEVEL_TITLE = 24;
 export const MAX_PROP_TEXT = 200;
 export const MAX_LEVEL_LABEL = 12;
@@ -82,6 +83,7 @@ export interface CourseJson {
   formatVersion: number;
   id: string;
   title: string;
+  author?: string;
   levels: LevelJson[];
   titleLevel?: number;
   summitLevel: number;
@@ -126,6 +128,7 @@ export function serializeCourse(course: Course): CourseJson {
     formatVersion: course.formatVersion,
     id: course.id,
     title: course.title,
+    ...(course.author === undefined ? {} : { author: course.author }),
     levels: course.levels.map((level) => ({
       width: level.width,
       height: level.height,
@@ -154,10 +157,12 @@ export function serializeCourse(course: Course): CourseJson {
 
 /**
  * A short fingerprint of a course's content. Peers compare it to be sure they
- * are playing the same rooms, not just courses with the same name.
+ * are playing the same rooms, not just courses with the same name. The author is
+ * left out: builds from before there was one drop it from a course they are
+ * sent, and would refuse a room whose hash counted it.
  */
 export function courseHash(course: Course): string {
-  return textHash(JSON.stringify(serializeCourse(course)));
+  return textHash(JSON.stringify({ ...serializeCourse(course), author: undefined }));
 }
 
 /** A short fingerprint of `text`. Not a security measure: cyrb53, a fast 53-bit string hash. */
@@ -375,6 +380,10 @@ export function parseCourse(json: unknown): Course {
     throw new CourseError('the course id should be lowercase letters, digits and dashes');
   }
   const title = cleanText(json.title, MAX_COURSE_TITLE, 'the course title');
+  const author =
+    json.author === undefined
+      ? ''
+      : cleanText(json.author, MAX_COURSE_AUTHOR, "the author's name").trim();
   if (!Array.isArray(json.levels) || json.levels.length === 0) {
     throw new CourseError('a course needs at least one level');
   }
@@ -404,6 +413,7 @@ export function parseCourse(json: unknown): Course {
     formatVersion: formatFor(levels),
     id: json.id,
     title,
+    ...(author ? { author } : {}),
     levels,
     ...(json.titleLevel === undefined ? {} : { titleLevel: json.titleLevel }),
     summitLevel: json.summitLevel,

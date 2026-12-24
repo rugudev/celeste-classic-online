@@ -10,6 +10,7 @@ import {
   describeCourse,
   finishedMark,
   inFilter,
+  showAuthor,
   showBests,
   type CourseCard,
   type CourseFilter,
@@ -109,11 +110,11 @@ export class CourseGrid {
     this.onPick(id);
   }
 
-  /** The tabs, only once there are courses of your own to tell apart. */
+  /** The tabs, only once there are custom courses to tell apart. */
   private fillTabs(): void {
-    const anyMine = this.courses.some((c) => c.mine);
-    if (!anyMine) this.tab = 'all';
-    this.tabs.classList.toggle('hidden', !anyMine);
+    const anyCustom = this.courses.some((c) => c.custom);
+    if (!anyCustom) this.tab = 'all';
+    this.tabs.classList.toggle('hidden', !anyCustom);
     this.tabs.replaceChildren(
       ...courseFilters(this.courses).map(({ filter, label, count }) => {
         const b = button('course-tab', undefined, () => {
@@ -143,7 +144,9 @@ export class CourseGrid {
         // How long a climb it is: the summit flag and the number of rooms.
         const size = el('span', 'course-rooms');
         size.append(flagIcon(2), String(course.rooms));
-        pic.append(size);
+        const author = el('span', 'course-square-author');
+        showAuthor(author, course);
+        pic.append(size, author);
         b.append(pic, el('span', 'course-square-name', course.title));
         return b;
       }),
