@@ -1,0 +1,352 @@
+/* -- from the landing page into a climb, and back (ui/changeover.ts) ------- */
+
+/* Timed in the simulation's ticks: the circle on the screen is drawn on them. */
+body {
+  --tick: 33.333ms;
+  /* What comes and goes is timed in these. */
+  --beat: calc(var(--tick) * 1.5);
+  /* How long the opening room has to itself before the rest comes. */
+  --lead: calc(var(--tick) * 9);
+  --ease-in-place: cubic-bezier(0.33, 1, 0.68, 1);
+  --ease-away: cubic-bezier(0.32, 0, 0.67, 0);
+}
+
+/* The plug: well up, a held breath, a quick drop, and home. The cartridge's foot goes behind the
+   rail, where its button clips it. */
+body:is(.is-plugging, .is-plugged) .shelf-cart[aria-pressed='true'] .shelf-cart-body {
+  translate: 0 30px;
+  transition: none;
+}
+
+/* Room above the button for the lift. */
+body.is-plugging .shelf-cart[aria-pressed='true'] {
+  clip-path: inset(-80px -12px 0);
+  transition: none;
+}
+
+body.is-plugging .shelf-cart[aria-pressed='true'] .shelf-cart-body {
+  animation: plug-in calc(var(--tick) * 19) linear;
+}
+
+@keyframes plug-in {
+  0% {
+    translate: 0 0;
+    animation-timing-function: var(--ease-in-place);
+  }
+  42% {
+    translate: 0 -52px;
+  }
+  79% {
+    translate: 0 -56px;
+    animation-timing-function: var(--ease-away);
+  }
+  100% {
+    translate: 0 36px;
+  }
+}
+
+/* With no shelf, the course's banner on the card is what is pressed in. */
+body.is-plugging .course-banner {
+  animation: press-in calc(var(--tick) * 19) linear forwards;
+}
+
+@keyframes press-in {
+  0% {
+    scale: 1;
+    animation-timing-function: var(--ease-in-place);
+  }
+  42% {
+    scale: 1.05;
+  }
+  79% {
+    scale: 1.055;
+    animation-timing-function: var(--ease-away);
+  }
+  100% {
+    scale: 0.93;
+  }
+}
+
+body.is-plugged .shelf-rail {
+  background: #83769c;
+}
+
+body.is-plugged .shelf-rail-light {
+  box-shadow: 0 0 10px 3px var(--fg);
+}
+
+body.is-plugged .shelf-cart[aria-pressed='true'] .shelf-cart-body {
+  animation:
+    plug-lit calc(var(--tick) * 2) steps(1),
+    plug-home calc(var(--tick) * 2);
+}
+
+@keyframes plug-lit {
+  from {
+    filter: brightness(1.5);
+  }
+}
+
+@keyframes plug-home {
+  from {
+    translate: 0 36px;
+  }
+}
+
+/* The jolt it gives the screen and the shelf. */
+body.is-plugged #stage.wide-game :is(#screen, .course-shelf) {
+  animation: plug-jolt calc(var(--tick) * 3) steps(1);
+}
+
+@keyframes plug-jolt {
+  0% {
+    translate: 0 8px;
+  }
+  33% {
+    translate: 0 5px;
+  }
+  66% {
+    translate: 0 2px;
+  }
+}
+
+.plug-dust {
+  position: absolute;
+  z-index: 11;
+  left: 50%;
+  top: calc(var(--shelf-over) + var(--cart-half) - 6px);
+}
+
+.plug-dust i {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  background: var(--fg);
+  opacity: 0;
+  animation: plug-dust calc(var(--tick) * 8) steps(8);
+}
+
+.plug-dust i:nth-child(even) {
+  background: #c2c3c7;
+}
+
+@keyframes plug-dust {
+  0% {
+    opacity: 1;
+    translate: var(--from) 0;
+  }
+  50% {
+    translate: calc((var(--from) + var(--to)) / 2) var(--up);
+  }
+  100% {
+    opacity: 1;
+    translate: var(--to) 0;
+  }
+}
+
+/* The shelf falls off the page, the furthest cartridges first and the one in
+   the rail last; on the way back it comes up. */
+@keyframes shelf-fall {
+  to {
+    transform: translateY(190px);
+  }
+}
+
+body.is-starting .course-shelf {
+  pointer-events: none;
+}
+
+body.is-starting #stage .course-shelf::before {
+  display: none;
+}
+
+body.is-starting .shelf-cart {
+  animation: shelf-fall calc(var(--beat) * 5)
+    calc(var(--lead) + var(--tick) + var(--beat) * (var(--z) - 2)) var(--ease-away) both;
+}
+
+body.is-starting :is(.shelf-tags, .shelf-maker, .shelf-step, .shelf-all, .shelf-bests) {
+  animation: shelf-fall calc(var(--beat) * 5) calc(var(--lead) + var(--tick)) var(--ease-away) both;
+}
+
+body.is-starting :is(.shelf-cart[aria-pressed='true'], .shelf-rail) {
+  animation: shelf-fall calc(var(--beat) * 6) calc(var(--lead) + var(--beat) * 9) var(--ease-away)
+    both;
+}
+
+body.is-ending .shelf-cart {
+  animation: shelf-fall calc(var(--beat) * 7) calc(var(--beat) * (8 - var(--z))) var(--ease-away)
+    reverse both;
+}
+
+body.is-ending :is(.shelf-tags, .shelf-maker, .shelf-step, .shelf-all, .shelf-bests) {
+  animation: shelf-fall calc(var(--beat) * 6) calc(var(--beat) * 6) var(--ease-away) reverse both;
+}
+
+body.is-ending :is(.shelf-cart[aria-pressed='true'], .shelf-rail) {
+  animation: shelf-fall calc(var(--beat) * 6) var(--ease-away) reverse both;
+}
+
+/* It comes up plugged in, and out as the circle closes on it. */
+body.is-ending .shelf-cart[aria-pressed='true'] .shelf-cart-body {
+  animation: plug-out calc(var(--beat) * 5) calc(var(--beat) * 13) var(--ease-in-place) backwards;
+}
+
+@keyframes plug-out {
+  0% {
+    translate: 0 30px;
+  }
+  60% {
+    translate: 0 -24px;
+  }
+  100% {
+    translate: 0 0;
+  }
+}
+
+/* What a climb has comes in over what was there. */
+@keyframes come-from {
+  from {
+    transform: translate(var(--come-x, 0), var(--come-y, 0));
+  }
+}
+
+body.is-starting .game-console {
+  --come-x: var(--panel-out);
+
+  animation: come-from calc(var(--beat) * 8) calc(var(--lead) + var(--tick)) var(--ease-in-place)
+    backwards;
+}
+
+body.is-starting #topbar > :not(.wordmark, .hb-trail),
+body.is-starting #topbar > .hb-trail > * {
+  animation: drop-in calc(var(--beat) * 6) calc(var(--lead) + var(--beat) * 3) var(--ease-in-place)
+    backwards;
+}
+
+/* Where the trail takes the name's place, the name stays until it does. */
+body.is-starting #topbar:has(.hb-trail) .wordmark {
+  display: block;
+  position: absolute;
+  animation: name-off calc(var(--lead) + var(--beat) * 4) steps(1) forwards;
+}
+
+@keyframes name-off {
+  to {
+    visibility: hidden;
+  }
+}
+
+/* By `translate`: the climb's trail in the bar has a transform of its own. */
+@keyframes drop-in {
+  from {
+    translate: 0 -90px;
+  }
+}
+
+body.is-starting .climb-clock > * {
+  --come-x: 240px;
+
+  animation: come-from calc(var(--beat) * 7) calc(var(--lead) + var(--beat) * 6)
+    var(--ease-in-place) backwards;
+}
+
+body.is-starting .climb-clock > :nth-child(2) {
+  animation-delay: calc(var(--lead) + var(--beat) * 8);
+}
+
+body.is-starting .climb-clock > :nth-child(3) {
+  animation-delay: calc(var(--lead) + var(--beat) * 10);
+}
+
+body.is-starting #canvas-col > .controls {
+  --come-y: 70px;
+
+  animation: come-from calc(var(--beat) * 7) calc(var(--lead) + var(--beat) * 12)
+    var(--ease-in-place) backwards;
+}
+
+/* The old card: under the panel that comes in over it, or, where the climb has
+   no panel, down out of the way of the game and the pad that takes its place. */
+#stage > .left-card {
+  z-index: 0;
+}
+
+.left-card.falling {
+  display: contents;
+}
+
+.left-card.falling > .screen {
+  position: fixed;
+  z-index: 4;
+  box-sizing: border-box;
+  max-height: none;
+  overflow: hidden;
+  pointer-events: none;
+  animation: card-down calc(var(--beat) * 8) var(--ease-away) both;
+}
+
+@keyframes card-down {
+  to {
+    transform: translateY(110vh);
+  }
+}
+
+body.is-ending #stage:not(.wide-landing) > .overlay.landing > .screen {
+  animation: card-down calc(var(--beat) * 9) var(--ease-away) reverse backwards;
+}
+
+body.is-starting #touch,
+body.is-starting #hud {
+  animation: pad-up calc(var(--beat) * 10) calc(var(--tick) * 5) var(--ease-in-place) backwards;
+}
+
+/* With no pad, all that is there are the keys, which come last. */
+body.is-starting:not(.touch-mode) #hud {
+  animation-delay: calc(var(--lead) + var(--beat) * 12);
+}
+
+@keyframes pad-up {
+  from {
+    transform: translateY(110%);
+    opacity: 0;
+  }
+}
+
+/* The old panel, off the way it came. */
+.left-panel {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+  animation: panel-off calc(var(--beat) * 9) var(--ease-away) both;
+}
+
+@keyframes panel-off {
+  to {
+    transform: translateX(var(--panel-out));
+  }
+}
+
+/* The mountain goes dark and the night comes up out of it, or the other way
+   round, in the few steps a PICO-8 has. */
+#stage > .left-backdrop {
+  position: absolute;
+  z-index: 0;
+  image-rendering: pixelated;
+  pointer-events: none;
+  animation: backdrop-dark calc(var(--beat) * 6) steps(4) forwards;
+}
+
+body:is(.is-starting, .is-ending) #backdrop {
+  animation: backdrop-dark calc(var(--beat) * 6) calc(var(--beat) * 6) steps(4) reverse both;
+}
+
+@keyframes backdrop-dark {
+  99% {
+    visibility: visible;
+  }
+  to {
+    filter: brightness(0);
+    visibility: hidden;
+  }
+}

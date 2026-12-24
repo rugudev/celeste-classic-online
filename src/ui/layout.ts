@@ -4,9 +4,8 @@ import { BestNotice } from './best-notice.ts';
 import { ClimbClock } from './climb-clock.ts';
 import { HeightBar } from './height-bar.ts';
 import type { Overlay } from './overlay.ts';
+import { stageMode } from './screens.ts';
 
-/** From this window width landing and gameplay lay out in two columns (style.css). */
-const WIDE_LANDING = 1100;
 /** Shared by the canvas sizing calculations and the CSS layout. */
 const CONSOLE_WIDTH = 368;
 const CONSOLE_GAP = 28;
@@ -119,20 +118,25 @@ export function createLayout(
    * integer canvas sizing, the desktop left console, anchored mountain gauge,
    * and the pixel-grid backdrop (mountain on landing, quiet stars in game).
    * Run every frame; it measures, and only resizes or repaints on change.
+   * `shelfFalling` keeps the course shelf up into a wide climb, for its way out.
    */
-  const layoutStage = (overlay: Overlay): boolean => {
-    const enoughSpace = stage.clientWidth >= WIDE_LANDING;
-    const wideLand = overlay.landing && enoughSpace;
-    const widePlay = overlay.inGame && !overlay.isTouchMode && enoughSpace;
+  const layoutStage = (overlay: Overlay, shelfFalling = false): boolean => {
+    const {
+      wideLanding: wideLand,
+      widePlay,
+      shelf,
+    } = stageMode(
+      overlay.current,
+      overlay.cards.landingScreen,
+      overlay.isTouchMode,
+      stage.clientWidth,
+    );
     const nextWide = widePlay || wideLand;
     overlay.setWideGame(nextWide);
     stage.classList.toggle('in-game', overlay.inGame);
     stage.classList.toggle('wide-game', widePlay);
     stage.classList.toggle('wide-landing', wideLand);
-    // Over the screen's foot, and only for choosing a course: an invitation's
-    // course is the host's.
-    const shelf = wideLand && overlay.cards.current === 'title';
-    stage.classList.toggle('with-shelf', shelf);
+    stage.classList.toggle('with-shelf', shelf || (shelfFalling && widePlay));
     if (wide !== nextWide) {
       wide = nextWide;
       resize();

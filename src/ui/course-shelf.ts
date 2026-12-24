@@ -161,7 +161,7 @@ export class CourseShelf {
    */
   arrowKey(e: KeyboardEvent): boolean {
     const by = arrowStep(e);
-    if (by === 0 || !this.root.checkVisibility()) return false;
+    if (by === 0 || this.root.inert || !this.root.checkVisibility()) return false;
     if (e.target instanceof Node && this.root.contains(e.target)) return false;
     e.preventDefault();
     this.step(by);

@@ -3,16 +3,11 @@ import { VERSION_LABEL } from '../version.ts';
 import { Controls } from './controls.ts';
 import { GameConsole } from './console.ts';
 import { Landing, type Invite } from './landing.ts';
+import { isInGame, type ScreenName } from './screens.ts';
 import { pixelText, uiIcon } from './icons.ts';
 import type { ConnectionError } from '../net/connection.ts';
 import { button, el, releaseOnClick } from './dom.ts';
 import type { Preferences } from './settings.ts';
-
-export type ScreenName = 'title' | 'invite' | 'connecting' | 'solo' | 'playing' | 'error';
-/** The screens where the game itself is running and taking input. */
-function isInGame(screen: ScreenName): boolean {
-  return screen === 'solo' || screen === 'playing';
-}
 
 export interface OverlayCallbacks {
   onSolo(): void;
@@ -246,7 +241,7 @@ export class Overlay {
     return this.cards.current;
   }
 
-  /** Whether a landing screen (title or invite) is up. */
+  /** Whether a landing screen (title or invite) is up. Not while connecting. */
   get landing(): boolean {
     return this.cards.landing;
   }

@@ -1,4 +1,5 @@
-import type { OverlayCallbacks, ScreenName } from './overlay.ts';
+import type { OverlayCallbacks } from './overlay.ts';
+import { isLanding, showsLandingPage, type LandingScreen, type ScreenName } from './screens.ts';
 import type { ConnectionError } from '../net/connection.ts';
 import { MAX_NAME_LENGTH, sanitiseName } from '../net/protocol.ts';
 import { CODE_LENGTH, normaliseRoomCode } from '../net/transport.ts';
@@ -53,14 +54,16 @@ export class Landing {
     this.callbacks.onOpenRecords(),
   );
   private readonly inviteView = el('div', 'screen');
-  private readonly connectingView = el('div', 'screen');
+  /**
+   * What the card says while connecting: laid over the card the connection was
+   * started from, in place of its body, so the card keeps its size and place.
+   */
+  private readonly connectingBody = el('div', 'title-body connecting');
   private readonly errorView = el('div', 'screen');
-  private readonly views: Readonly<Partial<Record<ScreenName, HTMLElement>>> = {
-    title: this.titleView,
-    invite: this.inviteView,
-    connecting: this.connectingView,
-    error: this.errorView,
-  };
+  private readonly titleSteps = el('div', 'title-steps');
+  /** The invitation's own body, which connecting takes the place of. */
+  private readonly inviteBody = el('div', 'title-body');
+  private readonly inviteSteps = el('div', 'title-steps');
 
   /**
    * Which course solo play and hosting use: a banner of its first room with
@@ -106,6 +109,8 @@ export class Landing {
   private readonly errorActions = el('div', 'row actions');
   private readonly retryButton = button('primary modal-cta', 'TRY AGAIN', () => this.retry());
   private screen: ScreenName = 'title';
+  /** The landing screen shown last: connecting is shown on its card. */
+  private from: LandingScreen = 'title';
   get current(): ScreenName {
     return this.screen;
   }
@@ -124,7 +129,7 @@ export class Landing {
     this.buildInvite();
     this.buildConnecting();
     this.buildError();
-    this.panel.append(this.titleView, this.inviteView, this.connectingView, this.errorView);
+    this.panel.append(this.titleView, this.inviteView, this.errorView);
   }
 
   /**
@@ -239,32 +244,36 @@ export class Landing {
 
     // The steps share one cell of a grid, so the card is as tall as the
     // tallest and does not change size from one step to the next.
-    const steps = el('div', 'title-steps');
-    steps.append(this.titleChoose, this.titleTogether, this.titleCourses);
+    this.titleSteps.append(this.titleChoose, this.titleTogether, this.titleCourses);
     this.titleView.classList.add('lobby');
-    this.titleView.append(heading, steps, this.titleTools);
+    this.titleView.append(heading, this.titleSteps, this.titleTools);
     this.setTitleStep('choose');
   }
 
   setTitleStep(step: TitleStep): void {
     const from = this.titleStep;
     this.titleStep = step;
+    this.syncTitleStep();
+    if (step !== 'together') this.joinHint.textContent = '';
+    if (from === 'courses' && step === 'choose') this.choiceOpen.focus();
+    if (step === 'courses') this.courseGrid.focusChosen();
+  }
+
+  /** Shows the title card's step, or none of them while connecting. */
+  private syncTitleStep(): void {
+    const { titleStep: step } = this;
+    const connecting = this.screen === 'connecting';
     const shown: Record<TitleStep, HTMLElement> = {
       choose: this.titleChoose,
       together: this.titleTogether,
       courses: this.titleCourses,
     };
     for (const [name, body] of Object.entries(shown)) {
-      const on = name === step;
-      body.classList.toggle('step-off', !on);
-      // Out of the tab order and the accessibility tree while it only holds space.
-      body.inert = !on;
+      setStepOn(body, name === step && !connecting);
     }
+    setStepOn(this.titleTools, !connecting);
     this.backButton.classList.toggle('hidden', step === 'choose');
     this.recordsButton.classList.toggle('hidden', step !== 'choose');
-    if (step !== 'together') this.joinHint.textContent = '';
-    if (from === 'courses' && step === 'choose') this.choiceOpen.focus();
-    if (step === 'courses') this.courseGrid.focusChosen();
   }
 
   /** The title step's course banner: the room, the name and size, and where it leads. */
@@ -353,13 +362,9 @@ export class Landing {
     joinBtn.append(spriteIcon(this.sprites, KEY_SPRITE, 3), el('span', '', 'JOIN THE ROOM'));
     const homeBtn = button('modal-action', 'MAIN MENU', () => this.callbacks.onLeave());
     this.inviteView.classList.add('lobby');
-    this.inviteView.append(
-      this.inviteHeading,
-      this.inviteRoom,
-      this.inviteIdentity,
-      joinBtn,
-      homeBtn,
-    );
+    this.inviteBody.append(this.inviteRoom, this.inviteIdentity, joinBtn, homeBtn);
+    this.inviteSteps.append(this.inviteBody);
+    this.inviteView.append(this.inviteHeading, this.inviteSteps);
   }
 
   /**
@@ -383,7 +388,8 @@ export class Landing {
   private buildConnecting(): void {
     const heading = el('h2', 'modal-heading');
     heading.append(el('span', 'sr-only', 'connecting'), pixelText('connecting', 3));
-    this.connectingView.append(
+    this.connectingText.setAttribute('role', 'status');
+    this.connectingBody.append(
       heading,
       this.connectingText,
       button('modal-action', 'CANCEL', () => this.callbacks.onLeave()),
@@ -450,14 +456,16 @@ export class Landing {
   show(screen: ScreenName, detail: string) {
     const prev = this.screen;
     this.screen = screen;
-    const inGame = !this.views[screen];
+    if (isLanding(screen)) this.from = screen;
+    const { card } = this;
 
-    this.panel.classList.toggle('hidden', inGame);
-    // The landing screens let the room behind them show through.
-    this.panel.classList.toggle('landing', screen === 'title' || screen === 'invite');
-    for (const [name, view] of Object.entries(this.views)) {
-      view.classList.toggle('hidden', name !== screen);
+    this.panel.classList.toggle('hidden', card === null);
+    // The landing page lets the room behind it show through.
+    this.panel.classList.toggle('landing', showsLandingPage(screen));
+    for (const view of [this.titleView, this.inviteView, this.errorView]) {
+      view.classList.toggle('hidden', view !== card);
     }
+    this.showConnecting(screen === 'connecting', detail);
     // One nickname field, moved to whichever screen is asking for it.
     if (screen === 'title') {
       this.titleIdentity.append(this.identityRow);
@@ -473,20 +481,49 @@ export class Landing {
     } else if (screen === 'invite') {
       this.inviteIdentity.append(this.identityRow);
     }
-
-    if (screen === 'connecting') this.connectingText.textContent = detail || 'connecting...';
   }
 
-  /** Whether a landing screen (title or invite) is up. */
+  /**
+   * Swaps the card's body for the status and CANCEL, or back. Everything else
+   * on the page stays to look at, but only CANCEL can be used.
+   */
+  private showConnecting(on: boolean, detail: string): void {
+    if (on) {
+      (this.from === 'title' ? this.titleSteps : this.inviteSteps).append(this.connectingBody);
+      this.connectingText.textContent = detail || 'connecting...';
+    } else {
+      this.connectingBody.remove();
+    }
+    this.syncTitleStep();
+    setStepOn(this.inviteBody, !on);
+    this.shelf.root.inert = on;
+  }
+
+  /** Whether a landing screen (title or invite) is up. Not while connecting. */
   get landing(): boolean {
-    return this.screen === 'title' || this.screen === 'invite';
+    return isLanding(this.screen);
+  }
+
+  /** The landing screen shown last, whose page and card stay up while connecting. */
+  get landingScreen(): LandingScreen {
+    return this.from;
   }
 
   /** The card on show, to lay the page out around, or null in a game. */
   get card(): HTMLElement | null {
-    return this.views[this.screen] ?? null;
+    if (this.screen === 'error') return this.errorView;
+    if (!showsLandingPage(this.screen)) return null;
+    return this.from === 'title' ? this.titleView : this.inviteView;
   }
 }
+
+/** Shows a part of a card, or leaves only the space it takes. */
+function setStepOn(part: HTMLElement, on: boolean): void {
+  part.classList.toggle('step-off', !on);
+  // Out of the tab order and the accessibility tree while it only holds space.
+  part.inert = !on;
+}
+
 /** Reads one parameter from a `#key=value&...` URL hash. */
 function hashParam(hash: string, key: string): string | null {
   const match = new RegExp(`[#&]${key}=([^&]+)`, 'i').exec(hash);

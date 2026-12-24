@@ -108,8 +108,13 @@
   min-width: 0;
 }
 
-.title-body.step-off {
+.step-off {
   visibility: hidden;
+}
+
+/* The status, in the middle of the card it was started from. */
+.title-body.connecting {
+  justify-content: center;
 }
 
 /* -- course choice: the title step's button, and the course page ---------- */

@@ -1,6 +1,7 @@
 import { RoomChat } from './chat.ts';
 import { deviceIcon, editorIcon } from './icons.ts';
-import type { OverlayCallbacks, ScreenName } from './overlay.ts';
+import type { OverlayCallbacks } from './overlay.ts';
+import type { ScreenName } from './screens.ts';
 import { PICO8_PALETTE } from '../engine/palette.ts';
 import { ghostColour } from '../ghosts/render.ts';
 import type { PeerView } from '../net/session.ts';

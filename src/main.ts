@@ -39,6 +39,7 @@ import { TrysteroTransport } from './net/trystero.ts';
 import { inviteFromHash } from './ui/landing.ts';
 import { Overlay } from './ui/overlay.ts';
 import { Attract, RACER_COLOURS } from './ui/attract.ts';
+import { Changeover, copyCircle } from './ui/changeover.ts';
 import { coursePicture } from './ui/course-picture.ts';
 import { downloadJson } from './ui/dom.ts';
 import type { CourseCard } from './ui/course-card.ts';
@@ -134,6 +135,8 @@ async function boot(): Promise<void> {
       ? preferRoutes(searchedRoutes, recordedRoutes)
       : preferRoutes(recordedRoutes, searchedRoutes);
   const gfx = new Gfx(assets);
+  /** The title race's own screen: going into a climb and back, both are drawn. */
+  const raceGfx = new Gfx(assets);
   const { ctx, heightBar, clock, bestNotice, layoutStage } = createLayout(
     stage,
     canvas,
@@ -315,6 +318,7 @@ async function boot(): Promise<void> {
   }
 
   function exitPlay(): void {
+    changeover.cancel();
     if (recorder) finishRecording();
     finishSoloRun();
     // Keep the code while the room carries on without us, so we can go back.
@@ -334,9 +338,11 @@ async function boot(): Promise<void> {
    */
   function leaveToTitle(): void {
     const fromInvite = overlay.current === 'invite';
+    const fromClimb = overlay.inGame;
     exitPlay();
     if (fromInvite) updateUrlHash(null);
-    overlay.show('title');
+    if (fromClimb) changeover.end(() => showLaidOut('title'));
+    else overlay.show('title');
   }
 
   /**
@@ -354,8 +360,23 @@ async function boot(): Promise<void> {
     tearDownSession();
     updateUrlHash(null);
 
-    overlay.show('solo');
-    beginSoloRun();
+    if (overlay.current !== 'title') {
+      beginSoloRun();
+      overlay.show('solo');
+      return;
+    }
+    // The climb begins, and its clock with it, once the cartridge is in.
+    changeover.plug(() => {
+      beginSoloRun();
+      showLaidOut('solo');
+    });
+  }
+
+  /** Puts a screen up with the page already laid out for it, for `changeover` to measure. */
+  function showLaidOut(screen: 'title' | 'solo' | 'playing'): void {
+    overlay.show(screen);
+    touch.setVisible(overlay.inGame);
+    layoutStage(overlay, changeover.shelfFalling);
   }
 
   /** A climb of the course picked, timed as a run. */
@@ -432,7 +453,7 @@ async function boot(): Promise<void> {
         beginClimb(entry);
         overlay.side.setCourse(entry.game.course.title);
         updateUrlHash(code);
-        overlay.show('playing');
+        changeover.start(() => showLaidOut('playing'));
         overlay.side.setRoom(code);
         overlay.side.setRoster(room.roster());
       },
@@ -467,7 +488,7 @@ async function boot(): Promise<void> {
   }
 
   function openSettings(): void {
-    if (!overlay.landing && !overlay.inGame) return;
+    if ((!overlay.landing && !overlay.inGame) || changeover.plugging) return;
     closeCourseSheet();
     resetControls();
     menu.open(settings, overlay.landing ? 'landing' : overlay.current === 'solo' ? 'solo' : 'room');
@@ -553,6 +574,14 @@ async function boot(): Promise<void> {
     },
   );
 
+  const changeover = new Changeover({
+    stage,
+    screen: canvas,
+    card: overlay.cards.panel,
+    shelf: overlay.cards.shelf.root,
+    panel: overlay.side.gameConsole,
+  });
+
   overlay.cards.setName(settings.name);
   showSoundState = (): void => {
     overlay.controls.setSound(isSilent(settings), audio.blocked);
@@ -590,7 +619,7 @@ async function boot(): Promise<void> {
   const records = new RecordsSheet(stage, () => records.close());
 
   function openRecords(course?: string): void {
-    if (overlay.current === 'title') records.open(courseCards(), course);
+    if (overlay.current === 'title' && !changeover.plugging) records.open(courseCards(), course);
   }
 
   function openCourseSheet(): void {
@@ -722,7 +751,10 @@ async function boot(): Promise<void> {
   stage.classList.add('ready');
   startLoop({
     update: () => {
+      changeover.tick();
       if (overlay.inGame) {
+        // Still to be seen, until the climb's screen has opened over it.
+        if (changeover.circle !== null) attract.tick();
         // Solo pauses behind the menu. A room cannot: everyone else is still
         // racing, so the climb runs on, just without anyone at the controls.
         if ((menu.isOpen || courseSheet.isOpen) && !session) return;
@@ -768,7 +800,7 @@ async function boot(): Promise<void> {
     },
 
     render: () => {
-      const landingWide = layoutStage(overlay);
+      const landingWide = layoutStage(overlay, changeover.shelfFalling);
       const now = performance.now();
       session?.sample(now);
 
@@ -802,8 +834,9 @@ async function boot(): Promise<void> {
       }
       overlay.controls.setHeldButtons(overlay.inGame ? input.btnBits() : 0);
 
-      if (!overlay.inGame) attract.draw(gfx);
-      else {
+      const { circle } = changeover;
+      if (!overlay.inGame || circle !== null) attract.draw(raceGfx);
+      if (overlay.inGame) {
         const ghosts = session && settings.showGhosts ? session : null;
         // Under your own character: you are the one being played.
         world.draw(gfx, (g) => {
@@ -816,7 +849,16 @@ async function boot(): Promise<void> {
         });
         if (ghosts) drawGhostArrows(gfx, ghosts.visibleGhosts(), world);
       }
-      gfx.present(ctx);
+      if (circle !== null) {
+        // The climb in a circle over the race; leaving, the climb as it was left.
+        const race = raceGfx.screen.slice();
+        copyCircle(raceGfx.screen, gfx.screen, circle);
+        raceGfx.present(ctx);
+        // Put back, as a freeze frame draws nothing over what was there.
+        raceGfx.screen.set(race);
+      } else {
+        (overlay.inGame ? gfx : raceGfx).present(ctx);
+      }
     },
   });
 }
