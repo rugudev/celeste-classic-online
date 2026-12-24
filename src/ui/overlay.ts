@@ -7,7 +7,6 @@ import { pixelText, uiIcon } from './icons.ts';
 import type { ConnectionError } from '../net/connection.ts';
 import { button, el, releaseOnClick } from './dom.ts';
 import type { Preferences } from './settings.ts';
-import type { SettingsPreviewBank } from './settings-preview.ts';
 
 export type ScreenName = 'title' | 'invite' | 'connecting' | 'solo' | 'playing' | 'error';
 /** The screens where the game itself is running and taking input. */
@@ -29,8 +28,8 @@ export interface OverlayCallbacks {
   onOpenSettings(): void;
   /** Your records were asked for: on one course, or on all of them. */
   onOpenRecords(course?: string): void;
-  onPreferencesChange(patch: Partial<Preferences>): void;
-  onLayoutChange?(): void;
+  /** The name in the top bar was clicked on the title screen: close what is over it. */
+  onTitleHome(): void;
   onSendChat(text: string): boolean;
   onChatFocus?(): void;
 }
@@ -60,13 +59,12 @@ export class Overlay {
     private readonly footer: HTMLElement,
     private readonly callbacks: OverlayCallbacks,
     sprites: Uint8Array,
-    previews?: SettingsPreviewBank,
   ) {
     this.controls = new Controls(
       () => callbacks.onToggleMute(),
       () => this.side.chat.openChatInput(),
     );
-    this.cards = new Landing(callbacks, sprites, this.controls.cardMuteButton, previews);
+    this.cards = new Landing(callbacks, sprites, this.controls.cardMuteButton);
     this.side = new GameConsole(callbacks, () => this.cards.name);
     this.buildTopbarControls();
     host.append(
@@ -87,9 +85,10 @@ export class Overlay {
       this.noticeLine,
     );
     const goHome = (): void => {
-      this.cards.closeLandingSettings(false);
-      if (this.cards.current === 'title') this.cards.setTitleStep('choose');
-      else this.callbacks.onLeave();
+      if (this.cards.current === 'title') {
+        this.callbacks.onTitleHome();
+        this.cards.setTitleStep('choose');
+      } else this.callbacks.onLeave();
     };
     this.wordmark.setAttribute('role', 'button');
     this.wordmark.tabIndex = 0;
@@ -196,10 +195,9 @@ export class Overlay {
     this.controls.line.classList.toggle('controls-reserved', !this.inGame && wide);
   }
 
-  /** Keeps the key hints and the title card's settings synced with the player's preferences. */
+  /** Keeps the key hints synced with the player's preferences. */
   syncPreferences(prefs: Readonly<Preferences>): void {
     this.controls.setKeys(prefs.keys);
-    this.cards.landingSettings.sync(prefs);
   }
 
   /** Shows or clears a non-fatal notice while playing. */

@@ -1,5 +1,5 @@
 /**
- * The settings menu: a panel over the stage for the preferences that would
+ * The settings menu: a panel over the landing page or a climb, for the preferences that would
  * otherwise each want a button in the HUD.
  *
  * It holds no state of its own beyond what it is showing. Every change goes
@@ -109,8 +109,7 @@ const PLAYER_SETTINGS = {
 } as const satisfies Record<SettingPreviewKey, { key: keyof Preferences; label: string }>;
 
 /**
- * The preference controls, for the title card's settings and the menu over a
- * climb.
+ * The preference controls inside the settings menu.
  */
 export class SettingsControls {
   readonly root = el('div', 'settings-controls');
@@ -361,6 +360,16 @@ export class SettingsControls {
   }
 }
 
+/** What the menu opens over: the landing page, a climb alone, or one in a room. */
+export type SettingsPlace = 'landing' | 'solo' | 'room';
+
+/** What opening the menu does to what is under it. */
+const PLACE_STATUS: Record<SettingsPlace, string> = {
+  landing: '',
+  solo: 'paused',
+  room: 'the climb carries on while this is open',
+};
+
 export class SettingsMenu {
   private readonly root = el('div', 'overlay settings-overlay hidden');
   private readonly panel = el('div', 'screen settings');
@@ -402,10 +411,10 @@ export class SettingsMenu {
     return this.opened;
   }
 
-  open(prefs: Readonly<Preferences>, solo: boolean): void {
+  open(prefs: Readonly<Preferences>, place: SettingsPlace): void {
     this.sync(prefs);
-    this.status.textContent = solo ? 'paused' : 'the climb carries on while this is open';
-    this.controls.setSolo(solo);
+    this.status.textContent = PLACE_STATUS[place];
+    this.controls.setSolo(place === 'solo');
 
     if (!this.opened) {
       const active = document.activeElement;

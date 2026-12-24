@@ -7,6 +7,11 @@
   gap: 10px;
 }
 
+/* In a short window the panel scrolls, rather than squash what is in it. */
+.settings > * {
+  flex: none;
+}
+
 .settings-controls {
   display: flex;
   flex-direction: column;

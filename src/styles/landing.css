@@ -542,13 +542,6 @@
   padding-top: 8px;
 }
 
-/* A card's middle, when it may hold more than fits: it scrolls, not the card. */
-.card-scroll {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-}
-
 .tool-btn {
   display: flex;
   /* Reserve room for four tools even when Back is hidden, keeping both screens consistent. */

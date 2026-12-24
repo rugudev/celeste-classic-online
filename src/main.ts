@@ -470,14 +470,12 @@ async function boot(): Promise<void> {
     if (!overlay.landing && !overlay.inGame) return;
     closeCourseSheet();
     resetControls();
-    if (overlay.landing) overlay.cards.openLandingSettings(settings);
-    else menu.open(settings, overlay.current === 'solo');
+    menu.open(settings, overlay.landing ? 'landing' : overlay.current === 'solo' ? 'solo' : 'room');
   }
 
   function closeSettings(): void {
-    if (overlay.cards.isLandingSettingsOpen) overlay.cards.closeLandingSettings();
-    else if (menu.isOpen) menu.close();
-    else return;
+    if (!menu.isOpen) return;
+    menu.close();
     focusGame();
     resetControls();
   }
@@ -525,16 +523,16 @@ async function boot(): Promise<void> {
         session?.setIdentity(name);
       },
       onToggleMute: () => toggleMute(),
-      onOpenSettings: () =>
-        menu.isOpen || overlay.cards.isLandingSettingsOpen ? closeSettings() : openSettings(),
+      onOpenSettings: () => (menu.isOpen ? closeSettings() : openSettings()),
       onOpenRecords: (course) => openRecords(course),
-      onPreferencesChange: (patch) => applyPreferences(patch),
-      onLayoutChange: () => layoutStage(overlay),
+      onTitleHome: () => {
+        closeSettings();
+        records.close();
+      },
       onSendChat: (text) => session?.sendChat(text) ?? false,
       onChatFocus: () => resetControls(),
     },
     assets.sprites,
-    settingsPreviews,
   );
 
   const menu = new SettingsMenu(
@@ -646,6 +644,7 @@ async function boot(): Promise<void> {
 
   window.addEventListener('hashchange', () => {
     const next = inviteFromHash();
+    if (overlay.landing) closeSettings();
     if (next) {
       records.close();
       overlay.setInvite(next);
@@ -672,7 +671,7 @@ async function boot(): Promise<void> {
         records.close();
       } else if (courseSheet.isOpen) {
         closeCourseSheet();
-      } else if (menu.isOpen || overlay.cards.isLandingSettingsOpen) {
+      } else if (menu.isOpen) {
         closeSettings();
       } else if (overlay.side.chat.isChatSheetOpen) {
         overlay.side.chat.closeChatSheet();
@@ -693,7 +692,6 @@ async function boot(): Promise<void> {
       !menu.isOpen &&
       !courseSheet.isOpen &&
       !records.isOpen &&
-      !overlay.cards.isLandingSettingsOpen &&
       overlay.cards.shelf.arrowKey(e)
     ) {
       return;

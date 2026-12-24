@@ -18,9 +18,6 @@ import {
   trophyIcon,
   uiIcon,
 } from './icons.ts';
-import type { Preferences } from './settings.ts';
-import { SettingsControls } from './settings-menu.ts';
-import type { SettingsPreviewBank } from './settings-preview.ts';
 
 const GITHUB_URL = 'https://github.com/rugudev/celeste-classic-online';
 /** You in red, then the first two colours a room hands out. */
@@ -47,10 +44,6 @@ export class Landing {
   private readonly titleChoose = el('div', 'title-body');
   private readonly titleTogether = el('div', 'title-body');
   private readonly titleCourses = el('div', 'title-body course-page');
-  private readonly landingSettingsView = el('div', 'screen settings hidden');
-  readonly landingSettings: SettingsControls;
-  private landingSettingsOpen = false;
-  private settingsReturnFocus: HTMLElement | null = null;
   private readonly titleTools = el('div', 'card-tools');
   private readonly backButton = button('tool-btn tool-back hidden', undefined, () =>
     this.setTitleStep('choose'),
@@ -126,25 +119,12 @@ export class Landing {
     private readonly callbacks: OverlayCallbacks,
     private readonly sprites: Uint8Array,
     private readonly cardMuteButton: HTMLButtonElement,
-    previews?: SettingsPreviewBank,
   ) {
-    this.landingSettings = new SettingsControls(
-      (patch) => this.callbacks.onPreferencesChange(patch),
-      { ...(previews ? { previews } : {}) },
-    );
-
     this.buildTitle();
-    this.buildLandingSettings();
     this.buildInvite();
     this.buildConnecting();
     this.buildError();
-    this.panel.append(
-      this.titleView,
-      this.inviteView,
-      this.landingSettingsView,
-      this.connectingView,
-      this.errorView,
-    );
+    this.panel.append(this.titleView, this.inviteView, this.connectingView, this.errorView);
   }
 
   /**
@@ -341,58 +321,6 @@ export class Landing {
     this.showCourse();
   }
 
-  private buildLandingSettings(): void {
-    const heading = el('h2', 'headline');
-    heading.append(el('span', 'sr-only', 'settings'), pixelText('settings', 3));
-    const back = button('tool-btn tool-back', undefined, () => this.closeLandingSettings());
-    back.setAttribute('aria-label', 'Back');
-    back.title = 'Back (Esc)';
-    back.append(uiIcon('back'));
-    const tools = el('div', 'card-tools');
-    tools.append(back);
-    this.landingSettingsView.setAttribute('aria-label', 'Settings');
-    // Only the controls scroll, so the heading and the tools stay where the
-    // title card has them.
-    const controls = el('div', 'card-scroll');
-    controls.append(this.landingSettings.root);
-    this.landingSettingsView.append(heading, controls, tools);
-  }
-
-  /** Replace the landing card's contents, preserving the screen and any form input. */
-  openLandingSettings(prefs: Readonly<Preferences>): void {
-    if (!this.landing || this.landingSettingsOpen) return;
-    const active = document.activeElement;
-    this.settingsReturnFocus = active instanceof HTMLElement ? active : null;
-    this.landingSettings.sync(prefs);
-    this.landingSettingsOpen = true;
-    const card = this.views[this.screen];
-    // Take the card's height, so opening settings doesn't resize the card
-    // and its tools stay put; settings taller than that scroll inside it.
-    const height = card?.getBoundingClientRect().height ?? 0;
-    this.landingSettingsView.style.height = height > 0 ? `${height}px` : '';
-    card?.classList.add('hidden');
-    this.landingSettingsView.classList.remove('hidden');
-    this.callbacks.onLayoutChange?.();
-    this.landingSettings.focusFirst();
-  }
-
-  closeLandingSettings(restoreFocus = true): void {
-    if (!this.landingSettingsOpen) return;
-    this.landingSettings.hidePreview();
-    this.landingSettingsOpen = false;
-    this.landingSettingsView.classList.add('hidden');
-    this.landingSettingsView.style.height = '';
-    this.views[this.screen]?.classList.remove('hidden');
-    const back = this.settingsReturnFocus;
-    this.settingsReturnFocus = null;
-    this.callbacks.onLayoutChange?.();
-    if (restoreFocus && back?.isConnected) back.focus();
-  }
-
-  get isLandingSettingsOpen(): boolean {
-    return this.landingSettingsOpen;
-  }
-
   /** The nickname field, shared between the title and invite screens. */
   private buildIdentity(): void {
     this.nameInput.type = 'text';
@@ -520,7 +448,6 @@ export class Landing {
   }
 
   show(screen: ScreenName, detail: string) {
-    this.closeLandingSettings(false);
     const prev = this.screen;
     this.screen = screen;
     const inGame = !this.views[screen];
@@ -557,7 +484,6 @@ export class Landing {
 
   /** The card on show, to lay the page out around, or null in a game. */
   get card(): HTMLElement | null {
-    if (this.landingSettingsOpen) return this.landingSettingsView;
     return this.views[this.screen] ?? null;
   }
 }
