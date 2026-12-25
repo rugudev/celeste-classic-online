@@ -567,11 +567,7 @@ async function boot(): Promise<void> {
     closeCourseSheet();
     resetControls();
     if (session) pauseMenu.openRoom(isHosting(session.roster()));
-    else
-      pauseMenu.openSolo(
-        courses.map((c) => c.game.course),
-        playing.game.course.id,
-      );
+    else pauseMenu.openSolo(courses.length > 1);
   }
 
   function closePause(): void {
@@ -654,11 +650,7 @@ async function boot(): Promise<void> {
       finishSoloRun();
       beginSoloRun();
     },
-    onClimb: (id) => {
-      closePause();
-      switchSoloCourse(id);
-    },
-    onSwitchCourse: () => openCourseSheet(),
+    onChangeCourse: () => openCourseSheet(true),
     onSettings: () => {
       openSettings();
       settingsFromPause = true;
@@ -707,6 +699,7 @@ async function boot(): Promise<void> {
   /** The sheet for switching course mid-climb: a room's host's, or a solo climber's. */
   const courseSheet = new CourseSheet(stage, {
     onSwitch: (id) => {
+      coursesFromPause = false;
       resetControls();
       const entry = courses.find((c) => c.game.course.id === id);
       if (!entry) return;
@@ -714,7 +707,7 @@ async function boot(): Promise<void> {
       if (session) session.setCourse(roomCourse(entry));
       else if (overlay.current === 'solo') switchSoloCourse(id);
     },
-    onClose: () => closeCourseSheet(),
+    onClose: () => leaveCourseSheet(),
   });
 
   /** Your records, over the title screen. */
@@ -724,13 +717,17 @@ async function boot(): Promise<void> {
     if (overlay.current === 'title' && !changeover.plugging) records.open(courseCards(), course);
   }
 
-  function openCourseSheet(): void {
+  /** Whether the courses were opened from the pause menu, which cancelling them goes back to. */
+  let coursesFromPause = false;
+
+  function openCourseSheet(fromPause = false): void {
     const solo = overlay.current === 'solo' && !session;
     const hosting = !!session && isHosting(session.roster());
     if (!solo && !hosting) return;
     closeSettings();
     closePause();
     resetControls();
+    coursesFromPause = fromPause;
     courseSheet.open(
       courseCards(),
       playing.game.course.id,
@@ -740,7 +737,17 @@ async function boot(): Promise<void> {
     );
   }
 
+  /** The player is done with the courses, without switching. */
+  function leaveCourseSheet(): void {
+    const back = coursesFromPause;
+    closeCourseSheet();
+    if (!back) return;
+    openPause();
+    pauseMenu.focusChangeCourse();
+  }
+
   function closeCourseSheet(): void {
+    coursesFromPause = false;
     if (!courseSheet.isOpen) return;
     courseSheet.close();
     focusGame();
@@ -761,10 +768,8 @@ async function boot(): Promise<void> {
     busy: () => changeover.plugging,
     choosingKey: () => menu.choosingKey,
     keys: () => settings.keys,
-    sideways: (by, on) => {
-      if (pauseMenu.isOpen) {
-        if (pauseMenu.stepsCourse(on)) pauseMenu.step(by);
-      } else if (overlay.current === 'title' && !records.isOpen && !menu.isOpen) {
+    sideways: (by) => {
+      if (overlay.current === 'title' && !records.isOpen && !menu.isOpen) {
         overlay.cards.stepCourse(by);
       }
     },
@@ -832,7 +837,7 @@ async function boot(): Promise<void> {
       if (records.isOpen) {
         records.close();
       } else if (courseSheet.isOpen) {
-        closeCourseSheet();
+        leaveCourseSheet();
       } else if (menu.isOpen) {
         leaveSettings();
       } else if (pauseMenu.isOpen) {

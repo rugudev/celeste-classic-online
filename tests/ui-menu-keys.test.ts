@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_KEYS } from '../src/ui/keys.ts';
 import { confirms, directionOf, nearestIn, rowsOf, type Box } from '../src/ui/menu-keys.ts';
-import { courseAfter } from '../src/ui/pause-menu.ts';
 
 function box(left: number, top: number, width: number, height: number, scroller?: unknown): Box {
   return { left, top, right: left + width, bottom: top + height, scroller };
@@ -73,19 +72,5 @@ describe('the keys in the menus', () => {
   it('leaves Shift alone, for Shift+Tab', () => {
     expect(directionOf('ShiftLeft', keys)).toBeNull();
     expect(confirms('ShiftRight', keys)).toBe(false);
-  });
-});
-
-describe('courseAfter', () => {
-  const courses = ['a', 'b', 'c'].map((id) => ({ id, title: id }));
-
-  it('goes round at both ends', () => {
-    expect(courseAfter(courses, 'c', 1)?.id).toBe('a');
-    expect(courseAfter(courses, 'a', -1)?.id).toBe('c');
-  });
-
-  it('starts at the first from a course that is not there', () => {
-    expect(courseAfter(courses, 'sent by a host', 1)?.id).toBe('a');
-    expect(courseAfter([], 'a', 1)).toBeUndefined();
   });
 });

@@ -42,7 +42,7 @@ export class CourseSheet {
 
     this.panel.setAttribute('role', 'dialog');
     this.panel.setAttribute('aria-modal', 'true');
-    this.panel.setAttribute('aria-label', "the room's course");
+    this.panel.setAttribute('aria-label', 'course');
     this.panel.append(
       heading,
       status,

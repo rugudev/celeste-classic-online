@@ -431,35 +431,3 @@ button.key-cap.waiting {
   min-height: 44px;
   border-radius: 0;
 }
-
-.pause-course {
-  position: relative;
-  display: flex;
-}
-
-.pause-course .modal-action {
-  flex: 1;
-  min-width: 0;
-  padding-inline: 44px;
-}
-
-/* On the button's ends, over its edge, which they are lit with. */
-button.pause-step {
-  position: absolute;
-  z-index: 1;
-  top: 1px;
-  bottom: 1px;
-  left: 1px;
-  width: 36px;
-  padding: 0;
-  font-weight: 700;
-  color: inherit;
-  background: none;
-  border: 0;
-  border-radius: 0;
-}
-
-button.pause-step:last-child {
-  right: 1px;
-  left: auto;
-}

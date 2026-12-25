@@ -102,7 +102,7 @@ export interface MenuKeysParts {
   choosingKey(): boolean;
   keys(): KeyBindings;
   /** Left or right on something alone on its row, or with nothing marked. */
-  sideways(by: -1 | 1, on: HTMLElement | null): void;
+  sideways(by: -1 | 1): void;
   /** Something was pressed from the keyboard. */
   pressed(control: HTMLElement): void;
 }
@@ -338,7 +338,7 @@ export class MenuKeys {
       this.column = null;
       this.mark(inside ?? this.startOf(place));
       // The courses go by without having to mark anything first.
-      if (along) this.parts.sideways(by, null);
+      if (along) this.parts.sideways(by);
       return;
     }
 
@@ -364,7 +364,7 @@ export class MenuKeys {
     }
     const row = rows[at];
     if (along) {
-      if (row.length === 1) this.parts.sideways(by, inside);
+      if (row.length === 1) this.parts.sideways(by);
       else this.mark(row[row.findIndex((box) => box.node === inside) + by]?.node);
       return;
     }
