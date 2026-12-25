@@ -6,6 +6,7 @@
 import type { Gfx } from '../../engine/gfx.ts';
 import { fx, mul } from '../../engine/p8math.ts';
 import { GameObject } from '../object.ts';
+import { cloudPlace, drawCloud, ownCloud, type CloudSettings } from '../own/cloud.ts';
 import { Player } from './player.ts';
 
 /**
@@ -48,20 +49,26 @@ export class Platform extends GameObject {
   last = 0;
   /** Where this platform started the room. Not from the cart; see `rewind`. */
   spawnX = 0;
+  /** Not from the cart: the length and speed the level gives this one, if it does. */
+  own: CloudSettings | null = null;
 
   // port of: platform.init
   override init(): void {
+    this.own = ownCloud(this.world.propAt(this.x, this.y));
     this.x -= 4;
     this.solids = false;
-    this.hitbox.w = 16;
+    this.hitbox.w = this.own ? this.own.width * 8 : 16;
     this.last = this.x;
     this.spawnX = this.x;
   }
 
   // port of: platform.update
   override update(): void {
-    this.spd.x = mul(this.dir, fx(0.65));
-    this.wrap();
+    if (this.own) this.follow(this.own);
+    else {
+      this.spd.x = mul(this.dir, fx(0.65));
+      this.wrap();
+    }
 
     if (!this.check(Player, 0, 0)) {
       const hit = this.collide(Player, 0, -1);
@@ -69,6 +76,14 @@ export class Platform extends GameObject {
       if (hit !== null) hit.moveX(this.x - this.last, 1);
     }
     this.last = this.x;
+  }
+
+  /** Not from the cart: puts one with settings of its own where the rails' clock says. */
+  private follow(own: CloudSettings): void {
+    const { roomWidth, railTicks } = this.world;
+    this.x = cloudPlace(own, this.spawnX, this.dir, roomWidth, railTicks);
+    // Round to the other side, or put right by the shared clock: nobody rides that.
+    if (Math.abs(this.x - this.last) > 8) this.last = this.x;
   }
 
   /** port of: the wrap in platform.update. The cart's 128 is its rooms' width. */
@@ -101,6 +116,7 @@ export class Platform extends GameObject {
    * and replaying the steps does, exactly.
    */
   rewind(): void {
+    if (this.own) return;
     this.x = this.spawnX;
     this.rem.x = 0;
     this.spd.x = 0;
@@ -108,6 +124,7 @@ export class Platform extends GameObject {
   }
 
   catchUp(): void {
+    if (this.own) return;
     // The same order as a real tick: `step` moves by the speed the *previous*
     // update set, then calls update. So a platform that has just loaded stands
     // still for one tick, because `init` leaves `spd.x` at zero - and a
@@ -120,6 +137,10 @@ export class Platform extends GameObject {
 
   // port of: platform.draw
   override draw(g: Gfx): void {
+    if (this.own) {
+      drawCloud(g, this.x, this.y, this.own.width);
+      return;
+    }
     g.spr(11, this.x, this.y - 1);
     g.spr(12, this.x + 8, this.y - 1);
   }

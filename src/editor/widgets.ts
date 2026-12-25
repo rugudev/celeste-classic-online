@@ -3,7 +3,8 @@
 import type { Gfx } from '../engine/gfx.ts';
 import { MAX_LEVEL_SIDE } from '../game/course-file.ts';
 import { SCREEN_TILES } from '../game/course.ts';
-import { drawCloud, drawOwnTile, isCloud } from '../ui/course-picture.ts';
+import { CLOUD_WIDTH, drawCloud, isCloud } from '../game/own/cloud.ts';
+import { drawOwnTile } from '../ui/course-picture.ts';
 import { button, el } from '../ui/dom.ts';
 import { editorIcon, type EditorIconName } from '../ui/icons.ts';
 import type { Brush } from './palette.ts';
@@ -97,7 +98,7 @@ export function tileIcon(gfx: Gfx, brush: Brush): HTMLCanvasElement {
   gfx.camera(0, 0);
   gfx.rectfill(0, 0, 127, 127, 0);
   if (brush.kind === 'ground') gfx.spr(37, 0, 0);
-  else if (cloud) drawCloud(gfx, 4, 6);
+  else if (cloud) drawCloud(gfx, 0, 6, CLOUD_WIDTH);
   else gfx.spr(brush.tile, 0, 0, size, size);
   if (brush.kind === 'tile') drawOwnTile(gfx, brush.tile, 0, 0);
   // Copy just the corner the tile was drawn in.

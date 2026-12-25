@@ -11,7 +11,7 @@ import { Gfx, SCREEN_W, type TileSource } from '../engine/gfx.ts';
 import { flr } from '../engine/p8math.ts';
 import type { Level } from '../game/course.ts';
 import { OWN_TYPES, PlayerSpawn } from '../game/objects/index.ts';
-import { TILE_PLATFORM_LEFT, TILE_PLATFORM_RIGHT } from '../game/constants.ts';
+import { CLOUD_WIDTH, drawCloud, isCloud } from '../game/own/cloud.ts';
 import { drawLine, drawOwn, drawPieces } from '../game/own/rail.ts';
 import { drawHint } from '../game/text.ts';
 import type { GameData } from '../game/types.ts';
@@ -39,16 +39,6 @@ export function drawOwnTile(g: Gfx, tile: number, x: number, y: number): void {
   drawOwn(g, tile, x, y);
 }
 
-export function isCloud(tile: number): boolean {
-  return tile === TILE_PLATFORM_LEFT || tile === TILE_PLATFORM_RIGHT;
-}
-
-/** A cloud placed at `x`,`y`: two tiles wide with its cell in the middle, where `Platform` starts it. */
-export function drawCloud(g: Gfx, x: number, y: number): void {
-  g.spr(TILE_PLATFORM_LEFT, x - 4, y - 1);
-  g.spr(TILE_PLATFORM_RIGHT, x + 4, y - 1);
-}
-
 /** A room as placed: its tiles and its hint, seen from `view` or else from its spawn. */
 export function drawRoomPicture(g: Gfx, level: Level, view = spawnView(level)): void {
   g.pal();
@@ -58,7 +48,11 @@ export function drawRoomPicture(g: Gfx, level: Level, view = spawnView(level)): 
   for (const rail of level.rails ?? []) drawLine(g, rail);
   // Clouds go behind the terrain, as in the game, and are wider than their tile.
   level.tiles.forEach((tile, i) => {
-    if (isCloud(tile)) drawCloud(g, (i % level.width) * 8, flr(i / level.width) * 8);
+    if (!isCloud(tile)) return;
+    const [x, y] = [i % level.width, flr(i / level.width)];
+    const { width = CLOUD_WIDTH } = level.props?.find((p) => p.x === x && p.y === y) ?? {};
+    // Half a tile to the left of its cell, as `Platform` starts it.
+    drawCloud(g, x * 8 - 4, y * 8, width);
   });
   const { width, height } = level;
   const tiles = level.tiles.map((tile) => (isCloud(tile) ? 0 : tile));

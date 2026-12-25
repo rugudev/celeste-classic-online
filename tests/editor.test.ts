@@ -13,7 +13,7 @@ import {
   newDraft,
   problems,
   setRoute,
-  syncMessages,
+  syncCells,
   toCourse,
 } from '../src/editor/draft.ts';
 import { paintTiles } from '../src/editor/paint.ts';
@@ -226,13 +226,13 @@ describe('drafts', () => {
   it('keep message texts with their tiles', () => {
     const level = blankLevel();
     level.tiles[3 * N + 7] = Message.tile;
-    syncMessages(level);
+    syncCells(level);
     expect([...level.messages.keys()]).toEqual(['7,3']);
     level.messages.set('7,3', 'hello#there');
     const course = toCourse({ ...newDraft(), levels: [level] });
     expect(course.levels[0].props).toEqual([{ x: 7, y: 3, text: 'hello#there' }]);
     level.tiles[3 * N + 7] = 0;
-    syncMessages(level);
+    syncCells(level);
     expect(level.messages.size).toBe(0);
   });
 
@@ -399,7 +399,7 @@ describe('saved course files', () => {
     draft.levels[1].hintLines = ['x'.repeat(30), 'y'.repeat(30), 'z'.repeat(30), 'w'.repeat(30)];
     draft.levels[1].hintY = 40;
     draft.levels[2].tiles[3 * N + 7] = Message.tile;
-    syncMessages(draft.levels[2]);
+    syncCells(draft.levels[2]);
     draft.levels[2].messages.set('7,3', 'a message#on two lines');
     for (const course of [tutorial, toCourse(draft, true), classicCourse(loadCartMap())]) {
       const text = jsonText(serializeCourse(course));
@@ -430,7 +430,7 @@ describe('rooms larger than the screen', () => {
     expect([level.width, level.height, level.tiles.length]).toEqual([40, 30, 1200]);
     expect(at(level, 2, 27)).toBe(PlayerSpawn.tile);
     expect([...level.messages]).toEqual([['5,27', 'hello']]);
-    syncMessages(level);
+    syncCells(level);
     expect([...level.messages]).toEqual([['5,27', 'hello']]);
     // The floor used to run off the room's side. Now it ends in the open.
     expect(at(level, 15, 28)).toBe(groundTile(false, true, true, false));
@@ -441,7 +441,7 @@ describe('rooms larger than the screen', () => {
     const before = level.tiles.slice();
     resizeLevel(level, 40, 40);
     level.tiles[3 * 40 + 30] = Message.tile;
-    syncMessages(level);
+    syncCells(level);
     resizeLevel(level, 16, 16);
     expect(level.messages.size).toBe(0);
     // Its floor runs off the sides again, so its ends are drawn without an edge.

@@ -1,16 +1,29 @@
 /**
  * The select tool: pick a piece of the room, pull a path out of it, and change
  * that path on the room itself, with a small box of settings beside whatever
- * is chosen. Our own code (MIT).
+ * is chosen. A cloud, which moves by itself, is chosen with a click. Our own code (MIT).
  */
 
 import { SCREEN_W, type Gfx } from '../engine/gfx.ts';
 import { MAX_RAILS, railGoes } from '../game/course-file.ts';
+import { TILE_PLATFORM_RIGHT } from '../game/constants.ts';
 import type { Rail, RailPoint } from '../game/course.ts';
+import { CLOUD_SPEED, isCloud } from '../game/own/cloud.ts';
 import { drawLine, drawPieces, drawStretch, placeOf, stretches } from '../game/own/rail.ts';
 import { button, el } from '../ui/dom.ts';
 import { editorIcon, type EditorIconName } from '../ui/icons.ts';
 import { motion } from '../ui/motion.ts';
+import {
+  cellKey,
+  cloudAt,
+  cloudSettings,
+  cloudSpan,
+  moveCloud,
+  removeCloud,
+  setCloud,
+  turnCloud,
+  type Cell,
+} from './clouds.ts';
 import type { DraftLevel } from './draft.ts';
 import {
   anchorOf,
@@ -63,6 +76,7 @@ interface Setting {
 type Act =
   | { readonly kind: 'box' | 'path'; readonly from: RailPoint; to: RailPoint }
   | { readonly kind: 'extend'; readonly part: PathPart; readonly from: RailPoint; to: RailPoint }
+  | { readonly kind: 'cloud'; readonly was: Cell; readonly from: RailPoint; moved: boolean }
   | {
       readonly kind: 'drag';
       readonly part: PathPart;
@@ -112,6 +126,8 @@ export class PathTool {
   /** What is picked of the room, which has no path yet. */
   private picked: Area | null = null;
   private chosen: PathPart | null = null;
+  /** The cloud that is chosen instead, by its cell. */
+  private cloud: Cell | null = null;
   private act: Act | null = null;
   /** Where the pointer is over the room, in room pixels. */
   private pointer: RailPoint | null = null;
@@ -150,6 +166,9 @@ export class PathTool {
       const most = { piece: 1, point: rail?.points.length, stretch: rail?.speed.length };
       if (!rail || this.chosen.at >= most[this.chosen.kind]) this.chosen = null;
     }
+    const { cloud } = this;
+    const level = this.options.level();
+    if (cloud && !isCloud(level.tiles[cloud.y * level.width + cloud.x])) this.cloud = null;
     this.build();
     this.spark();
   }
@@ -157,12 +176,14 @@ export class PathTool {
   private letGo(): void {
     this.picked = null;
     this.chosen = null;
+    this.cloud = null;
     this.act = null;
     this.listed = '';
   }
 
-  private choose(part: PathPart | null): void {
+  private choose(part: PathPart | null, cloud: Cell | null = null): void {
     this.chosen = part;
+    this.cloud = cloud;
     this.picked = null;
     this.listed = '';
     this.fill();
@@ -214,8 +235,10 @@ export class PathTool {
         ? { kind: 'extend', part, from, to: from }
         : { kind: 'drag', part, from, moved: false };
     } else {
-      this.choose(part);
-      if (part?.kind === 'piece') {
+      const cloud = part ? null : cloudAt(this.options.level(), { x, y });
+      this.choose(part, cloud);
+      if (cloud) this.act = { kind: 'cloud', was: cloud, from, moved: false };
+      else if (part?.kind === 'piece') {
         this.act = { kind: 'drag', part, from, moved: false, ...(under && { under }) };
       } else if (!part) this.act = { kind: 'box', from, to: from };
     }
@@ -226,6 +249,7 @@ export class PathTool {
     this.pointer = [x, y];
     const { act } = this;
     if (act?.kind === 'drag') this.dragTo(act, x, y);
+    else if (act?.kind === 'cloud') this.dragCloud(act, x, y);
     else if (act) act.to = cell(x, y);
     if (act) this.place();
     this.options.redraw();
@@ -242,6 +266,8 @@ export class PathTool {
     if (act.kind === 'drag') {
       if (act.moved) this.options.endEdit();
       else if (act.under) this.choose(act.under);
+    } else if (act.kind === 'cloud') {
+      if (act.moved) this.options.endEdit();
     } else if (act.kind === 'box') this.pick(act);
     else if (act.kind === 'extend') {
       if (same(act.from, act.to)) this.choose(act.part);
@@ -317,6 +343,30 @@ export class PathTool {
     this.put(i, next);
   }
 
+  private dragCloud(act: Extract<Act, { kind: 'cloud' }>, x: number, y: number): void {
+    const { cloud } = this;
+    if (!cloud) return;
+    const [cx, cy] = cell(x, y);
+    const to = { x: act.was.x + cx - act.from[0], y: act.was.y + cy - act.from[1] };
+    if (cellKey(to) === cellKey(cloud)) return;
+    this.moveCloud(cloud, to, () => {
+      if (!act.moved) this.options.beginEdit();
+      act.moved = true;
+    });
+  }
+
+  /** Moves the chosen cloud, if nothing is in its way. `begin` is called before the level changes. */
+  private moveCloud(from: Cell, to: Cell, begin: () => void): boolean {
+    const level = this.options.level();
+    const trial = { ...level, tiles: level.tiles.slice(), clouds: new Map(level.clouds) };
+    const next = moveCloud(trial, from, to);
+    if (!next) return false;
+    begin();
+    Object.assign(level, { tiles: trial.tiles, clouds: trial.clouds, routes: [] });
+    this.cloud = next;
+    return true;
+  }
+
   // -- keys -----------------------------------------------------------------------
 
   /** Acts on a key. False leaves it to the rest of the editor. */
@@ -340,17 +390,23 @@ export class PathTool {
     if (this.listed) {
       this.listed = '';
       this.build();
-    } else if (this.chosen || this.picked) this.choose(null);
+    } else if (this.chosen || this.picked || this.cloud) this.choose(null);
     else return false;
     return true;
   }
 
   /** Takes away what is chosen: a point, or a piece with its path, or what is picked. */
   private remove(): void {
-    const { chosen, picked } = this;
-    if (picked) this.edit((level) => clearArea(level, picked));
+    const { chosen, picked, cloud } = this;
+    if (cloud) this.removeCloud(cloud);
+    else if (picked) this.edit((level) => clearArea(level, picked));
     else if (chosen?.kind === 'point') this.removePoint(chosen);
     else if (chosen?.kind === 'piece') this.removePiece(chosen.rail);
+  }
+
+  private removeCloud(cloud: Cell): void {
+    this.edit((level) => removeCloud(level, cloud));
+    this.options.say('Deleted. Ctrl+Z brings it back.');
   }
 
   private removePiece(i: number): void {
@@ -358,8 +414,14 @@ export class PathTool {
     this.options.say('Deleted, with its path. Ctrl+Z brings it back.');
   }
 
-  /** Moves the chosen piece and its whole path by a cell. */
+  /** Moves the chosen piece and its whole path, or the cloud, by a cell. */
   private nudge(dx: number, dy: number): boolean {
+    const { cloud } = this;
+    if (cloud) {
+      const to = { x: cloud.x + dx, y: cloud.y + dy };
+      if (this.moveCloud(cloud, to, this.options.beginEdit)) this.options.endEdit();
+      return true;
+    }
     if (this.chosen?.kind !== 'piece') return false;
     const i = this.chosen.rail;
     const next = shifted(this.rails[i], dx, dy, this.options.level());
@@ -409,8 +471,47 @@ export class PathTool {
 
   // -- the box --------------------------------------------------------------------
 
+  private cloudChoices(cloud: Cell): Setting[] {
+    const level = this.options.level();
+    const { speed } = cloudSettings(level, cloud);
+    const right = level.tiles[cloud.y * level.width + cloud.x] === TILE_PLATFORM_RIGHT;
+    const turn = (): void => this.edit((l) => turnCloud(l, cloud));
+    const speeds = [
+      ['Slow', 'slow', 10],
+      ['Medium', 'medium', CLOUD_SPEED],
+      ['Fast', 'fast', 40],
+      ['Zip', 'zip', 80],
+    ] as const;
+    return [
+      {
+        name: 'Speed',
+        key: 's',
+        choices: speeds.map(([name, icon, v]) => ({
+          name,
+          icon,
+          now: v === speed,
+          set: () => this.edit((l) => setCloud(l, cloud, { speed: v })),
+        })),
+      },
+      {
+        name: 'Direction',
+        key: 'r',
+        choices: [
+          { name: 'Left', icon: 'left', now: !right, set: turn },
+          { name: 'Right', icon: 'right', now: right, set: turn },
+        ],
+      },
+      {
+        name: 'Delete',
+        key: 'x',
+        choices: [{ name: 'Delete', icon: 'trash', set: () => this.removeCloud(cloud) }],
+      },
+    ];
+  }
+
   private settings(): Setting[] {
-    const { chosen } = this;
+    const { chosen, cloud } = this;
+    if (cloud) return this.cloudChoices(cloud);
     if (!chosen) return [];
     const { rail: i, kind, at } = chosen;
     const rail = this.rails[i];
@@ -601,12 +702,13 @@ export class PathTool {
 
   /** Puts the box beside what is chosen, wherever the room is scrolled to. Out of the way of a drag. */
   place(): void {
-    const { chosen, node } = this;
-    const dragging = this.act?.kind === 'drag' ? this.act.moved : this.act !== null;
-    const shows = chosen !== null && !dragging && this.options.inHand();
+    const { act, chosen, cloud, node } = this;
+    const dragging = act?.kind === 'drag' || act?.kind === 'cloud' ? act.moved : act !== null;
+    const spot = chosen ? this.bounds(chosen) : cloud && this.cloudBounds(cloud);
+    const shows = spot !== null && !dragging && this.options.inHand();
     node.classList.toggle('hidden', !shows);
     if (!shows) return;
-    const { x0, y0, x1, y1 } = this.bounds(chosen);
+    const { x0, y0, x1, y1 } = spot;
     const view = this.options.view();
     const side = SCREEN_W * ROOM_SCALE;
     const fit = (v: number, size: number): number =>
@@ -620,6 +722,11 @@ export class PathTool {
     // Its list opens away from what is chosen, if there is room.
     const list = node.querySelector<HTMLElement>('.ed-path-list');
     list?.classList.toggle('up', above >= EDGE && top > list.offsetHeight + EDGE);
+  }
+
+  private cloudBounds(cloud: Cell): Area {
+    const { width } = cloudSettings(this.options.level(), cloud);
+    return { ...cloudSpan(cloud, width), y0: cloud.y * 8 - 1, y1: cloud.y * 8 + 7 };
   }
 
   /** What is chosen, in room pixels. */
@@ -661,7 +768,8 @@ export class PathTool {
   }
 
   private advice(): string {
-    const { chosen, picked } = this;
+    const { chosen, picked, cloud } = this;
+    if (cloud) return 'Set its speed in the box. Drag it to move it, or use the arrow keys.';
     if (picked) return 'Drag the round handle to where it should go. Delete takes it away.';
     if (chosen?.kind === 'piece') {
       return 'Drag it to where it sets off, or drag the end of its path to go on. Arrow keys move it all.';
@@ -669,12 +777,12 @@ export class PathTool {
     if (chosen?.kind === 'point')
       return 'Drag the point to bend the path. Delete takes the point away.';
     if (chosen) return 'Drag an end of the path to go on, or onto the other end to close a loop.';
-    return 'Drag a box round anything in the room to make it move.';
+    return 'Drag a box round anything in the room to make it move. Click a cloud to set its speed.';
   }
 
   /** What is picked and chosen, over the room. Drawn in room pixels. */
   draw(g: Gfx): void {
-    const { act, chosen, picked, pointer } = this;
+    const { act, chosen, picked, pointer, cloud } = this;
     // What a press would take hold of lights up. Not the cell: nothing is painted.
     const over = pointer && !act ? this.aim(...pointer) : null;
     const lit = over?.part && !this.isChosen(over.part) ? over.part : null;
@@ -710,6 +818,14 @@ export class PathTool {
       g.rect(x0 - 1, y0 - 1, x1, y1, 0);
       g.rect(x0 - 2, y0 - 2, x1 + 1, y1 + 1, WHITE);
     }
+    const ring = (at: Cell, colour: number): void => {
+      const { x0, y0, x1, y1 } = this.cloudBounds(at);
+      g.rect(x0 - 1, y0 - 1, x1, y1, colour);
+    };
+    const free = over && !over.handle && !over.part && pointer;
+    const under = free ? cloudAt(this.options.level(), { x: pointer[0], y: pointer[1] }) : null;
+    if (under) ring(under, WHITE);
+    if (cloud) ring(cloud, YELLOW);
     const handle = this.handle();
     if (picked && handle) {
       g.rect(picked.x0 * 8 - 1, picked.y0 * 8 - 1, picked.x1 * 8 + 8, picked.y1 * 8 + 8, YELLOW);

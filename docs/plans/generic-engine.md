@@ -215,6 +215,11 @@ follow Evercore's choices.
   place depends only on `World.railTicks`, which with friends follows the room's
   clock. In the editor, the select tool picks a piece and pulls a path out of it.
   Format 4, as is a saw. Next: turning arms.
+- **Clouds of any length and speed — done.** `src/game/own/cloud.ts`. The tile
+  still says which way one goes, and a level's `props` say its `width` in tiles
+  and its `speed` in pixels a second. A cloud without either is the cart's, moved
+  by the cart's code; one with either is placed by `World.railTicks`, as rails
+  are. Format 5.
 - A course lists the types it uses. A build that doesn't know one refuses the
   course with a clear message.
 

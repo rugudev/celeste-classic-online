@@ -27,6 +27,13 @@ import {
   type Rail,
 } from '../game/course.ts';
 import { Message, PlayerSpawn } from '../game/objects/index.ts';
+import {
+  CLOUD_SPEED,
+  CLOUD_WIDTH,
+  isCloud,
+  ownCloud,
+  type CloudSettings,
+} from '../game/own/cloud.ts';
 import { courseRoutesJson, parseRouteList, type EncodedRoute } from '../ui/routes.ts';
 
 const N = SCREEN_TILES;
@@ -46,6 +53,8 @@ export interface DraftLevel {
   hintY: number;
   /** Text for each message tile, by cell as `x,y`. */
   messages: Map<string, string>;
+  /** The length and speed of each cloud that is not just the cart's, by cell as `x,y`. */
+  clouds: Map<string, CloudSettings>;
   /** Replaced to change one, never changed in place: see pieces.ts. */
   rails: Rail[];
   /**
@@ -104,6 +113,7 @@ export function blankLevel(): DraftLevel {
     hintLines: [],
     hintY: HINT_Y,
     messages: new Map(),
+    clouds: new Map(),
     rails: [],
     routes: [],
   };
@@ -140,6 +150,7 @@ export function cloneLevel(level: DraftLevel): DraftLevel {
     tiles: level.tiles.slice(),
     hintLines: [...level.hintLines],
     messages: new Map(level.messages),
+    clouds: new Map(level.clouds),
     rails: [...level.rails],
     routes: [...level.routes],
   };
@@ -168,14 +179,18 @@ export function draftFileJson(draft: Draft): object {
   };
 }
 
-/** Message tiles without an entry get one, and entries without a tile go. */
-export function syncMessages(level: DraftLevel): void {
+/** Message tiles without an entry get one, and entries of theirs or of clouds without a tile go. */
+export function syncCells(level: DraftLevel): void {
   const cells = new Set<string>();
   level.tiles.forEach((t, i) => {
     if (t === Message.tile) cells.add(`${i % level.width},${Math.floor(i / level.width)}`);
   });
   for (const key of [...level.messages.keys()]) if (!cells.has(key)) level.messages.delete(key);
   for (const key of cells) if (!level.messages.has(key)) level.messages.set(key, '');
+  for (const key of [...level.clouds.keys()]) {
+    const [x, y] = key.split(',').map(Number);
+    if (!isCloud(level.tiles[y * level.width + x])) level.clouds.delete(key);
+  }
 }
 
 /** A room of the draft as the game plays it. */
@@ -184,6 +199,16 @@ function toLevel(level: DraftLevel): Level {
     const [x, y] = key.split(',').map(Number);
     return { x, y, text };
   });
+  for (const [key, { width, speed }] of level.clouds) {
+    const [x, y] = key.split(',').map(Number);
+    if (width === CLOUD_WIDTH && speed === CLOUD_SPEED) continue;
+    props.push({
+      x,
+      y,
+      ...(width === CLOUD_WIDTH ? {} : { width }),
+      ...(speed === CLOUD_SPEED ? {} : { speed }),
+    });
+  }
   const lines = level.hintLines.map((l) => l.trimEnd()).filter((l) => l.length > 0);
   const hint: LevelHint | undefined = lines.length > 0 ? { lines, y: level.hintY } : undefined;
   return {
@@ -234,7 +259,12 @@ export function fromCourse(
     levelLabel: course.levelLabel ?? '',
     levels: course.levels.slice(0, course.summitLevel + 1).map((level, i) => {
       const messages = new Map<string, string>();
-      for (const p of level.props ?? []) messages.set(`${p.x},${p.y}`, p.text ?? '');
+      const clouds = new Map<string, CloudSettings>();
+      for (const p of level.props ?? []) {
+        messages.set(`${p.x},${p.y}`, p.text ?? '');
+        const own = ownCloud(p);
+        if (own) clouds.set(`${p.x},${p.y}`, own);
+      }
       const draft: DraftLevel = {
         tiles: level.tiles.slice(),
         width: level.width,
@@ -244,10 +274,11 @@ export function fromCourse(
         hintLines: [...(level.hint?.lines ?? [])],
         hintY: level.hint?.y ?? HINT_Y,
         messages,
+        clouds,
         rails: [...(level.rails ?? [])],
         routes: [...(routes.get(i) ?? [])],
       };
-      syncMessages(draft);
+      syncCells(draft);
       return draft;
     }),
   };
@@ -297,6 +328,8 @@ interface DraftJson {
     hintLines: string[];
     hintY: number;
     messages: Record<string, string>;
+    /** Missing in drafts from before they had settings. */
+    clouds?: Record<string, CloudSettings>;
     /** Missing in drafts from before there were any. */
     rails?: Rail[];
     routes?: EncodedRoute[];
@@ -319,6 +352,7 @@ export function draftToJson(draft: Draft): DraftJson {
       hintLines: [...l.hintLines],
       hintY: l.hintY,
       messages: Object.fromEntries(l.messages),
+      clouds: Object.fromEntries(l.clouds),
       rails: [...l.rails],
       routes: [...l.routes],
     })),
@@ -343,6 +377,17 @@ function storedRails(v: unknown, width: number, height: number): Rail[] {
   } catch {
     return [];
   }
+}
+
+/** A stored room's clouds, without any that make no sense. */
+function storedClouds(v: unknown): Map<string, CloudSettings> {
+  const out = new Map<string, CloudSettings>();
+  if (typeof v !== 'object' || v === null) return out;
+  for (const [key, cloud] of Object.entries(v as Record<string, Partial<CloudSettings> | null>)) {
+    const { width, speed } = cloud ?? {};
+    if (typeof width === 'number' && typeof speed === 'number') out.set(key, { width, speed });
+  }
+  return out;
 }
 
 /** A stored draft, or null if it is not one. Kept loose: problems() says what is wrong. */
@@ -372,10 +417,11 @@ export function draftFromJson(json: unknown): Draft | null {
       hintLines: Array.isArray(l.hintLines) ? l.hintLines.map((x) => str(x)) : [],
       hintY: typeof l.hintY === 'number' ? l.hintY : HINT_Y,
       messages,
+      clouds: storedClouds(l.clouds),
       rails: storedRails(l.rails, width, height),
       routes: parseRouteList(l.routes),
     };
-    syncMessages(level);
+    syncCells(level);
     levels.push(level);
   }
   if (levels.length === 0) return null;

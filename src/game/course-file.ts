@@ -10,12 +10,14 @@
  * encoding Evercore uses for its `mapdata` strings.
  */
 
+import type { TileSource } from '../engine/gfx.ts';
 import { TILE_PLATFORM_LEFT, TILE_PLATFORM_RIGHT } from './constants.ts';
 import { CART_TYPES } from './objects/index.ts';
+import { CLOUD_WIDTH, isCloud } from './own/cloud.ts';
 import { canRide, isSpikes } from './own/rail.ts';
 import {
   COURSE_FORMAT,
-  COURSE_FORMAT_RAILS,
+  COURSE_FORMAT_CLOUDS,
   SCREEN_TILES,
   formatFor,
   type Course,
@@ -44,7 +46,7 @@ export const MAX_RAILS = 32;
 export const MAX_RAIL_POINTS = 16;
 /** The most tiles one rail can carry. */
 export const MAX_RAIL_CELLS = 256;
-/** Pixels a second: from a crawl to nearly the speed of a dash. */
+/** Pixels a second, for clouds too: from a crawl to nearly the speed of a dash. */
 const RAIL_SPEED_RANGE = [10, 120] as const;
 /** Ten seconds. */
 const MAX_RAIL_WAIT = 300;
@@ -142,6 +144,8 @@ export function serializeCourse(course: Course): CourseJson {
               x: p.x,
               y: p.y,
               ...(p.text === undefined ? {} : { text: p.text }),
+              ...(p.width === undefined ? {} : { width: p.width }),
+              ...(p.speed === undefined ? {} : { speed: p.speed }),
             })),
           }),
       ...(level.hint === undefined
@@ -204,7 +208,38 @@ function parseTiles(v: unknown, width: number, height: number, what: string): Ui
   return tiles;
 }
 
-function parseProps(v: unknown, width: number, height: number, what: string): LevelProp[] {
+/** The longest a cloud can be in a room: all of it, and half a tile past each side. */
+export function maxCloudWidth(roomWidth: number): number {
+  return roomWidth + 1;
+}
+
+/** A cloud's own length and speed, if it has them. */
+function parseCloud(
+  p: Record<string, unknown>,
+  tile: number,
+  roomWidth: number,
+  at: string,
+): Pick<LevelProp, 'width' | 'speed'> {
+  const { width, speed } = p;
+  if (width === undefined && speed === undefined) return {};
+  if (!isCloud(tile)) throw new CourseError(`${at} is for a cloud, but there is none`);
+  if (width !== undefined && !isInt(width, CLOUD_WIDTH, maxCloudWidth(roomWidth))) {
+    throw new CourseError(`${at}'s cloud should be ${CLOUD_WIDTH} tiles to the room's width long`);
+  }
+  if (speed !== undefined && !isInt(speed, ...RAIL_SPEED_RANGE)) {
+    throw new CourseError(
+      `${at}'s cloud should go ${RAIL_SPEED_RANGE.join(' to ')} pixels a second`,
+    );
+  }
+  return {
+    // The usual length is left out, so that equal courses hash equally.
+    ...(width === undefined || width === CLOUD_WIDTH ? {} : { width }),
+    ...(speed === undefined ? {} : { speed }),
+  };
+}
+
+function parseProps(v: unknown, level: TileSource, what: string): LevelProp[] {
+  const { tiles, width, height } = level;
   if (!Array.isArray(v)) throw new CourseError(`${what} props should be a list`);
   return v.map((p, i) => {
     const at = `${what} prop ${i + 1}`;
@@ -216,6 +251,7 @@ function parseProps(v: unknown, width: number, height: number, what: string): Le
       x: p.x,
       y: p.y,
       ...(p.text === undefined ? {} : { text: cleanText(p.text, MAX_PROP_TEXT, `${at}'s text`) }),
+      ...parseCloud(p, tiles[p.y * width + p.x], width, at),
     };
   });
 }
@@ -360,7 +396,9 @@ function parseLevel(v: unknown, index: number): Level {
       ? {}
       : { title: cleanText(v.title, MAX_LEVEL_TITLE, `${what}'s title`) }),
     ...(v.music === undefined ? {} : { music: v.music }),
-    ...(v.props === undefined ? {} : { props: parseProps(v.props, width, height, what) }),
+    ...(v.props === undefined
+      ? {}
+      : { props: parseProps(v.props, { tiles, width, height }, what) }),
     ...(v.hint === undefined ? {} : { hint: parseHint(v.hint, what) }),
     ...(rails.length > 0 ? { rails } : {}),
   };
@@ -369,9 +407,9 @@ function parseLevel(v: unknown, index: number): Level {
 /** Reads a course from JSON, or throws a `CourseError` saying what is wrong with it. */
 export function parseCourse(json: unknown): Course {
   if (!isObject(json)) throw new CourseError('a course should be an object');
-  if (!isInt(json.formatVersion, COURSE_FORMAT, COURSE_FORMAT_RAILS)) {
+  if (!isInt(json.formatVersion, COURSE_FORMAT, COURSE_FORMAT_CLOUDS)) {
     throw new CourseError(
-      typeof json.formatVersion === 'number' && json.formatVersion > COURSE_FORMAT_RAILS
+      typeof json.formatVersion === 'number' && json.formatVersion > COURSE_FORMAT_CLOUDS
         ? 'this course was made by a newer version of the game'
         : 'this is not a course file the game can read',
     );

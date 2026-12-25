@@ -26,8 +26,10 @@ export const COURSE_FORMAT = 1;
 export const COURSE_FORMAT_LARGE = 2;
 /** Springs on walls and ceilings. */
 export const COURSE_FORMAT_SPRINGS = 3;
-/** The newest format: rails, and saws. */
+/** Rails, and saws. */
 export const COURSE_FORMAT_RAILS = 4;
+/** The newest format: clouds with a length or a speed of their own. */
+export const COURSE_FORMAT_CLOUDS = 5;
 /** The screen, and so the smallest room, in tiles. */
 export const SCREEN_TILES = 16;
 
@@ -38,6 +40,10 @@ export interface LevelProp {
   readonly y: number;
   /** A message's text, with `#` as the line break the cart uses. */
   readonly text?: string;
+  /** A cloud's length in tiles, unless it is the cart's 2. */
+  readonly width?: number;
+  /** A cloud's speed in pixels a second, unless it is the cart's 19.5. */
+  readonly speed?: number;
 }
 
 /**
@@ -125,6 +131,8 @@ export function fitsScreen(level: { readonly width: number; readonly height: num
  * a course of ordinary rooms keeps its hash, and older builds can play it.
  */
 export function formatFor(levels: readonly Level[]): number {
+  const ownCloud = (p: LevelProp): boolean => p.width !== undefined || p.speed !== undefined;
+  if (levels.some((l) => l.props?.some(ownCloud))) return COURSE_FORMAT_CLOUDS;
   if (levels.some((l) => l.rails?.length || l.tiles.includes(TILE_SAW))) return COURSE_FORMAT_RAILS;
   if (levels.some((l) => l.tiles.some((t) => TURNED_SPRINGS.has(t)))) return COURSE_FORMAT_SPRINGS;
   return levels.every(fitsScreen) ? COURSE_FORMAT : COURSE_FORMAT_LARGE;

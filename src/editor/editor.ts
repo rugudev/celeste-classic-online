@@ -25,21 +25,25 @@ import {
   parseCourse,
 } from '../game/course-file.ts';
 import { TILE_PLATFORM_RIGHT } from '../game/constants.ts';
+import { CLOUD_WIDTH, drawCloud, isCloud, type CloudSettings } from '../game/own/cloud.ts';
 import { placeOf } from '../game/own/rail.ts';
 import type { World } from '../game/world.ts';
-import {
-  clampView,
-  drawCloud,
-  drawOwnTile,
-  drawRoomPicture,
-  isCloud,
-  spawnView,
-} from '../ui/course-picture.ts';
+import { clampView, drawOwnTile, drawRoomPicture, spawnView } from '../ui/course-picture.ts';
 import { button, el } from '../ui/dom.ts';
 import { editorIcon, pixelText, uiIcon } from '../ui/icons.ts';
 import { buttonMap } from '../ui/keys.ts';
 import { decodeRoute, parseCourseRoutes, type EncodedRoute } from '../ui/routes.ts';
 import { loadSettings } from '../ui/settings.ts';
+import {
+  cellKey,
+  cloudAt,
+  cloudSettings,
+  cloudSpan,
+  drawOutCloud,
+  moveCloud,
+  turnCloud,
+  type Cell,
+} from './clouds.ts';
 import { CourseMenu } from './course-menu.ts';
 import {
   setRoute,
@@ -50,7 +54,7 @@ import {
   fromCourse,
   newDraft,
   problems,
-  syncMessages,
+  syncCells,
   toCourse,
   type Draft,
   type DraftLevel,
@@ -116,16 +120,6 @@ const TABS: readonly Tab[] = ['paint', 'level'];
 /** Painting tiles, picking what moves, or typing the room's hint and messages on it. */
 type Tool = 'paint' | 'select' | 'text';
 
-interface Cell {
-  readonly x: number;
-  readonly y: number;
-}
-
-/** A cell as the draft's messages are keyed. */
-function cellKey({ x, y }: Cell): string {
-  return `${x},${y}`;
-}
-
 interface Stroke {
   readonly erase: boolean;
   saved: boolean;
@@ -133,9 +127,22 @@ interface Stroke {
   readonly piece: number | null;
   /** Nothing is left of that piece: the stroke has nowhere to go on. */
   wiped?: boolean;
+  /** The cloud it is drawing out or moving. */
+  cloud?: CloudStroke;
 }
 
-/** A press on a piece the brush paints: let go there, it turns; dragged off, it paints. */
+interface CloudStroke {
+  /** The cloud's cell now, and before the stroke if it was there. */
+  home: Cell | null;
+  readonly was: Cell | null;
+  /** Where the stroke began. */
+  readonly from: Cell;
+  /** The room before the stroke. */
+  readonly tiles: Uint8Array;
+  readonly clouds: ReadonlyMap<string, CloudSettings>;
+}
+
+/** A press on a piece the brush paints: let go there, it turns; dragged off, it paints, or moves a cloud. */
 interface Tap {
   readonly at: Cell;
   readonly cell: Cell;
@@ -389,7 +396,8 @@ export class Editor {
     this.textTool.setAttribute('aria-label', 'Text');
     this.textTool.append(editorIcon('text'));
     const tools = el('div', 'ed-tools');
-    this.selectTool.title = 'Select: drag a box round anything to make it move (M)';
+    this.selectTool.title =
+      'Select: drag a box round anything to make it move, or click a cloud to set its speed (M)';
     this.selectTool.setAttribute('aria-label', 'Select');
     this.selectTool.append(editorIcon('select'));
     tools.append(this.paintTool, this.selectTool, this.textTool, this.status);
@@ -671,7 +679,7 @@ export class Editor {
   }
 
   private painting(): string {
-    return `painting: ${this.brush.name}${turned(this.brush) ? ` · R to ${this.turning()}` : ''}`;
+    return `painting: ${this.brush.name}${heading(this.brush) ? ' · drag for a longer one' : ''}${turned(this.brush) ? ` · R to ${this.turning()}` : ''}`;
   }
 
   private setTool(tool: Tool): void {
@@ -840,16 +848,12 @@ export class Editor {
       const { tap } = this;
       if (cell && cellKey(cell) === cellKey(tap.cell)) return;
       this.tap = null;
-      this.startStroke(tap.at, false);
-      this.paintAt(tap.at, tap.cell);
+      this.startStroke(tap.at, false, heading(tap.placed) ? tap.home : null);
+      if (!heading(tap.placed)) this.paintAt(tap.at, tap.cell);
     } else if (kind === 'down') {
       const paints = e.button === 0 || e.button === 2;
       this.stroke = null;
-      if (paints && at) {
-        const erase = e.button === 2;
-        this.startStroke(at, erase);
-        if (erase && cell) this.paintAt(at, this.homeCell(cell, at));
-      }
+      if (paints && at) this.startStroke(at, e.button === 2);
       this.roomCanvas.setPointerCapture(e.pointerId);
     }
     if (at && cell && this.stroke) this.paintAt(at, cell);
@@ -861,7 +865,10 @@ export class Editor {
   private sayCell({ x, y }: Cell): void {
     const tile = this.level.tiles[y * this.level.width + x];
     const placed = this.stroke ? null : this.turnable();
-    const does = placed ? `${placed.name} · click to ${this.turning(placed)}` : this.painting();
+    const more = placed && heading(placed) ? ', drag to move' : '';
+    const does = placed
+      ? `${placed.name} · click to ${this.turning(placed)}${more}`
+      : this.painting();
     this.status.textContent = `cell ${x},${y} · tile ${tile} · ${does}`;
   }
 
@@ -879,13 +886,9 @@ export class Editor {
     return under ? facingAs(this.brush, under[2]) : null;
   }
 
-  /** The cell of the cloud whose end is at a spot in an empty cell, or else the cell itself. */
+  /** The cell of the cloud that reaches a spot, or else the spot's own. */
   private homeCell(cell: Cell, at: Cell): Cell {
-    const { tiles, width } = this.level;
-    const x = cell.x + (at.x - cell.x * 8 < 4 ? -1 : 1);
-    const row = cell.y * width;
-    const reached = tiles[row + cell.x] === 0 && x >= 0 && x < width && isCloud(tiles[row + x]);
-    return reached ? { x, y: cell.y } : cell;
+    return cloudAt(this.level, at) ?? cell;
   }
 
   /** What another click does to a brush that turns, in words. */
@@ -900,9 +903,16 @@ export class Editor {
     const brush = tap && turned(tap.placed);
     if (!tap || !brush || this.run || this.tool !== 'paint') return;
     this.setBrush(brush);
-    this.startStroke(tap.at, false);
-    this.paintAt(tap.at, tap.home);
-    this.endStroke();
+    if (heading(brush)) {
+      this.change(() => {
+        turnCloud(this.level, tap.home);
+        this.level.routes = [];
+      });
+    } else {
+      this.startStroke(tap.at, false);
+      this.paintAt(tap.at, tap.home);
+      this.endStroke();
+    }
     this.sayCell(tap.cell);
   }
 
@@ -932,9 +942,18 @@ export class Editor {
     if (stroke?.saved) this.commit();
   }
 
-  private startStroke(at: Cell, erase: boolean): void {
+  /** `moved` is the cloud that the stroke moves, instead of painting. */
+  private startStroke(at: Cell, erase: boolean, moved: Cell | null = null): void {
     const piece = this.pieceUnder(at, erase);
     this.stroke = { erase, saved: false, piece: piece < 0 ? null : piece };
+    if (erase || !heading(this.brush)) return;
+    this.stroke.cloud = {
+      home: moved,
+      was: moved,
+      from: { x: Math.floor(at.x / 8), y: Math.floor(at.y / 8) },
+      tiles: this.level.tiles.slice(),
+      clouds: new Map(this.level.clouds),
+    };
   }
 
   /** One dab of the stroke in progress. */
@@ -942,7 +961,9 @@ export class Editor {
     const { stroke } = this;
     if (!stroke) return;
     if (stroke.piece !== null) this.paintMoving(at, stroke, stroke.piece);
-    else this.paintCell(cell, stroke);
+    else if (stroke.cloud) this.dragCloud(cell, stroke, stroke.cloud);
+    // Whichever part of a cloud is wiped, all of it goes.
+    else this.paintCell(stroke.erase ? this.homeCell(cell, at) : cell, stroke);
   }
 
   /** The piece that moves at a spot, which a stroke from there paints; or -1. */
@@ -965,6 +986,28 @@ export class Editor {
     this.drawRoom();
   }
 
+  /** A stroke of the cloud brush: a new cloud, longer the further it is drawn, or a placed one moved. */
+  private dragCloud(to: Cell, stroke: Stroke, cloud: CloudStroke): void {
+    const { level, brush } = this;
+    const { was, from } = cloud;
+    if (brush.kind !== 'tile') return;
+    // From the room as it was each time, so that what it passes over stays.
+    const next = { ...level, tiles: cloud.tiles.slice(), clouds: new Map(cloud.clouds) };
+    let home: Cell | null = was;
+    if (!was) home = drawOutCloud(next, brush.tile, from, to.x);
+    else if (cellKey(to) !== cellKey(from)) {
+      home = moveCloud(next, was, { x: was.x + to.x - from.x, y: was.y + to.y - from.y });
+    }
+    // Something is there: it stays where it got to.
+    if (!home) return;
+    if (!stroke.saved) this.pushUndo();
+    stroke.saved = true;
+    cloud.home = home;
+    Object.assign(level, { tiles: next.tiles, clouds: next.clouds, routes: [] });
+    syncCells(level);
+    this.drawRoom();
+  }
+
   /** One cell of a stroke. A stroke is one undo step, saved when it ends. */
   private paintCell({ x, y }: Cell, stroke: Stroke): void {
     const tiles = this.level.tiles;
@@ -980,7 +1023,7 @@ export class Editor {
     }
     // A clear of the room as it was proves nothing about it now.
     this.level.routes = [];
-    syncMessages(this.level);
+    syncCells(this.level);
     this.drawRoom();
   }
 
@@ -1068,7 +1111,9 @@ export class Editor {
       }
     } else if (this.hover) {
       const { x, y, moves } = this.brushSpot(this.hover);
-      if (!this.stroke && this.turnable()) this.drawTurnable(x, y);
+      const inHand = this.stroke?.cloud?.home;
+      if (inHand) this.ringCloud(inHand);
+      else if (!this.stroke && this.turnable()) this.drawTurnable(x, y);
       else if (heading(this.brush) && !this.stroke?.erase) this.drawCloudBrush(x, y);
       else {
         // Which way it faces, before it is painted.
@@ -1089,36 +1134,44 @@ export class Editor {
 
   /** A small arrow at the end each cloud moves to: its picture is the same both ways. */
   private drawHeadings(): void {
-    const { tiles, width } = this.level;
-    tiles.forEach((tile, i) => {
-      if (isCloud(tile)) this.drawHeading(tile, (i % width) * 8, Math.floor(i / width) * 8);
+    const { level } = this;
+    level.tiles.forEach((tile, i) => {
+      if (!isCloud(tile)) return;
+      const home = { x: i % level.width, y: Math.floor(i / level.width) };
+      this.drawHeading(tile, home, cloudSettings(level, home).width);
     });
   }
 
-  private drawHeading(tile: number, x: number, y: number): void {
+  private drawHeading(tile: number, home: Cell, width: number): void {
     const right = tile === TILE_PLATFORM_RIGHT;
+    const { x0, x1 } = cloudSpan(home, width);
+    const room = this.level.width * 8;
     // Under the cloud where the room ends beside it.
-    const ends = right ? x + 15 >= this.level.width * 8 : x < 8;
-    const at = ends ? x + (right ? 5 : 2) : x + (right ? 14 : -7);
-    const top = ends ? y + 5 : y;
-    this.gfx.rectfill(at, top, at, top + 2, 10);
-    this.gfx.pset(at + (right ? 1 : -1), top + 1, 10);
+    const ends = right ? x1 + 3 >= room : x0 < 4;
+    const x = right ? (ends ? room - 3 : x1 + 2) : ends ? 2 : x0 - 3;
+    const y = home.y * 8 + (ends ? 5 : 0);
+    this.gfx.rectfill(x, y, x, y + 2, 10);
+    this.gfx.pset(x + (right ? 1 : -1), y + 1, 10);
   }
 
   /** The cloud the brush would place, and which way it would go. */
   private drawCloudBrush(x: number, y: number): void {
     if (this.brush.kind !== 'tile') return;
-    drawCloud(this.gfx, x, y);
-    this.drawHeading(this.brush.tile, x, y);
+    drawCloud(this.gfx, x - 4, y, CLOUD_WIDTH);
+    this.drawHeading(this.brush.tile, { x: x / 8, y: y / 8 }, CLOUD_WIDTH);
     this.gfx.rect(x - 5, y - 2, x + 12, y + 7, 7);
+  }
+
+  private ringCloud(home: Cell): void {
+    const { x0, x1 } = cloudSpan(home, cloudSettings(this.level, home).width);
+    this.gfx.rect(x0 - 1, home.y * 8 - 2, x1, home.y * 8 + 7, 10);
   }
 
   /** Rings the piece at a spot in room pixels, with the turn mark at its corner. */
   private drawTurnable(x: number, y: number): void {
     if (heading(this.brush) && this.hover && this.pointer) {
-      const home = this.homeCell(this.hover, this.pointer);
       // Its arrow is always there: a cloud is not turned, only sent the other way.
-      this.gfx.rect(home.x * 8 - 5, y - 2, home.x * 8 + 12, y + 7, 10);
+      this.ringCloud(this.homeCell(this.hover, this.pointer));
       return;
     }
     this.gfx.rect(x - 1, y - 1, x + 8, y + 8, 10);
