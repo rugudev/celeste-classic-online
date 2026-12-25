@@ -1,3 +1,42 @@
+/*
+ * What the keyboard is on turns red, as what the mouse is on does. A button
+ * that hovers its own way has to say so for the keyboard as well.
+ */
+button:focus:where(body.by-keys *),
+a:focus:where(body.by-keys *) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--fg);
+}
+
+/* Red says it, so no ring; but where the system picks the colours, one shows. */
+button:focus,
+a:focus,
+[tabindex='0']:focus,
+input[type='range']:focus {
+  outline: 2px solid transparent;
+}
+
+/* A field is written in, not pressed, so it keeps its own look when focused.
+   The caret comes once it is typed in. */
+.field:read-only:focus:where(body.by-keys *) {
+  caret-color: transparent;
+}
+
+.slider:focus:where(body.by-keys *) {
+  accent-color: var(--fg);
+  background: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent);
+}
+
+/* The main button gives its red up while another one has it: only one is lit. */
+.screen button.primary:not(:focus, :disabled):where(body.by-keys *),
+.screen:has(:is(button, a):hover)
+  button.primary:not(:hover, :disabled):where(body:not(.by-keys) *) {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
 /* The header strip above the screen: wordmark everywhere, plus session controls in game. */
 #topbar {
   position: relative;
@@ -60,12 +99,12 @@ button.mute-btn.off {
   color: var(--muted);
 }
 
-#topbar button.topbar-btn:hover,
-#topbar button.topbar-btn:focus-visible,
-button.mute-btn:hover,
-button.mute-btn:focus-visible,
-button.topbar-icon:hover,
-button.topbar-icon:focus-visible {
+#topbar button.topbar-btn:hover:where(body:not(.by-keys) *),
+#topbar button.topbar-btn:focus:where(body.by-keys *),
+button.mute-btn:hover:where(body:not(.by-keys) *),
+button.mute-btn:focus:where(body.by-keys *),
+button.topbar-icon:hover:where(body:not(.by-keys) *),
+button.topbar-icon:focus:where(body.by-keys *) {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--fg);
@@ -328,14 +367,13 @@ button.topbar-icon:focus-visible {
   cursor: pointer;
 }
 
-.wordmark:hover .pixel-text,
-.wordmark:focus-visible .pixel-text {
+.wordmark:hover:where(body:not(.by-keys) *) .pixel-text,
+.wordmark:focus:where(body.by-keys *) .pixel-text {
   color: var(--accent-hover);
 }
 
-.wordmark:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
+.wordmark:focus:where(body.by-keys *) {
+  background: none;
 }
 
 /* -- over the game: what stands on it, or by its edge (ui/layout.ts) -------- */

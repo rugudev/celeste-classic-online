@@ -91,9 +91,7 @@ button.primary.modal-cta {
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  border: 0;
   border-radius: 0;
-  box-shadow: 0 4px 0 var(--accent-deep);
 }
 
 .hint {
@@ -188,7 +186,11 @@ button {
   touch-action: manipulation;
 }
 
-button:hover {
+/*
+ * Hovering shows only while the mouse was used last (ui/menu-keys.ts), or the
+ * button under it would look as marked as the one the keyboard is on.
+ */
+button:hover:where(body:not(.by-keys) *) {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--fg);
@@ -206,7 +208,7 @@ button.primary {
   font-weight: 600;
 }
 
-button.primary:hover {
+button.primary:hover:where(body:not(.by-keys) *) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
 }
@@ -230,7 +232,7 @@ button:disabled {
   cursor: default;
 }
 
-button:disabled:hover,
+button:disabled:hover:where(body:not(.by-keys) *),
 button:disabled:active {
   background: var(--surface);
   border-color: var(--border);

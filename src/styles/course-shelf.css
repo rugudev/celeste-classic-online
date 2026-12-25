@@ -132,21 +132,17 @@
 }
 
 /* Under the mouse it hangs straight, lit. */
-.shelf-maker:is(:hover, :focus-visible) {
+.shelf-maker:is(:hover:where(body:not(.by-keys) *), :focus:where(body.by-keys *)) {
   rotate: 0deg;
 }
 
-.shelf-maker:is(:hover, :focus-visible) .shelf-maker-board {
+.shelf-maker:is(:hover:where(body:not(.by-keys) *), :focus:where(body.by-keys *))
+  .shelf-maker-board {
   background: var(--accent);
 }
 
-.shelf-maker:focus-visible {
+.shelf-maker:focus:where(body.by-keys *) {
   outline: none;
-}
-
-.shelf-maker:focus-visible .shelf-maker-board {
-  outline: 2px solid var(--fg);
-  outline-offset: 2px;
 }
 
 /* The cartridges in a row along the screen's bottom edge, half over it and
@@ -227,27 +223,28 @@
   background: repeating-linear-gradient(to bottom, #83769c 0 2px, transparent 2px 4px);
 }
 
-.shelf-cart:hover,
-.shelf-all:hover,
-.shelf-tag:hover {
+.shelf-cart:hover:where(body:not(.by-keys) *),
+.shelf-cart:focus:where(body.by-keys *),
+.shelf-all:hover:where(body:not(.by-keys) *),
+.shelf-tag:hover:where(body:not(.by-keys) *) {
   color: var(--fg);
   background: none;
 }
 
 /* Another one, under the mouse, rises a little more, lit. */
-.shelf-cart:not([aria-pressed='true']):hover .shelf-cart-body {
+.shelf-cart:not([aria-pressed='true']):hover:where(body:not(.by-keys) *) .shelf-cart-body {
   translate: 0 -12px;
   filter: none;
 }
 
-.shelf-cart:focus-visible {
+.shelf-cart:focus:where(body.by-keys *) {
   outline: none;
 }
 
 /* The chosen one: upright and plugged into the rail, lit, a light ring round
    it and a hard shadow under it. */
 .shelf-cart[aria-pressed='true'],
-.shelf-cart[aria-pressed='true']:hover {
+.shelf-cart[aria-pressed='true']:hover:where(body:not(.by-keys) *) {
   color: #000;
 }
 
@@ -262,6 +259,12 @@
     inset 0 -4px 0 rgba(0, 0, 0, 0.35),
     0 0 0 2px #000,
     5px 7px 0 2px #000;
+}
+
+.shelf-cart:focus:where(body.by-keys *) .shelf-cart-body {
+  filter: none;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* The console rail the chosen one is plugged into, over the cartridges' feet;
@@ -310,11 +313,12 @@ button.shelf-bests {
   translate: -50% 0;
 }
 
-button.shelf-bests:is(:hover, :focus-visible) {
+button.shelf-bests:is(:hover:where(body:not(.by-keys) *), :focus:where(body.by-keys *)) {
   background: var(--accent);
 }
 
-button.shelf-bests:is(:hover, :focus-visible) .course-best-label {
+button.shelf-bests:is(:hover:where(body:not(.by-keys) *), :focus:where(body.by-keys *))
+  .course-best-label {
   color: var(--fg);
 }
 
@@ -342,8 +346,8 @@ button.shelf-step {
   cursor: pointer;
 }
 
-button.shelf-step:hover,
-button.shelf-step:focus-visible {
+button.shelf-step:hover:where(body:not(.by-keys) *),
+button.shelf-step:focus:where(body.by-keys *) {
   color: var(--fg);
   background: var(--accent);
 }
@@ -355,8 +359,8 @@ button.shelf-step[aria-disabled='true'] {
 }
 
 /* Greyed out at an end, it keeps the focus, so it shows it. */
-button.shelf-step[aria-disabled='true']:focus-visible {
-  outline: 2px solid var(--fg);
+button.shelf-step[aria-disabled='true']:focus:where(body.by-keys *) {
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -446,18 +450,18 @@ button.shelf-step[aria-disabled='true']:focus-visible {
    start. --turn (its width and the gap) and --turn-time come from
    course-shelf.ts; the gap and the rest are as there. */
 .shelf-cart[aria-pressed='true'] .shelf-cart-long,
-.shelf-cart:hover .shelf-cart-long {
+.shelf-cart:hover:where(body:not(.by-keys) *) .shelf-cart-long {
   text-overflow: clip;
 }
 
 .shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-text,
-.shelf-cart:hover .shelf-cart-long .shelf-cart-text {
+.shelf-cart:hover:where(body:not(.by-keys) *) .shelf-cart-long .shelf-cart-text {
   display: inline-block;
   animation: shelf-name-turn var(--turn-time, 6s) linear infinite;
 }
 
 .shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-copy,
-.shelf-cart:hover .shelf-cart-long .shelf-cart-copy {
+.shelf-cart:hover:where(body:not(.by-keys) *) .shelf-cart-long .shelf-cart-copy {
   display: inline;
 }
 
@@ -500,10 +504,9 @@ button.shelf-step[aria-disabled='true']:focus-visible {
   display: none;
 }
 
-.shelf-all:hover,
-.shelf-all:focus-visible {
-  background: #12131a;
-  outline: 2px solid var(--fg);
+.shelf-all:hover:where(body:not(.by-keys) *),
+.shelf-all:focus:where(body.by-keys *) {
+  background: var(--accent);
 }
 
 .shelf-all-text {
@@ -582,11 +585,16 @@ button.shelf-tag.shelf-tag-low {
 }
 
 /* The one in use hangs straight, in red. */
-button.shelf-tag:where(:not(:disabled)):hover,
-button.shelf-tag:focus-visible {
+button.shelf-tag:where(:not(:disabled)):hover:where(body:not(.by-keys) *),
+button.shelf-tag:focus:where(body.by-keys *) {
   rotate: 0deg;
   color: #000;
   background: var(--fg);
+}
+
+button.shelf-tag:focus:where(body.by-keys *) {
+  color: var(--fg);
+  background: var(--accent);
 }
 
 button.shelf-tag[aria-pressed='true'] {
@@ -599,15 +607,10 @@ button.shelf-tag[aria-pressed='true'] .shelf-tag-count {
   color: var(--fg);
 }
 
-button.shelf-tag:focus-visible {
-  outline: 2px solid var(--fg);
-  outline-offset: 2px;
-}
-
 /* CUSTOM before there is a custom course: greyed out, and it stays
    crooked and grey under the mouse. */
 button.shelf-tag:disabled,
-button.shelf-tag:disabled:hover {
+button.shelf-tag:disabled:hover:where(body:not(.by-keys) *) {
   color: #000;
   background: #c2c3c7;
   opacity: 0.45;
@@ -617,18 +620,18 @@ button.shelf-tag:disabled:hover {
    :where(), so these weigh no more than what they change. */
 /* The name keeps its "..." and stays still. */
 :where(.still) .shelf-cart[aria-pressed='true'] .shelf-cart-long,
-:where(.still) .shelf-cart:hover .shelf-cart-long {
+:where(.still) .shelf-cart:hover:where(body:not(.by-keys) *) .shelf-cart-long {
   text-overflow: ellipsis;
 }
 
 :where(.still) .shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-text,
-:where(.still) .shelf-cart:hover .shelf-cart-long .shelf-cart-text {
+:where(.still) .shelf-cart:hover:where(body:not(.by-keys) *) .shelf-cart-long .shelf-cart-text {
   display: inline;
   animation: none;
 }
 
 :where(.still) .shelf-cart[aria-pressed='true'] .shelf-cart-long .shelf-cart-copy,
-:where(.still) .shelf-cart:hover .shelf-cart-long .shelf-cart-copy {
+:where(.still) .shelf-cart:hover:where(body:not(.by-keys) *) .shelf-cart-long .shelf-cart-copy {
   display: none;
 }
 

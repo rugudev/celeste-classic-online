@@ -19,7 +19,7 @@ export interface CourseSheetCallbacks {
 
 export class CourseSheet {
   private readonly root = el('div', 'overlay settings-overlay hidden');
-  private readonly panel = el('div', 'screen course-sheet course-page');
+  readonly panel = el('div', 'screen course-sheet course-page');
   private readonly grid = new CourseGrid(() => this.syncSwitch());
   private readonly status = el('p', 'hint');
   private readonly switchButton = button('primary modal-cta', 'SWITCH', () => this.switch());
@@ -86,6 +86,11 @@ export class CourseSheet {
     const back = this.returnFocus;
     this.returnFocus = null;
     if (back?.isConnected) back.focus();
+  }
+
+  /** On to SWITCH, if the square picked is one to switch to. */
+  focusSwitch(): void {
+    this.switchButton.focus();
   }
 
   private syncSwitch(): void {

@@ -25,7 +25,9 @@ export class Controls {
   private soundBlocked = false;
   private readonly soundGroup: HTMLElement;
   private readonly soundLabel: HTMLElement;
-  readonly chatGroup: HTMLElement;
+  private readonly chatGroup: HTMLElement;
+  private readonly pauseGroup: HTMLElement;
+  private readonly pauseLabel: HTMLElement;
   /** The groups for the game's own controls, whose keys can change. */
   private readonly keyGroups = KEY_GROUPS.map(() => el('span', 'kgroup'));
   private keys: KeyBindings | null = null;
@@ -36,6 +38,7 @@ export class Controls {
   constructor(
     private readonly onToggleMute: () => void,
     openChat: () => void,
+    openPause: () => void,
   ) {
     const group = (
       label: string,
@@ -58,10 +61,24 @@ export class Controls {
 
     const chat = group('chat', 'T to open room chat', letterKey('t'), () => openChat());
     this.chatGroup = chat.root;
-    chat.root.classList.add('hidden');
 
-    this.line.replaceChildren(...this.keyGroups, sound.root, chat.root);
+    const pause = group('pause', 'Escape to pause', namedKey('esc'), () => openPause());
+    this.pauseGroup = pause.root;
+    this.pauseLabel = pause.text;
+
+    this.line.replaceChildren(...this.keyGroups, sound.root, chat.root, pause.root);
+    this.setRoom(false);
     this.refreshControls();
+  }
+
+  /** In a room there is chat, and nothing pauses: Escape opens a menu. */
+  setRoom(inRoom: boolean): void {
+    this.chatGroup.classList.toggle('hidden', !inRoom);
+    this.pauseLabel.textContent = inRoom ? 'menu' : 'pause';
+    this.pauseGroup.setAttribute(
+      'aria-label',
+      inRoom ? 'Escape to open the menu' : 'Escape to pause',
+    );
   }
 
   /** Shows the keys that play the game. */

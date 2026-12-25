@@ -49,6 +49,8 @@ import { RecordsSheet } from './ui/records-sheet.ts';
 import { parseLevelList, RouteRecorder } from './ui/recorder.ts';
 import { decodeRoutes, loadRoutes, preferRoutes } from './ui/routes.ts';
 import { buttonMap, loadKeyLayout, shortcutFor } from './ui/keys.ts';
+import { MenuKeys, type MenuPlace } from './ui/menu-keys.ts';
+import { PauseMenu } from './ui/pause-menu.ts';
 import type { PeerClimber } from './ui/height-bar.ts';
 import { formatTime, loadProgress, recordFinish } from './ui/bests.ts';
 import { clockTicks, loadBestLevel, saveBestLevel, SoloRun } from './ui/runs.ts';
@@ -328,8 +330,9 @@ async function boot(): Promise<void> {
     // Keep the code while the room carries on without us, so we can go back.
     if (connection?.endsWithUs) updateUrlHash(null);
     tearDownSession();
-    menu.close();
+    closeSettings();
     closeCourseSheet();
+    closePause();
     bestNotice.hide();
     resetControls();
     world.titleScreen();
@@ -506,6 +509,7 @@ async function boot(): Promise<void> {
         if (session) showSave(players);
         // Hosting can pass to someone else while the sheet is open.
         if (!isHosting(players)) closeCourseSheet();
+        pauseMenu.setHosting(isHosting(players));
       },
       chat: (event) => overlay.side.chat.addChat(event),
     });
@@ -532,13 +536,47 @@ async function boot(): Promise<void> {
   function openSettings(): void {
     if ((!overlay.landing && !overlay.inGame) || changeover.plugging) return;
     closeCourseSheet();
+    closePause();
     resetControls();
     menu.open(settings, overlay.landing ? 'landing' : overlay.current === 'solo' ? 'solo' : 'room');
   }
 
   function closeSettings(): void {
+    settingsFromPause = false;
     if (!menu.isOpen) return;
     menu.close();
+    focusGame();
+    resetControls();
+  }
+
+  /** Whether the settings were opened from the pause menu, which closing them goes back to. */
+  let settingsFromPause = false;
+
+  /** The player is done with the settings. */
+  function leaveSettings(): void {
+    const back = settingsFromPause;
+    closeSettings();
+    if (!back) return;
+    openPause();
+    pauseMenu.focusSettings();
+  }
+
+  function openPause(): void {
+    if (!overlay.inGame) return;
+    closeSettings();
+    closeCourseSheet();
+    resetControls();
+    if (session) pauseMenu.openRoom(isHosting(session.roster()));
+    else
+      pauseMenu.openSolo(
+        courses.map((c) => c.game.course),
+        playing.game.course.id,
+      );
+  }
+
+  function closePause(): void {
+    if (!pauseMenu.isOpen) return;
+    pauseMenu.close();
     focusGame();
     resetControls();
   }
@@ -587,7 +625,8 @@ async function boot(): Promise<void> {
         session?.setIdentity(name);
       },
       onToggleMute: () => toggleMute(),
-      onOpenSettings: () => (menu.isOpen ? closeSettings() : openSettings()),
+      onOpenSettings: () => (menu.isOpen ? leaveSettings() : openSettings()),
+      onOpenPause: () => openPause(),
       onOpenRecords: (course) => openRecords(course),
       onTitleHome: () => {
         closeSettings();
@@ -603,10 +642,29 @@ async function boot(): Promise<void> {
     stage,
     {
       onChange: (patch) => applyPreferences(patch),
-      onClose: () => closeSettings(),
+      onClose: () => leaveSettings(),
     },
     settingsPreviews,
   );
+
+  const pauseMenu = new PauseMenu(stage, {
+    onResume: () => closePause(),
+    onRestart: () => {
+      closePause();
+      finishSoloRun();
+      beginSoloRun();
+    },
+    onClimb: (id) => {
+      closePause();
+      switchSoloCourse(id);
+    },
+    onSwitchCourse: () => openCourseSheet(),
+    onSettings: () => {
+      openSettings();
+      settingsFromPause = true;
+    },
+    onLeave: () => leaveToTitle(),
+  });
 
   const touch = new TouchControls(
     touchRoot,
@@ -670,7 +728,8 @@ async function boot(): Promise<void> {
     const solo = overlay.current === 'solo' && !session;
     const hosting = !!session && isHosting(session.roster());
     if (!solo && !hosting) return;
-    menu.close();
+    closeSettings();
+    closePause();
     resetControls();
     courseSheet.open(
       courseCards(),
@@ -687,6 +746,35 @@ async function boot(): Promise<void> {
     focusGame();
     resetControls();
   }
+
+  /** The menu the keyboard moves through now, or null while it plays the climb. */
+  function menuPlace(): MenuPlace | null {
+    if (records.isOpen) return { id: 'records', root: records.panel };
+    if (courseSheet.isOpen) return { id: 'course sheet', root: courseSheet.panel };
+    if (menu.isOpen) return { id: 'settings', root: menu.panel };
+    if (pauseMenu.isOpen) return { id: 'pause', root: pauseMenu.panel };
+    return overlay.cards.menuPlace;
+  }
+
+  const menuKeys = new MenuKeys({
+    place: menuPlace,
+    busy: () => changeover.plugging,
+    choosingKey: () => menu.choosingKey,
+    keys: () => settings.keys,
+    sideways: (by, on) => {
+      if (pauseMenu.isOpen) {
+        if (pauseMenu.stepsCourse(on)) pauseMenu.step(by);
+      } else if (overlay.current === 'title' && !records.isOpen && !menu.isOpen) {
+        overlay.cards.stepCourse(by);
+      }
+    },
+    pressed: (control) => {
+      // The arrows only look round the squares, so pressing one settles it.
+      if (!control.matches('.course-square')) return;
+      if (courseSheet.isOpen) courseSheet.focusSwitch();
+      else overlay.cards.stepBack();
+    },
+  });
 
   /** Saves whatever has been recorded, and stops recording. */
   function finishRecording(): void {
@@ -738,18 +826,25 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-    // Escape closes whichever overlay is up, or else opens the settings.
+    // Escape goes one step back. With nothing to go back from it pauses a
+    // climb, and opens the settings on the landing page.
     if (e.key === 'Escape') {
       if (records.isOpen) {
         records.close();
       } else if (courseSheet.isOpen) {
         closeCourseSheet();
       } else if (menu.isOpen) {
-        closeSettings();
+        leaveSettings();
+      } else if (pauseMenu.isOpen) {
+        closePause();
       } else if (overlay.side.chat.isChatSheetOpen) {
         overlay.side.chat.closeChatSheet();
         resetControls();
-      } else if (!isEditableTarget(e.target)) {
+      } else if (overlay.inGame) {
+        if (!isEditableTarget(e.target)) openPause();
+      } else if (overlay.current === 'connecting' || overlay.current === 'error') {
+        leaveToTitle();
+      } else if (overlay.current !== 'title' || !overlay.cards.stepBack()) {
         openSettings();
       }
       e.preventDefault();
@@ -757,18 +852,6 @@ async function boot(): Promise<void> {
     }
 
     if (isEditableTarget(e.target)) return;
-
-    // On the wide landing page, left and right go through the courses on the
-    // shelf without having to click into it first.
-    if (
-      !overlay.inGame &&
-      !menu.isOpen &&
-      !courseSheet.isOpen &&
-      !records.isOpen &&
-      overlay.cards.shelf.arrowKey(e)
-    ) {
-      return;
-    }
 
     // A control may type a shortcut's letter on another layout: it only plays.
     const shortcut = input.isBound(e.code) ? null : shortcutFor(e.key);
@@ -782,6 +865,7 @@ async function boot(): Promise<void> {
       shortcut === 'chat' &&
       !menu.isOpen &&
       !courseSheet.isOpen &&
+      !pauseMenu.isOpen &&
       overlay.current === 'playing'
     ) {
       resetControls();
@@ -796,12 +880,15 @@ async function boot(): Promise<void> {
   startLoop({
     update: () => {
       changeover.tick();
+      menuKeys.sync();
+      // Over the climb, and keeping its keys.
+      const covered = menu.isOpen || courseSheet.isOpen || pauseMenu.isOpen;
       if (overlay.inGame) {
         // Still to be seen, until the climb's screen has opened over it.
         if (changeover.circle !== null) attract.tick();
         // Solo pauses behind the menu. A room cannot: everyone else is still
         // racing, so the climb runs on, just without anyone at the controls.
-        if ((menu.isOpen || courseSheet.isOpen) && !session) return;
+        if (covered && !session) return;
         if (recorder) {
           input.update();
           const event = recorder.tick(input.btnBits());
@@ -818,7 +905,7 @@ async function boot(): Promise<void> {
           }
           return;
         }
-        if (menu.isOpen || courseSheet.isOpen) {
+        if (covered) {
           world.update(NO_INPUT);
         } else {
           input.update();

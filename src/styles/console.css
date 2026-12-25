@@ -81,7 +81,7 @@ button.console-course-pick:not(:disabled)::after {
 }
 
 button.console-course-pick:not(:disabled):hover,
-button.console-course-pick:not(:disabled):focus-visible {
+button.console-course-pick:not(:disabled):focus:where(body.by-keys *) {
   color: var(--accent-hover);
   background: none;
 }
@@ -138,16 +138,16 @@ button.roomline-copy .px {
 }
 
 button.console-room-copy:hover,
-button.console-room-copy:focus-visible,
+button.console-room-copy:focus:where(body.by-keys *),
 button.roomline-copy:hover,
-button.roomline-copy:focus-visible {
+button.roomline-copy:focus:where(body.by-keys *) {
   background: none;
 }
 
 button.console-room-copy:hover .px,
-button.console-room-copy:focus-visible .px,
+button.console-room-copy:focus:where(body.by-keys *) .px,
 button.roomline-copy:hover .px,
-button.roomline-copy:focus-visible .px {
+button.roomline-copy:focus:where(body.by-keys *) .px {
   color: var(--accent);
 }
 
@@ -217,9 +217,7 @@ button.primary.console-cta {
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  border: 0;
   border-radius: 0;
-  box-shadow: 0 4px 0 var(--accent-deep);
 }
 
 .game-console.fitted {

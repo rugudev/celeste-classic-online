@@ -101,6 +101,11 @@ export class KeySettings {
     return row;
   }
 
+  /** Whether a key is waiting to be replaced by the next one pressed. */
+  get choosing(): boolean {
+    return this.waiting !== null;
+  }
+
   sync(bindings: KeyBindings): void {
     if (bindings === this.bindings) return;
     this.stop();

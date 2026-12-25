@@ -65,11 +65,6 @@ function turningText(text: string): HTMLSpanElement {
   return node;
 }
 
-/** Which way along the row a key goes: -1, 1, or 0 for neither. */
-function arrowStep(e: KeyboardEvent): number {
-  return e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
-}
-
 export class CourseShelf {
   readonly root = el('div', 'course-shelf');
   /** The cartridges in view, and one more out of view each side to slide in. */
@@ -115,12 +110,6 @@ export class CourseShelf {
     this.all.append(el('span', 'shelf-all-icon'), el('span', 'shelf-all-text', 'ALL COURSES'));
     this.all.firstElementChild?.append(blocksIcon(2));
     this.all.title = 'Every course, and the course editor';
-    this.root.addEventListener('keydown', (e) => {
-      const by = arrowStep(e);
-      if (by === 0) return;
-      e.preventDefault();
-      this.step(by);
-    });
     this.maker.title = 'Make or change a course, in a new tab';
     const board = el('span', 'shelf-maker-board');
     board.append(blocksIcon(2), el('span', 'shelf-maker-text', 'COURSE EDITOR'));
@@ -168,21 +157,8 @@ export class CourseShelf {
     this.onPick(id);
   }
 
-  /**
-   * The arrow keys anywhere on the page while the shelf is showing; true if it
-   * took the key. Not those pressed in the shelf, which it has already had.
-   */
-  arrowKey(e: KeyboardEvent): boolean {
-    const by = arrowStep(e);
-    if (by === 0 || this.root.inert || !this.root.checkVisibility()) return false;
-    if (e.target instanceof Node && this.root.contains(e.target)) return false;
-    e.preventDefault();
-    this.step(by);
-    return true;
-  }
-
   /** Moves along the row: the one before or after the chosen one goes in. */
-  private step(by: number): void {
+  step(by: number): void {
     const list = this.list();
     const at = list.findIndex((c) => c.id === this.chosen);
     const to = list[at + by];
@@ -387,7 +363,7 @@ export class CourseShelf {
     const stepX = CART_W / 2 + SPACE + STEP_W / 2;
     this.prev.style.setProperty('--x', `${mid - stepX}px`);
     this.next.style.setProperty('--x', `${mid + stepX}px`);
-    // Not `disabled`, which would take the focus away, and the arrow keys with it.
+    // Not `disabled`, which would take the focus away.
     this.prev.setAttribute('aria-disabled', String(at <= 0));
     this.next.setAttribute('aria-disabled', String(at < 0 || at >= list.length - 1));
   }

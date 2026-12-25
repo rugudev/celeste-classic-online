@@ -61,14 +61,19 @@ button.records-row {
   border-radius: 0;
 }
 
-button.records-row:hover {
-  background: var(--surface);
+button.records-row:hover:where(body:not(.by-keys) *),
+button.records-row:focus:where(body.by-keys *) {
+  background: var(--accent);
 }
 
-/* Inside, as the scrolling area would cut it off. */
-button.records-row:focus-visible {
-  outline: 2px solid var(--fg);
-  outline-offset: -2px;
+/* A list to scroll, with nothing in it to press. */
+.records-sheet [tabindex='0']:focus:where(body.by-keys *) {
+  box-shadow: inset 4px 0 0 var(--accent);
+}
+
+button.records-row:is(:hover:where(body:not(.by-keys) *), :focus:where(body.by-keys *))
+  :is(.records-none, .records-note) {
+  color: inherit;
 }
 
 .records-name {

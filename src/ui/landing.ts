@@ -7,6 +7,7 @@ import { editorLink, roomCount, showAuthor, showBests, type CourseCard } from '.
 import { CourseGrid } from './course-grid.ts';
 import { CourseShelf } from './course-shelf.ts';
 import { button, el } from './dom.ts';
+import type { MenuPlace } from './menu-keys.ts';
 import {
   IDLE_CLIMBER_SPRITE,
   KEY_SPRITE,
@@ -69,6 +70,10 @@ export class Landing {
    * Which course solo play and hosting use: a banner of its first room with
    * its name and size, one button that opens the course page.
    */
+  private soloChoice: HTMLElement | undefined;
+  private readonly cardSettings = button('tool-btn', undefined, () =>
+    this.callbacks.onOpenSettings(),
+  );
   private readonly choiceOpen = button('course-banner', undefined, () =>
     this.setTitleStep('courses'),
   );
@@ -165,6 +170,7 @@ export class Landing {
       'CLIMB SOLO',
       () => this.callbacks.onSolo(),
     );
+    this.soloChoice = soloChoice;
     const togetherChoice = modeButton(
       climberGroupIcon(this.sprites, TOGETHER_COLOURS, 3),
       'CLIMB TOGETHER',
@@ -200,6 +206,8 @@ export class Landing {
     this.codeInput.placeholder = 'ROOM CODE';
     this.codeInput.setAttribute('aria-label', 'Room code');
     this.codeInput.autocomplete = 'off';
+    // Enter joins (menu-keys.ts goes by this too).
+    this.codeInput.enterKeyHint = 'go';
     this.codeInput.addEventListener('input', () => {
       this.codeInput.value = this.codeInput.value.toUpperCase();
       this.joinHint.textContent = '';
@@ -216,7 +224,7 @@ export class Landing {
     this.titleTogether.append(togetherHead, this.titleIdentity, hostButton, joinRow, this.joinHint);
 
     this.backButton.setAttribute('aria-label', 'Back');
-    this.backButton.title = 'Back';
+    this.backButton.title = 'Back (Esc)';
     this.backButton.append(uiIcon('back'));
 
     const github = el('a', 'tool-btn');
@@ -227,10 +235,8 @@ export class Landing {
     github.setAttribute('aria-label', github.title);
     github.append(uiIcon('code'));
 
-    const cardSettings = button('tool-btn', undefined, () => this.callbacks.onOpenSettings());
-    cardSettings.setAttribute('aria-label', 'Settings');
-    cardSettings.title = 'Settings (Esc)';
-    cardSettings.append(uiIcon('gear'));
+    this.cardSettings.setAttribute('aria-label', 'Settings');
+    this.cardSettings.append(uiIcon('gear'));
 
     this.recordsButton.append(trophyIcon(2), 'RECORDS');
     this.recordsButton.title = 'Your best times and past climbs';
@@ -240,7 +246,7 @@ export class Landing {
       this.recordsButton,
       github,
       this.cardMuteButton,
-      cardSettings,
+      this.cardSettings,
     );
 
     // The steps share one cell of a grid, so the card is as tall as the
@@ -249,6 +255,29 @@ export class Landing {
     this.titleView.classList.add('lobby');
     this.titleView.append(heading, this.titleSteps, this.titleTools);
     this.setTitleStep('choose');
+  }
+
+  /** What the keyboard moves through on the card, if there is one. */
+  get menuPlace(): MenuPlace | null {
+    const root = this.card;
+    if (!root) return null;
+    if (this.screen !== 'title') return { id: this.screen, root };
+    const id = `title ${this.titleStep}`;
+    return this.titleStep === 'choose' && this.soloChoice
+      ? { id, root, first: this.soloChoice }
+      : { id, root };
+  }
+
+  /** One step back on the title card; false on its first. */
+  stepBack(): boolean {
+    if (this.titleStep === 'choose') return false;
+    this.setTitleStep('choose');
+    return true;
+  }
+
+  /** The course before or after the chosen one, where the page shows which that is. */
+  stepCourse(by: number): void {
+    if (this.titleStep === 'choose' || this.shelf.root.checkVisibility()) this.shelf.step(by);
   }
 
   setTitleStep(step: TitleStep): void {
@@ -275,6 +304,8 @@ export class Landing {
     setStepOn(this.titleTools, !connecting);
     this.backButton.classList.toggle('hidden', step === 'choose');
     this.recordsButton.classList.toggle('hidden', step !== 'choose');
+    // Escape opens them from the first step only: from the others it goes back.
+    this.cardSettings.title = step === 'choose' ? 'Settings (Esc)' : 'Settings';
   }
 
   /** The title step's course banner: the room, the name and size, and where it leads. */

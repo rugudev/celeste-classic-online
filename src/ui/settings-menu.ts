@@ -345,6 +345,11 @@ export class SettingsControls {
     this.players.classList.toggle('hidden', solo);
   }
 
+  /** Whether the next key pressed becomes one of the game's. */
+  get choosingKey(): boolean {
+    return this.keys.choosing;
+  }
+
   focusFirst(): void {
     this.muteBtn.focus();
   }
@@ -401,7 +406,7 @@ const PLACE_STATUS: Record<SettingsPlace, string> = {
 
 export class SettingsMenu {
   private readonly root = el('div', 'overlay settings-overlay hidden');
-  private readonly panel = el('div', 'screen settings');
+  readonly panel = el('div', 'screen settings');
   private readonly status = el('p', 'hint');
   private readonly controls: SettingsControls;
 
@@ -438,6 +443,11 @@ export class SettingsMenu {
 
   get isOpen(): boolean {
     return this.opened;
+  }
+
+  /** Whether the next key pressed becomes one of the game's, and is for nothing else. */
+  get choosingKey(): boolean {
+    return this.opened && this.controls.choosingKey;
   }
 
   open(prefs: Readonly<Preferences>, place: SettingsPlace): void {

@@ -93,9 +93,14 @@
   text-underline-offset: 3px;
 }
 
-.game-credit a:hover,
-.game-credit a:focus-visible {
+.game-credit a:hover:where(body:not(.by-keys) *),
+.game-credit a:focus:where(body.by-keys *) {
   color: var(--warn);
+}
+
+.game-credit a:focus:where(body.by-keys *) {
+  color: var(--fg);
+  box-shadow: 0 0 0 3px var(--accent);
 }
 
 /* The title card's steps share one cell, so the card keeps one size. */
@@ -136,11 +141,9 @@
   border-radius: 0;
 }
 
-.course-banner:hover,
-.course-banner:focus-visible {
+.course-banner:hover:where(body:not(.by-keys) *),
+.course-banner:focus:where(body.by-keys *) {
   background: #000;
-  outline: 2px solid var(--fg);
-  outline-offset: 2px;
 }
 
 /* The room, cropped wide, behind a fade that keeps the name readable. */
@@ -181,8 +184,8 @@
   border: 1px solid var(--border);
 }
 
-.course-banner:hover > .course-go,
-.course-banner:focus-visible > .course-go {
+.course-banner:hover:where(body:not(.by-keys) *) > .course-go,
+.course-banner:focus:where(body.by-keys *) > .course-go {
   background: var(--accent);
   border-color: var(--accent);
 }
@@ -284,9 +287,10 @@
   border-radius: 0;
 }
 
-.course-tab:hover {
+.course-tab:hover:where(body:not(.by-keys) *),
+.course-tab:focus:where(body.by-keys *) {
   color: var(--fg);
-  background: none;
+  background: var(--accent);
 }
 
 .course-tab[aria-pressed='true'] {
@@ -337,7 +341,8 @@
   border: 0;
 }
 
-.course-square:hover {
+.course-square:hover:where(body:not(.by-keys) *),
+.course-square:focus:where(body.by-keys *) {
   color: var(--fg);
   background: none;
 }
@@ -351,9 +356,18 @@
   opacity: 0.8;
 }
 
-.course-square:hover .course-square-pic {
-  outline-color: var(--fg);
+.course-square:hover:where(body:not(.by-keys) *) .course-square-pic,
+.course-square:focus:where(body.by-keys *) .course-square-pic {
+  outline-color: var(--accent);
   opacity: 1;
+}
+
+/* The chosen one is framed in red already, so it is the name that lights up. */
+.course-square:hover:where(body:not(.by-keys) *) .course-square-name,
+.course-square:focus:where(body.by-keys *) .course-square-name {
+  color: var(--fg);
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent);
 }
 
 .course-square[aria-pressed='true'] {
@@ -462,9 +476,10 @@
   border: 1px dashed #c2c3c7;
 }
 
-.course-make:hover,
-.course-make:focus-visible {
+.course-make:hover:where(body:not(.by-keys) *),
+.course-make:focus:where(body.by-keys *) {
   color: var(--fg);
+  background: var(--accent);
   border-color: var(--accent);
 }
 
@@ -546,8 +561,6 @@
   height: 52px;
   padding: 0 16px;
   font-size: 14px;
-  border: 0;
-  box-shadow: 0 4px 0 var(--accent-deep);
 }
 
 .screen.lobby button.modal-action {
@@ -607,8 +620,8 @@
   color: var(--muted);
 }
 
-.tool-btn:hover,
-.tool-btn:focus-visible {
+.tool-btn:hover:where(body:not(.by-keys) *),
+.tool-btn:focus:where(body.by-keys *) {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--fg);
@@ -618,11 +631,6 @@
   background: var(--accent-active);
   border-color: var(--accent-active);
   color: var(--fg);
-}
-
-.tool-btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }
 
 .tool-back {

@@ -68,10 +68,28 @@
   color: var(--muted);
 }
 
-.settings-toggle button[role='switch']:hover:not(:disabled) {
+.settings-toggle button[role='switch']:hover:where(body:not(.by-keys) *):not(:disabled),
+.settings-toggle button[role='switch']:focus:where(body.by-keys *) {
   color: var(--fg);
-  background: var(--border);
-  border-color: var(--border);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Its square would be lost on the red. */
+.settings-toggle
+  button[role='switch']:is(
+    :hover:where(body:not(.by-keys) *),
+    :focus:where(body.by-keys *)
+  )::before {
+  border-color: var(--fg);
+}
+
+.settings-toggle
+  button[aria-checked='true']:is(
+    :hover:where(body:not(.by-keys) *),
+    :focus:where(body.by-keys *)
+  )::before {
+  background: var(--fg);
 }
 
 /* Beside its switch: why that is off. */
@@ -109,8 +127,8 @@ button.info-btn {
   border-radius: 0;
 }
 
-button.info-btn:hover,
-button.info-btn:focus-visible,
+button.info-btn:hover:where(body:not(.by-keys) *),
+button.info-btn:focus:where(body.by-keys *),
 button.info-btn.active {
   color: var(--fg);
   background: var(--surface);
@@ -368,13 +386,15 @@ button.key-cap.add {
   box-shadow: none;
 }
 
-button.key-cap:hover {
-  background: var(--border);
+button.key-cap:hover:where(body:not(.by-keys) *),
+button.key-cap:focus:where(body.by-keys *) {
+  color: var(--fg);
+  background: var(--accent);
 }
 
 button.key-cap.waiting {
   color: #000;
-  background: var(--accent);
+  background: var(--warn);
 }
 
 /* In the room beside the jump, above the dash. */
@@ -399,4 +419,47 @@ button.key-cap.waiting {
   .key-settings {
     display: none;
   }
+}
+
+/* -- pause menu ------------------------------------------------------------ */
+
+.pause-menu {
+  width: min(320px, 100%);
+}
+
+.pause-menu .modal-action {
+  min-height: 44px;
+  border-radius: 0;
+}
+
+.pause-course {
+  position: relative;
+  display: flex;
+}
+
+.pause-course .modal-action {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 44px;
+}
+
+/* On the button's ends, over its edge, which they are lit with. */
+button.pause-step {
+  position: absolute;
+  z-index: 1;
+  top: 1px;
+  bottom: 1px;
+  left: 1px;
+  width: 36px;
+  padding: 0;
+  font-weight: 700;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+button.pause-step:last-child {
+  right: 1px;
+  left: auto;
 }

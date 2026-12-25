@@ -40,7 +40,7 @@ function iconLabel(icon: SVGSVGElement, label: string): HTMLSpanElement {
 
 export class RecordsSheet {
   private readonly root = el('div', 'overlay settings-overlay records-overlay hidden');
-  private readonly panel = el('div', 'screen records-sheet');
+  readonly panel = el('div', 'screen records-sheet');
   private courses: readonly CourseCard[] = [];
   private opened = false;
   /** Focus before opening, so closing hands it back. */
@@ -177,6 +177,12 @@ export class RecordsSheet {
       list,
       this.actions(back),
     );
+    // Too many to see at once: the keyboard has to be able to reach them to scroll.
+    if (list.scrollHeight > list.clientHeight) {
+      list.tabIndex = 0;
+      list.setAttribute('role', 'region');
+      list.setAttribute('aria-label', 'finished solo climbs');
+    }
     back.focus();
   }
 

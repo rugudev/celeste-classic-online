@@ -23,6 +23,8 @@ export interface OverlayCallbacks {
   onNameChange(name: string): void;
   onToggleMute(): void;
   onOpenSettings(): void;
+  /** The menu over a climb was asked for. */
+  onOpenPause(): void;
   /** Your records were asked for: on one course, or on all of them. */
   onOpenRecords(course?: string): void;
   /** The name in the top bar was clicked on the title screen: close what is over it. */
@@ -60,6 +62,7 @@ export class Overlay {
     this.controls = new Controls(
       () => callbacks.onToggleMute(),
       () => this.side.chat.openChatInput(),
+      () => callbacks.onOpenPause(),
     );
     this.cards = new Landing(callbacks, sprites, this.controls.cardMuteButton);
     this.side = new GameConsole(callbacks, () => this.cards.name);
@@ -220,7 +223,9 @@ export class Overlay {
   show(screen: ScreenName, detail = '') {
     this.cards.show(screen, detail);
 
-    this.controls.chatGroup.classList.toggle('hidden', screen !== 'playing');
+    this.controls.setRoom(screen === 'playing');
+    // Over a climb Escape opens the pause menu, with the settings in it.
+    this.settingsButton.title = this.inGame ? 'Settings' : 'Settings (Esc)';
     if (!this.inGame) {
       this.side.reset();
       this.setNotice('');

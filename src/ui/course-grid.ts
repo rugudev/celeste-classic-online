@@ -18,8 +18,6 @@ import {
 import { button, el } from './dom.ts';
 import { flagIcon } from './icons.ts';
 
-/** Squares to a row; up and down move by this many. */
-const GRID_COLUMNS = 3;
 /** Past this many courses the picker offers a search field. */
 const SEARCH_FROM = 9;
 
@@ -47,7 +45,6 @@ export class CourseGrid {
     this.search.addEventListener('input', () => this.fillGrid());
     this.grid.setAttribute('role', 'group');
     this.grid.setAttribute('aria-label', 'Courses');
-    this.grid.addEventListener('keydown', (e) => this.moveInGrid(e));
     this.scroll.append(this.grid, this.none);
   }
 
@@ -83,25 +80,6 @@ export class CourseGrid {
 
   private squares(): HTMLButtonElement[] {
     return [...this.grid.querySelectorAll<HTMLButtonElement>('button.course-square')];
-  }
-
-  /** The arrow keys move between squares, a row at a time for up and down. */
-  private moveInGrid(e: KeyboardEvent): void {
-    const step: Partial<Record<string, number>> = {
-      ArrowLeft: -1,
-      ArrowRight: 1,
-      ArrowUp: -GRID_COLUMNS,
-      ArrowDown: GRID_COLUMNS,
-    };
-    const by = step[e.key];
-    if (by === undefined) return;
-    const all = this.squares();
-    const at = all.indexOf(document.activeElement as HTMLButtonElement);
-    const next = at < 0 ? undefined : all[at + by];
-    if (next) {
-      next.focus();
-      e.preventDefault();
-    }
   }
 
   private pick(id: string): void {
